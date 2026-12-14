@@ -145,28 +145,18 @@ function tradeBreakdown({g,v,gains}){
  return `<div class="swapMath"><table><thead><tr><th>词缀</th><th>旧装</th><th>筛选值</th><th>净增</th></tr></thead><tbody>${rows}</tbody></table>${notes.map(s=>'<p>'+s+'</p>').join('')}<small>按单件替换和已识别词缀估算，不含抗性溢出及条件效果。</small></div>`
 }
 function picksView(){
- const {picks,goals,gaps}=upgradePlan();
- if(!picks.length)return '<p class="emptyPlan">'+(goals.length?'当前目标缺少适合的单件替代方案，可在下方自选部位。':'已达到设定目标。可在下方自行筛选，或调整目标。')+' <button onclick="prefs()">配置目标</button></p>';
- return `<div class="recHead"><div><b>按当前构筑推荐</b>　<small>${P.hero} · Lv. ${P.level} · ${summoning()?'召唤':'自定义'} · ${league()}</small></div><button class="more" onclick="prefs()">目标与预算 ${icon('next')}</button></div>
- <div class="plans">${picks.map(({g,v,gains,left},i)=>`<section class="panel plan ${marketItem().slot===g.slot?'chosen':''}">
- <div class="planTop"><div class="tile">${pic(g)}</div><div><small>${i===0?'优先考虑':'备选 '+i} · 替换${slotName(g)}</small><h3>${g.name}</h3></div></div>
- <b>${gainLabel(gains)}</b><p>${labels(v)}</p><small class="${left?'warn':'pass'}">${left?'换后仍有缺口 · '+left:'预计满足三抗和属性目标'}</small>
- <details class="swapWhy"><summary>换上能提升多少？</summary>${tradeBreakdown({g,v,gains})}</details>
- <div class="buyrow">${linkBuy('plan'+i,'一键搜索')}<button onclick="resetMarket('${g.slot}');document.querySelector('.shop').scrollIntoView({block:'start'})">调条件</button></div>
- </section>`).join('')}</div>
- <p class="marketFine">每张卡片单独替换一件，按预计补足的属性排序。保留已识别的基础数值，特殊效果和咒符位请再核对。<span id="planLimit"></span></p>`
+ const {picks,goals}=upgradePlan();
+ if(!picks.length)return '<p class="emptyPlan">'+(goals.length?'当前目标缺少适合的单件替代方案。':'已达到设定目标。')+'可在下方自选部位。 <button onclick="prefs()">配置目标</button></p>';
+ return `<div class="recHead"><div><b>单件换装试算</b>　<small>${P.hero||J.hero} · Lv. ${P.level} · ${league()}</small></div><button class="more" onclick="prefs()">目标与预算 ${icon('next')}</button></div>
+ <p class="marketFine">${activeAdvice()?.report.pick==='none'?'AI 暂未建议购买。下列试算仅供比较。 ':''}<span id="planLimit"></span> 找不到完整目标时，先搜核心词缀或扩大范围。放宽后请核对损失、装备需求和咒符位。库存以市集为准。</p>
+ <div class="plans">${picks.map(({g,v,gains,ai},i)=>`<section class="panel plan ${marketItem().slot===g.slot?'chosen':''}">
+ <div class="planTop"><div class="tile">${pic(g)}</div><div><small>${ai?'AI 筛选':'方案 '+(i+1)} · 替换${slotName(g)}</small><h3>${g.name}</h3></div></div>
+ <b>${ai?'AI 指定条件':gainLabel(gains)||'保留现有属性'}</b><p>${labels(v)}</p><small id="offerStatus${i}">${offerDetail(g,v)}</small>
+ <details class="swapWhy"><summary>换上能提升多少？</summary>${!ai&&!pointSummary()?tradeBreakdown({g,v,gains}):'<p>'+offerDetail(g,v)+'。粘贴具体物品可比较数值。</p>'}</details>
+ <div class="buyrow">${linkBuy('plan'+i,'一键搜索')}<button onclick="applyFocusedSearch(${i})">调条件</button></div>
+ <div id="alternatives${i}" class="alternatives"></div></section>`).join('')}</div>`
 }
-function prepPicks(){
- const {picks}=upgradePlan();
- const custom=$('.shop')?draft:null,price=custom?.price||saved.price||10,lvl=custom?.lvl||P.level;
- if($('#planLimit'))$('#planLimit').textContent='每件 ≤ '+price+'E，等级 ≤ '+lvl+'。';
- picks.forEach(({g,v},i)=>{
-   const a=$('#plan'+i);
-   if(a){a.innerHTML='一键搜索 ≤ '+price+'E '+icon('up');prepare(a,queryFor(g,v,price,lvl))}
-   if(!i&&$('#quickBuy'))prepare($('#quickBuy'),queryFor(g,v,saved.price||10,P.level))
- })
-}
-
+function prepPicks(){refreshOffers()}
 
 // 1.0 campaign, stronghold and endgame are independent of the Atlas journal.
 const seasonSources={
@@ -300,7 +290,8 @@ function coachInput(){
  const targets={price:saved.price||10,summon:saved.summon!==false};
  for(const k of ['int','str','dex','es','life','chaos'])if(saved[k]!=null)targets[k]=saved[k];
  const b=routeState();
- return {hash,dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
+ const g=guideInput();
+ return {hash,guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
 }
 function activeAdvice(){
  const a=saved.analysis;
@@ -308,7 +299,7 @@ function activeAdvice(){
 }
 function coachLink(){
  const a=activeAdvice();
- return `<a href="#coach" class="coachLink">${icon('coach')} ${coachPending?'AI 正在分析':a?'AI 方案 · 查看完整分析':coachError?'本地规则 · AI 暂不可用':saved.analysis?'本地规则 · 构筑或目标已变化':'本地规则 · 补充信息让 AI 分析'} ${icon('next')}</a>`
+ return `<a href="#coach" class="coachLink">${icon('coach')} ${coachPending?'AI 正在分析':a?'AI 方案 · 查看完整分析':coachError?'本地规则 · AI 暂不可用':saved.analysis?'本地规则 · 构筑或目标已变化':'导入攻略 · 让 AI 分析下一步'} ${icon('next')}</a>`
 }
 function scheduleCoach(){
  if(saved.autoRevision!==aiSettingsRevision()||saved.lastAIHash===hash||!saved.autoCoach||!saved.interview||activeAdvice()||coachPending||document.hidden||coachDraft||!hasSync)return;
@@ -333,7 +324,7 @@ async function requestCoach(force=false){
   else if(key!==JSON.stringify(coachInput()))coachError='分析期间资料已改变，已丢弃旧结果，请重新分析。';
   else if(!d.report?.steps?.length)throw Error('invalid');
   else {saved.analysis={...d,key};draft=null;selected='';pasted='';save()}
- }catch{coachError='无法连接本机 AI 接口，已保留本地建议。请检查服务和网络。'}
+ }catch{coachError='无法连接本机 AI 接口，仍可查看本地试算。请检查服务和网络。'}
  finally{coachPending=false;paintCoach();scheduleCoach()}
 }
 function formDataCoach(f){
@@ -356,12 +347,15 @@ function coach(){
  const sel=(k,q,arr,def)=>`<label>${q}<select name="${k}">${arr.map(t=>`<option ${t===(d[k]||def)?'selected':''}>${cleanText(t)}</option>`).join('')}</select></label>`;
  const split=[['gear','装备取舍','market'],['skills','技能与辅助','skills'],['passives','天赋与升华','coach'],['combat','生存与实战','gear'],['road','升级与异界','atlas'],['season','赛季玩法','season']];
  const q=report?.question;
- return `<div class="aiBanner"><div><small>${P.hero}　/　Lv. ${P.level}　/　${job.role}</small><h1>AI 构筑顾问</h1><p>已读取 ${P.gear.length} 件装备与药剂、${P.skills.length} 个技能。补充游戏里遇到的问题，制定下一步计划。</p></div>${more('home','回到总览')}</div>
+ return `<div class="aiBanner"><div><small>${P.hero}　/　Lv. ${P.level}　/　${job.role}</small><h1>AI 构筑顾问</h1><p>已读取 ${P.gear.length} 件装备与药剂、${P.skills.length} 个技能。选择主技能，导入攻略或补充卡点，生成下一步计划。</p></div>${more('home','回到总览')}</div>
  ${aiSettingsPanel()}
+ ${guidePanel()}
+ <div class="trialLinks"><a href="#skills">DPS 试算　${cleanText(dpsSummary()||'录入实测数据')} ${icon('next')}</a><a href="#market">天赋补属性　${pointSummary()||'调整试算'} ${icon('next')}</a></div>
  <div class="consult"><form id="intake" class="panel" onsubmit="submitCoach(event)"><h2>${icon('coach')} 补充角色信息</h2>
  <fieldset ${coachPending?'disabled':''}>
  ${sel('目标','最想先提升什么？',['综合提升','刷图速度','打首领','生存容错','低预算过渡','赛季收益','调整 BD 方向'])}
- ${sel('主技能','主要用哪个技能输出？',['请根据搭配判断',...mainNames],job.spec?.name)}
+ ${sel('主技能','主要用哪个技能输出？',['请根据搭配判断',...mainNames],job.active?job.spec?.name:undefined)}
+ <label>流派和输出方式（选填）<input name="玩法" maxlength="80" value="${cleanText(d.玩法)}" placeholder="例如 冰法，靠冻结后的爆发打首领"></label>
  ${sel('阶段','现在打到哪里了？',['暂不确定','剧情推进','刚进异界','低阶地图','中阶地图','高阶地图','终局首领'])}
  ${sel('卡点','最常遇到的问题？',['暂未发现','容易被秒','持续掉血或护盾难恢复','清怪慢','首领伤害低','缺魔力或精魂','不知道该走哪张图','技能或装备属性不够',...(job.active?['召唤物容易死']:[])])}
  ${sel('升华','已获得多少升华点？',['暂不确定','0 点','2 点','4 点','6 点','8 点','其他，见备注'])}
@@ -372,21 +366,24 @@ function coach(){
  ${d.补充?`<label>已补充的信息<input maxlength="150" name="补充" value="${cleanText(d.补充)}"></label>`:''}
  ${q?`<label class="follow">AI 追问 · ${cleanText(q)}<input name="reply" maxlength="150" placeholder="回答后可重新分析" value="${cleanText(d.reply)}"></label>`:''}
  <label class="autoCoach"><input type="checkbox" name="auto" ${(coachDraft?d.auto:saved.autoCoach&&saved.autoRevision===aiSettingsRevision())?'checked':''}>角色变化时自动再分析</label>
- <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标和你的回答，使用相应额度。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
+ <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标、已保存的攻略正文和标题、有效试算以及你的回答，使用相应额度。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
  <button class="gold" type="submit" ${!online?'disabled':''}>${coachPending?'AI 正在分析…':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
  </fieldset></form>
- <div class="report">
+ <div class="report" id="coachReport">
  ${coachError?`<p class="aiError" role="alert">${cleanText(coachError)}</p>`:''}
  ${coachPending?'<p class="aiWait" role="status">正在核对属性门槛、技能搭配与换装损失。可以先浏览其他页面。</p>':''}
  ${report?`<section class="panel diagnosis"><small>${cleanText(a.provider)} · ${stamp(a.time,true)}　/　PoB 匹配 ${Number(a.matched)} 项　/　PoE2DB 等级表 ${Number(a.dbMatched)||0} 项${a.cached?'　/　复用同一份数据':''}</small><h2>${cleanText(report.summary)}</h2>
  ${report.steps.map((s,i)=>`<div class="aiStep"><em>${s2(i+1)}</em><div><b>${cleanText(s.title)}</b><p>${cleanText(s.reason)}</p><small>验证 · ${cleanText(s.verify)}</small></div></div>`).join('')}
  ${q?`<button class="followBtn" onclick="document.querySelector('[name=reply]').focus()">AI 想确认 · ${cleanText(q)} ${icon('next')}</button>`:''}</section>`:
- `<section class="panel diagnosis"><small>本地规则预检 · 尚未生成本次 AI 方案</small><h2>${job.build}　·　${job.role}</h2>
- ${actions().slice(0,4).map(([,t,m,page],i)=>`<div class="aiStep"><em>${s2(i+1)}</em><div><b>${t}</b><p>${m}</p></div></div>`).join('')||'<p>当前没有触发本地规则。可补充主技能和目标，让 AI 检查其他方向。</p>'}
- <p>填写问卷后会给出三个优先行动、六方面分析和需要确认的问题。天赋与游戏内实际进度以你提供的信息为准。</p></section>`}
- <section class="panel aiShop">${title('market','按缺口找装备',more('market','调整条件'))}<p>每个方案单独试算。点搜索后到国服市集核对在售物品并确认购买。</p>
+ `<section class="panel diagnosis"><small>本地计算 · 尚未生成本次 AI 方案</small><h2>${job.role}　·　${P.level} 级</h2>
+ <p>火抗 ${P.res[0]}%　冰抗 ${P.res[1]}%　电抗 ${P.res[2]}%　混沌抗性 ${P.res[3]}%</p>
+ <p>生命 ${P.life}　护盾 ${P.es}　精魂 ${P.spirit}</p>
+ <p>${guideInput()?'已附上攻略，提交后将对照当前阶段，标明不适用和缺失的条件。':'可以导入攻略，或直接描述主技能和玩法。'}</p>
+ <p>提交后由 AI 分析装备、技能、天赋、实战、异界和赛季，给出优先顺序与核对方式。信息不足时会追问。</p></section>`}
+ ${guideReport(report)}
+ <section class="panel aiShop">${title('market','市集筛选与单件试算',more('market','调整条件'))}<p>每个方案单独试算。点搜索后到国服市集核对在售物品并确认购买。</p>
  ${report?.pick==='none'?'<p>AI 建议先不买。下列搜索仅供估价。</p>':''}
- ${upgradePlan().picks.map(({g,v,gains,left},i)=>`<div class="aiChoice"><div><b>${report?.pick===g.slot?'AI 首选 · ':''}${slotName(g)} · ${gainLabel(gains)||'按部位查找'}</b><p>${labels(v)}</p><small>${g.empty?'分享未显示该部位，先确认是否空缺。':left||'预估三抗和属性达标'}</small></div>${linkBuy('plan'+i,'一键搜索')}</div>`).join('')||'<p>暂未找到合适的单件升级，可在市集自选条件。</p>'}</section>
+ ${upgradePlan().picks.map(({g,v,gains,left,ai},i)=>`<div class="aiChoice"><div><b>${report?.pick===g.slot?'AI 首选 · ':''}${slotName(g)} · ${ai?'AI 指定条件':gainLabel(gains)||'按部位查找'}</b><p>${labels(v)}</p><small>${g.empty?'分享未显示该部位，先确认是否空缺。':offerDetail(g,v)}</small></div>${linkBuy('plan'+i,'一键搜索')}</div>`).join('')||'<p>暂未找到合适的单件升级，可在市集自选条件。</p>'}</section>
  ${report?`<div class="aiTopics">${split.map(([key,label,page])=>`<section class="panel"><h3>${label} ${page==='coach'?'':more(page,'查看')}</h3><p>${cleanText(report[key])}</p></section>`).join('')}</div>`:''}
  <div class="sources"><button onclick="openDB()">PoE2DB · 资料核对</button>${external('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data','PoB · 数据') }${external('https://github.com/kvan7/Exiled-Exchange-2','EE2 · 搜索参考')}${external('https://github.com/ackness/pobr','PoBR · 换装参考')}<button onclick="basis()">本地计算依据</button></div>
  </div></div>`

@@ -1,0 +1,80 @@
+# 在 AI 客户端使用异界手记计算器
+
+已有支持本机 MCP 的 AI 客户端时，可以让它直接查面板、技能资料、试算伤害和生成市集链接。AI 负责追问、取舍和解释。计算器只处理本机数据，不会调用第二个模型或自动交易。
+
+## 先试示例
+
+安装 [Node.js 22 或以上版本](https://nodejs.org/zh-cn)。把下面的配置合并到支持 `mcpServers` 的客户端设置中，将示例路径换成解压目录下 `mcp.cjs` 的绝对路径。如果客户端找不到 `node`，可将 `command` 改为 `node.exe` 的绝对路径。保存后让客户端重新加载工具。
+
+```json
+{
+  "mcpServers": {
+    "atlas-journal": {
+      "command": "node",
+      "args": ["C:/Games/poe2-atlas-journal/mcp.cjs"]
+    }
+  }
+}
+```
+
+在对话里试试这句。
+
+> 用 build_context 看 demo。我的主技能是灵体：混沌狂热者，试算加两点智慧。先说卸下左戒会损失哪些抗性，再算新戒指需要多少电抗。用 trade_search 给一个每件最多 10 崇高石的搜索链接。如果条件太多，请说明放宽哪一项和代价。
+
+示例面板电抗 46%，左戒提供 29%。卸下后只剩 17%，要达到 75% 就需要补 58%。如果带这些条件的戒指很难买，可以把一部分电抗分配给另一件装备，换下旧件的损失仍需单独计算。
+
+## 使用自己的 BD
+
+默认只接受 `"demo"` 或调用方提供的游戏面板。要让客户端读取已导入的一个本机档案，可以按下面操作。
+
+1. 在网页完成一次同步。查看地址栏 `?bd=` 后的 20 位小写十六进制档案 ID，也可以查看 `profiles` 目录中对应文件的文件名，去掉 `.json`。不用打开文件。
+2. 在上面配置的 `args` 数组末尾加一个字符串，例如 `"--profile=0123456789abcdefabcd"`。请替换成自己的档案 ID。旧版单档案目录有 `archive.json` 时可用 `"--profile=main"`。
+3. 重新加载工具，告诉 AI 使用 `profile: "local"`。每次调用都重读这个档案的最近一次同步结果。要撤销权限，移除该参数并重启 MCP 进程。
+
+启动参数固定一个档案，工具不提供列举或切换档案的接口。MCP 不连接游戏、WeGame 或 AI 接口。角色名、分享码、历史记录及图片地址不进入计算结果。**客户端及它使用的模型可能收到你的职业、装备、技能和自填内容，也可能按其配置计费。** 不要在备注、攻略或工具参数中输入账号、分享链接、密钥等信息。只向可信客户端授权。
+
+## 四个工具
+
+| 工具 | 输入要点 | 结果与限制 |
+| --- | --- | --- |
+| `build_context` | `profile` 必填，可附 `targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
+| `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
+| `compare_dps` | `mode` 为 `dps` 或 `hit`，填写 `current`，可附 `candidate` | 计算同类伤害来源的峰值和持续 DPS、变化量、变化百分比及追平原输出需要的有效时间占比。不会从装备猜出实际伤害。 |
+| `trade_search` | `{"slot":"Gloves","values":{"ice":30,"es":120},"price":3,"lvl":62,"league":"瓦尔克拉斯征服者"}` | 生成国服市集网址。`price` 是单件崇高石上限，`lvl` 是需求等级上限。副手默认法器，可传 `kind` 指定箭袋、盾牌或轻盾。不验证库存与成交价。 |
+
+### 直接提供面板
+
+下例为 `build_context` 的参数。`res` 依次是火、冰、电、混沌抗性，`def` 依次是物理减伤、闪避和格挡。`count` 表示辅助槽数量。`points` 表示增减多少个属性节点，每个按 5 点试算。`guide` 可提供简短攻略正文，`answers` 可补充玩家的目标和卡点。
+
+```json
+{
+  "profile": {
+    "role": "Stormweaver", "league": "瓦尔克拉斯征服者", "level": 62,
+    "life": 951, "es": 1254, "mana": 655, "spirit": 238,
+    "str": 29, "dex": 61, "int": 108, "res": [66, 45, 77, 0], "def": [3, 3, 0],
+    "gear": [{"slot": "Ring", "mods": ["冰霜抗性 +22%"]}],
+    "skills": [{"name": "寒霜爆", "level": 13, "count": 2, "supports": []}]
+  },
+  "answers": {"玩法": "冰系自施法", "主技能": "寒霜爆", "目标": "低预算开图"},
+  "targets": {"price": 5, "int": 116},
+  "points": {"int": 2}
+}
+```
+
+### 单独比较输出
+
+下面可直接传给 `compare_dps`，也可作为 `build_context` 的 `dps` 字段并附上从 0 开始的 `skillIndex`。每秒伤害模式填单个单位的 `dps`。命中模式填平均每次命中的伤害 `hit` 和每秒实际命中次数 `rate`。两种模式都只乘一次单位数 `units` 和输出时间占比 `uptime`。下例的持续输出从 800 提升到 1000，增幅 25%。
+
+```json
+{
+  "mode": "hit",
+  "current": {"hit": 400, "rate": 2.5, "units": 1, "uptime": 80},
+  "candidate": {"hit": 500, "rate": 2.5, "units": 1, "uptime": 80}
+}
+```
+
+## 协议与验证
+
+`node mcp.cjs` 启动后会等待客户端通过标准输入发来请求。它遵循 [MCP stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，每行一条 UTF-8 JSON-RPC 消息，每条请求上限 96 KiB。兼容 [initialize 握手](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 和 [2026-07-28 版本协商](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 及 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。[工具列表与调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 使用 `tools/list` 和 `tools/call`。成功返回 `structuredContent` 及等值 JSON 文本，计算失败返回 `isError: true`。
+
+在项目根目录运行 `node --test test/mcp.test.cjs` 可检查进程通信、参数校验、档案边界、伤害试算和市集筛选。Node.js 应用也可直接使用 `require('./mcp.cjs').callTool(name, args)`，同步返回计算结果或 `{error}`。直接调用时不开放本机档案读取。

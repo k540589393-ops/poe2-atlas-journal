@@ -54,7 +54,9 @@ const rkeys=['fire','ice','light','chaos'];
 function vocation(p=P){
  const spec=p.skills.find(s=>s.name.includes('混沌狂热者'));
  const infernal=/^(Infernalist|驱炎使)$/i.test(p.role||(isMain()?J.role:''));
- const active=!!spec&&prefs().summon!==false;
+ const prefsNow=prefs(),main=prefsNow.interview?.主技能;
+ const bySkill=main&&main!=='请根据搭配判断';
+ const active=!!spec&&prefsNow.summon!==false&&(bySkill?main.includes('混沌狂热者'):!prefsNow.importGuide&&!prefsNow.interview?.玩法);
  const role=infernal?'驱炎使':p.role||'当前职业';
  const kit=p.gear.filter(g=>g.slot!=='Flask').map(g=>({g,v:itemValues(g)}));
  const plus=kit.reduce((n,a)=>n+a.v.minion,0);

@@ -67,7 +67,7 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -101,7 +101,7 @@ const server=http.createServer(async(req,res)=>{
   const card=profiles.get(api[1]);if(!card)return reject(404);
   if(!card.archive.profile||card.failed)return json({error:'请先成功同步当前构筑。'});
   try{
-   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>2800)return reject(413)}
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>64000)return reject(413)}
    const input=JSON.parse(body);
    if(input.dbRevision&&input.dbRevision!==dbStore.revision)return json({error:'编年史资料已更新，请刷新页面后再分析。'});
    const settings=aiConfig.getSettings();

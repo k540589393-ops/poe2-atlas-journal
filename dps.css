@@ -1,0 +1,32 @@
+#dpsTrial{margin:0 0 18px;overflow-wrap:anywhere}
+#dpsTrial summary{color:var(--gold);cursor:pointer;padding:16px 20px;font-size:15px;line-height:1.5}
+#dpsTrial summary span{color:#bdc9d1;font-size:14px;margin-left:16px;font-variant-numeric:tabular-nums}
+#dpsTrial .dpsBody{padding:0 20px 18px}
+#dpsTrial .dpsOptions,#dpsTrial .dpsInputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(176px,100%),1fr));gap:12px}
+#dpsTrial label,#dpsTrial legend,#dpsTrial p{color:#c6d2d9;font-size:14px;line-height:1.7}
+#dpsTrial p{margin:10px 0}
+#dpsTrial small{display:block;color:#a6b5c0;line-height:1.6;font-size:13px}
+#dpsTrial :is(input,select){display:block;background:#0e1216;color:#f3ede3;border:1px solid #414d59;border-radius:6px;padding:9px 11px;margin-top:4px;font-size:15px;width:100%;min-width:0}
+#dpsTrial :is(input,select,button,summary):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#dpsTrial :is(input:out-of-range,input:user-invalid){border-color:#ec9777}
+#dpsTrial fieldset{padding:12px 14px 14px;border:1px solid var(--edge);border-radius:8px;min-width:0;margin:14px 0}
+#dpsTrial legend{color:#eed9ad;padding:0 6px}
+#dpsTrial .dpsActions,#dpsTrial .dpsValues{display:flex;flex-wrap:wrap;gap:8px 14px}
+#dpsTrial button{font-size:14px;padding:8px 12px;color:#dec79e;border-radius:6px;background:#232426;border:1px solid #434548}
+#dpsTrial .dpsActions button:first-child,#dpsTrial button:hover{color:var(--gold);border-color:#81653c;background:#2e271c}
+#dpsTrial .dpsOutput{border-left:3px solid #71afa8;background:#101c21;padding:12px 17px;margin:16px 0}
+#dpsTrial .dpsOutput p:first-child{margin-top:0}
+#dpsTrial .dpsOutput p:last-child{margin-bottom:0}
+#dpsTrial .dpsValues span{min-width:0;flex:1 1 160px;font-size:13px;color:#b4c6cf}
+#dpsTrial .dpsValues b{display:block;font-size:21px;color:#f1ebdf;line-height:1.6;font-variant-numeric:tabular-nums}
+#dpsTrial .dpsWarn{color:#ffb48e!important}
+#dpsTrial .dpsGood{color:#90dac4!important}
+@media(max-width:560px){
+ #dpsTrial summary{padding:12px 14px}
+ #dpsTrial summary span{display:block;margin:4px 0 0}
+ #dpsTrial .dpsBody{padding:0 12px 14px}
+ #dpsTrial :is(input,select){font-size:16px}
+ #dpsTrial .dpsInputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dpsTrial :is(label,legend){font-size:13px}
+ #dpsTrial .dpsInputs label{display:flex;flex-direction:column;justify-content:end}
+}

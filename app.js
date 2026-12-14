@@ -48,12 +48,7 @@ const stamp=(t,full=false)=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia
 const historyList=()=>[...(state.history||[])];
 const currentRing=()=>choice();
 const {db,setDB,gemFacts,lookupGem,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,marketGear,upgradePlan:basePlan}=createRules(P,()=>saved);
-function upgradePlan(){
- const plan=basePlan(),pick=activeAdvice()?.report.pick;
- const i=plan.picks.findIndex(p=>p.g.slot===pick);
- if(i>0)plan.picks.unshift(...plan.picks.splice(i,1));
- return plan
-}
+function upgradePlan(){return buildOffers()}
 function basis(){
  const {job,gm,targets}=buildNeeds();
  const offer=activeAdvice()?.report.pick==='none'?null:upgradePlan().picks[0];
@@ -65,8 +60,8 @@ function basis(){
  <div class="tiers">${Object.entries(levels).filter(([n])=>+n>=Math.min(gm.current,gm.target)&&+n<=gm.target+1).map(([n,[l,x]])=>`<div><b>${n} 级灵体</b><span>${l} 级人物 · ${x} 智慧</span><span class="${l<=P.level&&x<=P.int?'pass':'warn'}">${l>P.level?'差 '+(l-P.level)+' 级':x>P.int?'差 '+(x-P.int)+' 智慧':'已满足'}</span></div>`).join('')}</div>
  <p>装备召唤等级合计 +${job.plus}，来自${parts||'当前可识别词缀'}。按基础宝石等级计算升级门槛。狂热者辅助符合 ${links.expected.length-links.missing.length} / ${links.expected.length} 项，另有 ${slotCount} 个技能的辅助可复核。</p>`:''}
  ${dbHeader()}<h3>装备与防御</h3><p>三抗按 75% 计算，当前火、冰、电分别为 ${P.res.slice(0,3).join('%、')}%。阶段目标为护盾 ${targets.es||'未设置'}，混沌抗性 ${targets.chaos}%。优先保住已识别的属性、护盾、移速${job.active?'、召唤等级和精魂':''}。精魂上限 ${P.spirit}，实际保留与召唤数量以游戏为准。</p>
- ${offer?`<h3>替换${slotName(offer.g)}的收益</h3>${tradeBreakdown(offer)}`:''}
- <h3>建议明细</h3><div class="explain">${actions().map(([,name,why])=>`<p><b>${name}</b><br>${why}</p>`).join('')||'<p>当前没有待调整项。</p>'}</div>
+ ${offer?`<h3>替换${slotName(offer.g)}的收益</h3>${offer.ai||pointSummary()?offerDetail(offer.g,offer.v):tradeBreakdown(offer)}`:''}
+ <h3>面板与目标</h3><div class="explain">${localFacts().map(([,name,why])=>`<p><b>${name}</b><br>${why}</p>`).join('')||'<p>当前没有待调整项。</p>'}</div>
  <small>按本次读取的面板、装备和技能计算。未读取仓库宝石、角色天赋和异界进度。同步时间 ${stamp(state.checked,true)}。</small>
  <div class="sources">${external('https://poe2db.tw/cn/Bind_Spectre','灵体等级表')}${external('https://poe2db.tw/cn/Support_Gem_Requirements','辅助需求')}</div>`)
 }
@@ -77,14 +72,6 @@ function choice(){
 }
 function targetFor(g){return upgradePlan().picks.find(p=>p.g.slot===g.slot)?.v||itemValues(g)}
 const limit=(v,lo=1,hi=999)=>Math.max(lo,Math.min(hi,Math.floor(Number(v)||lo)));
-function queryFor(g,values=targetFor(g),price=saved.price||10,lvl=P.level){
- const stats=Object.entries(values).filter(([k,v])=>dataPoB.stat[k]&&v>0).map(([k,v])=>({id:dataPoB.stat[k],value:{min:limit(v)}}));
- const filters={type_filters:{filters:{category:{option:cats[g.slot]}}},req_filters:{filters:{lvl:{max:limit(lvl,1,100)}}},trade_filters:{filters:{price:{option:'exalted',max:limit(price,1,999)}}}};
- const old=itemValues(g);
- for(const key of ['str','dex','int'])filters.req_filters.filters[key]={max:Math.max(0,P[key]-old[key])};
- if(values.es>0)filters.equipment_filters={filters:{es:{min:limit(values.es,1,3000)}}};
- if(g.slot==='Offhand')filters.type_filters.filters.category.option=(g.props.includes('箭袋')?'armour.quiver':g.props.includes('轻盾')?'armour.buckler':g.props.includes('盾牌')?'armour.shield':'armour.focus');return {status:{option:'securable'},stats:[{type:'and',filters:stats}],filters}
-}
 async function makeURL(query){
  const base='https://poe.game.qq.com/trade2/search/poe2/'+encodeURIComponent(league());
  if(typeof CompressionStream==='undefined')return base+'?q='+encodeURIComponent(JSON.stringify({query,sort:{price:'asc'}}));
@@ -104,16 +91,17 @@ function labels(v){return Object.entries(v).filter(([k,n])=>n>0).map(([k,n])=>tr
 function market(){
  let g=marketItem();if(!g)return heading('market','当前没有可对比的装备。');
  const old=itemValues(g),goal=targetFor(g);
- if(!draft)draft={v:{...goal},on:Object.keys(goal).filter(k=>goal[k]>0),lvl:P.level,price:saved.price||10};
- const fields=Object.keys(goal).filter(k=>goal[k]>0||['fire','ice','light','chaos','int','life','str','dex'].includes(k)||k==='es'&&cats[g.slot].startsWith('armour')).sort((a,b)=>Number(goal[b]>0)-Number(goal[a]>0));
- return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+picksView()+
+ if(!draft||draft.slot!==g.slot||draft.stamp!==pointStamp())draft={slot:g.slot,stamp:pointStamp(),strict:false,v:{...goal},on:Object.keys(goal).filter(k=>goal[k]>0),lvl:P.level,price:saved.price||10};
+ const fields=Object.keys(goal).filter(k=>goal[k]>0||draft.v[k]>0||['fire','ice','light','chaos','int','life','str','dex'].includes(k)||k==='es'&&cats[g.slot].startsWith('armour')).sort((a,b)=>Number(goal[b]>0)-Number(goal[a]>0));
+ return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+pointsPanel()+picksView()+
  `<div class="grid shop"><section class="panel content">${title('market','查找升级','<button class="more" onclick="resetMarket()">恢复推荐</button>')}
  <div class="tabs">${marketGear().map(z=>`<button class="${z.slot===g.slot?'sel':''}" onclick="resetMarket('${z.slot}')">${slots[z.slot]}${z.empty?' · 待核对':''}</button>`).join('')}</div>
  <div class="row equip"><div class="tile">${pic(g)}</div><div><small>将替换 · ${(g.slot==='Offhand'?'副手':slots[g.slot])}</small><h2>${g.name}</h2><p>${labels(old)||g.base}</p></div></div>
  <div class="numbers"><label>最高等级 <input id="maxlvl" type="number" min="1" max="100" value="${draft.lvl}"></label><label>最高价格 <input id="maxprice" type="number" min="1" max="999" value="${draft.price}"> E</label></div>
+ <label class="wearNow"><input type="checkbox" id="wearNow" ${draft.strict?'checked':''}> 限制装备需求，仅看试算后力敏智足够的装备</label>
  <div class="filters">${fields.map(k=>`<div><label><input type="checkbox" data-on="${k}" ${draft.on.includes(k)?'checked':''}>${tradeNames[k]}</label><label>≥ <input aria-label="${tradeNames[k]}下限" data-val="${k}" type="number" min="0" max="3000" value="${draft.v[k]}"></label></div>`).join('')}</div>
- <p id="tradeSummary"></p><div class="buyrow">${linkBuy('tradeSearch','一键搜索国服市集')}${bridgeButton(g)}<button onclick="relaxMarket()">放宽条件</button></div>
- <p>若无结果，可以放宽智慧和混沌抗性要求。三抗按已显示数值保守计算，未计入溢出。限价只影响搜索。</p></section>
+ <p id="tradeSummary"></p><div class="buyrow">${linkBuy('tradeSearch','一键搜索国服市集')}${bridgeButton(g)}<button onclick="relaxMarket()">放宽一档</button></div>
+ <p>找不到时可放宽词缀，保留价格和等级限制，取消力敏智限制。三抗未计溢出。购买前请核对需求和替换损失。</p></section>
  <section class="panel content">${title('gear','候选装备对比','<button class="more" onclick="clearPaste()">清空</button>')}
  <p>在游戏里悬停候选装备，按 Ctrl+C，再在下方粘贴。对比时先减去「${g.name}」的属性。</p>
  <textarea id="paste" aria-label="候选装备文本" placeholder="在这里粘贴一件国服装备的属性"></textarea><div id="comparison" aria-live="polite"></div>
@@ -128,7 +116,6 @@ function bridgeButton(g){
  if(k<=itemValues(g).int||k>=draft.v.int)return '';
  return '<button onclick="draft.v.int='+k+';render(true)">按 '+(gm.target-1)+' 级过渡</button>'
 }
-function relaxMarket(){const g=marketItem(),old=itemValues(g);draft.v.int=Math.max(0,old.int);draft.v.chaos=Math.max(0,old.chaos);draft.on=draft.on.filter(k=>draft.v[k]>0);render(true)}
 function clearPaste(){pasted='';$('#paste').value='';compare()}
 function compare(){
  const el=$('#comparison'),g=marketItem(),old=itemValues(g);
@@ -141,34 +128,48 @@ function compare(){
  const lv=Number(raw.match(/需求[：:\s]*等级\s*(\d+)/)?.[1]||0);
  el.innerHTML=(lv>P.level?'<p class="warn">装备等级需求高于当前角色。</p>':'')+
  rkeys.map((k,i)=>row(resNames[i]+'抗性',P.res[i],Math.min(75,P.res[i]-old[k]+candidate[k]),i<3?75:(saved.chaos??30),'%')).join('')+
- row('智慧',P.int,P.int-old.int+candidate.int,buildNeeds().targets.int||P.int)+['minion','spirit','es','esRate','life','move','str','dex'].filter(k=>old[k]||candidate[k]).map(k=>row(tradeNames[k],old[k],candidate[k],old[k])).join('')
+ pointKeys.map(k=>row(tradeNames[k],P[k],pointStats().result[k]-old[k]+candidate[k],buildNeeds().targets[k])).join('')+['minion','spirit','es','esRate','life','move'].filter(k=>old[k]||candidate[k]).map(k=>row(tradeNames[k],old[k],candidate[k],old[k])).join('')
 }
 function initMarket(){
  if(!$('#paste'))return;
+ previewPoints();
  $('#paste').value=pasted;$('#paste').oninput=e=>{pasted=e.target.value;compare()};compare();
  const update=()=>{
   draft.price=limit($('#maxprice').value);draft.lvl=limit($('#maxlvl').value,1,100);
   if($('#maxprice').value){saved.price=draft.price;save()}
+  draft.strict=$('#wearNow').checked;
   draft.on=$$('[data-on]:checked').map(n=>n.dataset.on);const v={};
   $$('[data-val]').forEach(n=>{const k=n.dataset.val;draft.v[k]=limit(n.value,0,k==='es'?3000:999);if(draft.on.includes(k))v[k]=draft.v[k]});
-  $('#tradeSummary').textContent=(labels(v)||'未限制词缀')+' · ≤ '+draft.price+' E · ≤ '+draft.lvl+' 级';
-  prepare($('#tradeSearch'),queryFor(marketItem(),v,draft.price,draft.lvl));prepPicks()
+  $('#tradeSummary').textContent=(labels(v)||'未限制词缀')+' · ≤ '+draft.price+' E · ≤ '+draft.lvl+' 级'+(draft.strict?' · 需求上限 '+pointKeys.map(k=>tradeNames[k]+' '+Math.max(0,pointStats().result[k]-itemValues(marketItem())[k])).join(' / '):'')+'。'+offerDetail(marketItem(),v);
+  prepare($('#tradeSearch'),queryFor(marketItem(),v,draft.price,draft.lvl,draft.strict));prepPicks()
  };
  $$('.shop input').forEach(e=>e.oninput=()=>{if(e.dataset.val)$('[data-on="'+e.dataset.val+'"]').checked=Number(e.value)>0;update()});update()
 }
 
+function localFacts(){
+ const {gaps,targets}=buildNeeds(),trial=pointStats(),out=[];
+ const res=rkeys.slice(0,3).map((k,i)=>gaps[k]?resNames[i]+'抗性差 '+gaps[k]+'%':'').filter(Boolean);
+ if(res.length)out.push(['elements',res.join(' · '),'元素抗性按 75% 计算，未计入溢出。','market','看条件']);
+ for(const k of pointKeys)if(gaps[k]||trial.remaining[k]){
+  out.push(['points-'+k,tradeNames[k]+' '+P[k]+' / '+targets[k],(pointSummary()?'试算后 '+trial.result[k]+'，':'')+'距离目标还差 '+trial.remaining[k]+' 点。','market','试加点'])
+ }
+ const defense=['es','life','chaos'].filter(k=>gaps[k]>0).map(k=>({es:'护盾',life:'生命',chaos:'混沌抗性'})[k]+'差 '+gaps[k]+(k==='chaos'?'%':''));
+ if(defense.length)out.push(['survival',defense.join(' · '),'与当前阶段的目标比较，可在下方修改目标。','gear','看装备']);
+ if(dpsSummary())out.push(['trial','DPS 试算',cleanText(dpsSummary()),'skills','看试算']);
+ return out
+}
 function tasks(){
  const report=activeAdvice()?.report;
- const auto=report?report.steps.map((s,i)=>['ai-'+i,cleanText(s.title),cleanText(s.reason),s.page==='home'?'coach':s.page,s.page==='market'?'找装备':'查看']):actions(),offer=upgradePlan().picks[0],g=offer?.g;
+ const auto=report?report.steps.map((s,i)=>['ai-'+i,cleanText(s.title),cleanText(s.reason),s.page==='home'?'coach':s.page,s.page==='market'?'找装备':'查看']):localFacts(),offer=upgradePlan().picks[0],g=offer?.g;
  const lines=(moreTasks?auto:auto.slice(0,3)).map(([id,t,d,page,l],i)=>`<div class="task auto" data-rule="${id}"><span class="rank">${s2(i+1)}</span><div><b>${t}</b><small>${d}</small></div><a href="#${page}" ${page==='market'?'onclick="selected=\'\';draft=null;pasted=\'\'"':''}>${l}${icon('next')}</a></div>`).join('');
  const job=vocation();
- return `<section class="panel tasks">${title('task','下一步','<button class="tally" onclick="sync(true)" title="立即检查"></button>')}
+ return `<section class="panel tasks">${title('task',report?'AI 提升计划':'构筑检查 · 本地计算','<button class="tally" onclick="sync(true)" title="立即检查"></button>')}
  <button class="why" onclick="basis()"><span>${job.active?job.role+' · 狂热者 '+job.spec.level+' 级 · 装备召唤 +'+job.plus:job.role+' · 当前面板与目标'}</span><b>看依据 ${icon('next')}</b></button>
  ${coachLink()}
- ${lines||'<p class="ok">当前装备和技能没有触发新的调整建议。</p>'}
- ${offer&&report?.pick!=='none'?`<div class="quick"><div><small>${g.empty?'请核对':report?.pick===g.slot?'AI 首选':'可替换'} · ${g.name}</small><span>${labels(offer.v)}</span></div>${linkBuy('quickBuy','搜'+(g.slot==='Offhand'?'副手':slots[g.slot])+' ≤ '+(saved.price||10)+'E')}</div>`:''}
+ ${lines||'<p class="ok">当前未识别出面板缺口。可在 AI 顾问中补充实战情况。</p>'}
+ ${offer&&report?.pick!=='none'?`<div class="quick"><div><small>${g.empty?'请核对':report?.pick===g.slot?'AI 首选':'单件试算'} · ${g.name}</small><span>${labels(offer.v)}</span></div>${linkBuy('quickBuy','搜'+(g.slot==='Offhand'?'副手':slots[g.slot])+' ≤ '+(saved.price||10)+'E')}</div>`:''}
  <button class="allTasks" onclick="prefs()">配置建议目标</button>
- ${auto.length>3?`<button class="allTasks" onclick="moreTasks=!moreTasks;render(true)">${moreTasks?'收起建议':'查看全部 '+auto.length+' 条建议'}</button>`:''}</section>`
+ ${auto.length>3?`<button class="allTasks" onclick="moreTasks=!moreTasks;render(true)">${moreTasks?'收起':'查看全部 '+auto.length+' 项'}</button>`:''}</section>`
 }
 function count(){if($('.tally')){const el=$('.tally');el.classList.toggle('live',hasSync);el.innerHTML=icon('history')+(busy?'检查中':hasSync?'自动检查 · 15 秒':online?'缓存 · 重新检查':'演示数据')}}
 
@@ -290,7 +291,7 @@ async function sync(force=false){
  }
  hasSync=true;status='已同步 '+stamp(d.checked);
  scheduleCoach();
- if(requested)message=(same?'刚刚已检查 · '+stamp(d.checked):changes.length?'已同步 · '+changes.slice(0,4).join('，')+(changes.length>4?' 等 '+changes.length+' 项':''):'已同步 · 角色数据无变化')+'\n下一步 · '+(activeAdvice()?.report.steps[0].title||actions()[0]?.[1]||'当前目标已满足');
+ if(requested)message=(same?'刚刚已检查 · '+stamp(d.checked):changes.length?'已同步 · '+changes.slice(0,4).join('，')+(changes.length>4?' 等 '+changes.length+' 项':''):'已同步 · 角色数据无变化')+'\n'+(activeAdvice()?.report.steps[0].title||'在 AI 顾问中生成下一步计划');
  }catch{hasSync=false;status='同步失败 · 缓存'}
  finally{busy=false;badge();if(requested){requested=false;notifySync(message)}}
 }
@@ -320,7 +321,7 @@ function gear(){
 }
 function skills(){const order=['灵体：混沌狂热者','元素要害','苦痛奉献','寒霜爆','魔侍祭司','召唤炽焰猎犬','恶魔术士','纪律'];
  return heading('skills','当前智慧 '+P.int+'　·　力量 '+P.str+'　·　敏捷 '+P.dex+'　·　精魂上限 '+P.spirit)+
- `${dbHeader()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
+ `${dbHeader()}${dpsPanel()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
  const hint=hintFor(g);
  return `<section class="panel content"><div class="skillHead">${pic(g,true)}<h2>${g.name}</h2><em>Lv. ${g.level}</em></div>
  <div class="gems">${g.supports.map(x=>`<span>${dbGemLink(x,true)}</span>`).join('')}${'<span class="empty">空槽</span>'.repeat(Math.max(0,g.count-g.supports.length))}</div><small>需求　${g.req}</small>${hint?'<p>'+hint+'</p>':''}${dbSkill(g)}</section>`}).join('')}</div>

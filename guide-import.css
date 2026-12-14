@@ -1,0 +1,42 @@
+.guideCard,.guideName,#guideOpen,#guideForm .guideCaption,#guideForm .guideButtons{display:flex;align-items:center}
+.guideCard{justify-content:space-between;gap:12px;padding:15px 24px;margin:0 0 18px;background:linear-gradient(110deg,#151e21,#14171b)}
+.guideCard>div{min-width:0}
+.guideName{gap:4px 12px;flex-wrap:wrap}
+.guideName span{font-size:13px;color:#8acbb9}
+.guideName b{font-weight:500;font-size:15px;overflow-wrap:anywhere}
+.guideCard small{display:block;line-height:1.6;margin-top:4px}
+#guideOpen{color:#abdccb;background:#172a27;border:1px solid #3d6059;gap:5px;padding:8px 14px;font-size:14px;border-radius:7px;white-space:nowrap}
+#guideOpen:hover{background:#1e3430;border-color:#62998d}
+#guideOpen .ic{width:14px;height:14px}
+dialog:has(#guideForm){width:min(94vw,670px);max-height:92dvh;padding:26px 30px;overscroll-behavior:contain}
+#guideForm [hidden]{display:none!important}
+#guideForm p,#guideForm small{display:block;color:#b2b8be;font-size:13px;line-height:1.65;margin:5px 0}
+#guideForm label{display:block;font-size:14px;color:#e2ddd4}
+#guideForm>label,#guideForm>label+.guideCaption{margin-top:12px}
+#guideForm input:not([type=file]),#guideForm textarea{display:block;margin:6px 0 0;width:100%;color:#efece8;background:#0e1115;border:1px solid #41444b;border-radius:7px;padding:9px 11px;font:inherit;overflow-wrap:anywhere}
+#guideForm textarea{resize:vertical;font-size:14px;line-height:1.65;min-height:115px}
+#guideForm :is(input,textarea,button,summary):focus-visible,#guideOpen:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#guideForm .guideCaption{justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+#guideForm #guideBrowse,#guidePreview summary,#guidePreview a{font-size:14px;color:var(--gold);cursor:pointer}
+#guidePreview{padding:10px 13px;margin:14px 0;background:#101417;border:1px solid var(--edge);border-radius:7px}
+#guidePreview b{display:block;overflow-wrap:anywhere;font-size:15px;margin:12px 0 6px}
+#guidePreview pre{font:14px/1.65 "Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:#d6dce3;max-height:230px;overflow:auto}
+#guideForm #guideStatus,#guideForm .guideWarn{color:#f1bb89}
+#guideForm .guideButtons{justify-content:flex-end;gap:14px;margin-top:14px;flex-wrap:wrap}
+#guideRemove{margin-right:auto;color:#edab99;font-size:14px}
+#guideFromLocal{font-size:14px;color:#97d8c4}
+.guideReport{padding:21px 24px;overflow-wrap:anywhere}
+.guideReport h3{font-size:18px;margin-bottom:6px;color:var(--gold)}
+.guideReport>div{display:grid;grid-template-columns:auto 1fr;gap:12px;border-top:1px solid var(--edge);padding-top:13px;margin-top:14px}
+.guideReport>div>b{font-weight:500;color:#91d4c4;font-size:14px}
+.guideReport strong{font-weight:500;color:#ede0c7}
+#guideForm .gold{margin:0}#guideForm .gold:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){
+ .guideCard{padding:16px;flex-direction:column;align-items:start}
+ #guideOpen{width:100%;justify-content:center}
+ dialog:has(#guideForm){padding:20px 16px}
+ #guideForm input:not([type=file]),#guideForm textarea{font-size:16px}
+ #guideForm .guideButtons{gap:10px}
+ #guideForm .guideButtons button{min-height:42px}
+ #guideForm .gold{padding:8px 12px}
+}
