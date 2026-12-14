@@ -291,7 +291,7 @@ function coachInput(){
  for(const k of ['int','str','dex','es','life','chaos'])if(saved[k]!=null)targets[k]=saved[k];
  const b=routeState();
  const g=guideInput();
- return {hash,guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
+ return {hash,dialog:saved.dialog||[],guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
 }
 function activeAdvice(){
  const a=saved.analysis;
@@ -317,7 +317,7 @@ async function requestCoach(force=false){
  const input=coachInput(),key=JSON.stringify(input);
  coachPending=true;coachError='';coachTried=key;saved.lastAIHash=hash;saved.lastAI=Date.now();save();paintCoach();
  try{
-  const res=await fetch('/api/advice/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({...input,force}),signal:AbortSignal.timeout(124000)});
+  const res=await fetch('/api/advice/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({...input,force}),signal:AbortSignal.timeout(148000)});
   if(!res.ok)throw Error('http');
   const d=await res.json();
   if(d.error)coachError=d.error;
@@ -336,8 +336,22 @@ function submitCoach(e){
  if(!hasSync){coachDraft=d;coachError='请先点顶部「立即同步」，成功后再分析。';paintCoach();return}
  const {auto,price,reply,...answers}=d;
  const prev=activeAdvice()?.report;
- if(reply?.trim()&&prev?.question){answers.上次追问=prev.question.slice(0,80);answers.补充=reply.trim()}
- else if(answers.补充){answers.上次追问=saved.interview?.上次追问}
+ const prior=saved.interview||{};
+ const changed=prior.主技能&&prior.主技能!==answers.主技能;
+ const history=(saved.dialog||[]).flatMap(({question},i)=>{
+  const key='past'+i,answer=answers[key]?.trim();delete answers[key];
+  return answer?[{question,answer}]:[]
+ });
+ if(changed){
+  delete answers.补充;delete saved.dialog
+ }else{
+  if(answers.补充?.trim()&&prior.上次追问)answers.上次追问=prior.上次追问;
+  if(reply?.trim()&&prev?.question){
+   if(answers.上次追问)history.push({question:answers.上次追问,answer:answers.补充.trim()});
+   answers.上次追问=prev.question.slice(0,150);answers.补充=reply.trim()
+  }
+  saved.dialog=history.slice(-4)
+ }
  saved.autoCoach=auto;saved.autoRevision=aiSettingsRevision();saved.price=limit(price);saved.interview=answers;coachDraft=null;draft=null;save();
  requestCoach(!!activeAdvice())
 }
@@ -346,7 +360,7 @@ function coach(){
  const mainNames=[...new Set(P.skills.map(s=>s.name))];
  const sel=(k,q,arr,def)=>`<label>${q}<select name="${k}">${arr.map(t=>`<option ${t===(d[k]||def)?'selected':''}>${cleanText(t)}</option>`).join('')}</select></label>`;
  const split=[['gear','装备取舍','market'],['skills','技能与辅助','skills'],['passives','天赋与升华','coach'],['combat','生存与实战','gear'],['road','升级与异界','atlas'],['season','赛季玩法','season']];
- const q=report?.question;
+ const q=report?.impact&&report?.question;
  return `<div class="aiBanner"><div><small>${P.hero}　/　Lv. ${P.level}　/　${job.role}</small><h1>AI 构筑顾问</h1><p>已读取 ${P.gear.length} 件装备与药剂、${P.skills.length} 个技能。选择主技能，导入攻略或补充卡点，生成下一步计划。</p></div>${more('home','回到总览')}</div>
  ${aiSettingsPanel()}
  ${guidePanel()}
@@ -363,23 +377,25 @@ function coach(){
  ${job.active?`<label>狂热者数量和剩余精魂<input name="召唤" maxlength="36" placeholder="不知道可以留空" value="${cleanText(d.召唤)}"></label>`:''}
  <label>单件预算（崇高石）<input type="number" required min="1" max="999" name="price" value="${price}"></label>
  <label>补充需求或天赋信息<textarea rows="2" maxlength="180" placeholder="例如总预算、已点天赋或想保留的装备。请勿填写账号信息。" name="备注">${cleanText(d.备注)}</textarea></label>
- ${d.补充?`<label>已补充的信息<input maxlength="150" name="补充" value="${cleanText(d.补充)}"></label>`:''}
- ${q?`<label class="follow">AI 追问 · ${cleanText(q)}<input name="reply" maxlength="150" placeholder="回答后可重新分析" value="${cleanText(d.reply)}"></label>`:''}
+ <div id="pastReply">${(saved.dialog||[]).length?`<details><summary>往期回答（清空后提交可移除）</summary>${saved.dialog.map(({question,answer},i)=>`<label>${cleanText(question)}<input name="past${i}" maxlength="150" value="${cleanText(d['past'+i]??answer)}"></label>`).join('')}</details>`:''}
+ ${d.补充?`<label>${cleanText(saved.interview?.上次追问||'已补充的信息')}<input maxlength="150" name="补充" value="${cleanText(d.补充)}"></label>`:''}
+ ${q?`<label class="follow">AI 追问 · ${cleanText(q)}<small>${cleanText(report.impact)}</small><input name="reply" maxlength="150" placeholder="选填，回答后可更新方案" value="${cleanText(d.reply)}"></label>`:''}</div>
  <label class="autoCoach"><input type="checkbox" name="auto" ${(coachDraft?d.auto:saved.autoCoach&&saved.autoRevision===aiSettingsRevision())?'checked':''}>角色变化时自动再分析</label>
- <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标、已保存的攻略正文和标题、有效试算以及你的回答，使用相应额度。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
+ <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标、已保存的攻略正文和标题、有效试算及当前流派最近五次回答，使用相应额度。未收录机制时将按技能索引查询 PoE2DB。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
  <button class="gold" type="submit" ${!online?'disabled':''}>${coachPending?'AI 正在分析…':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
  </fieldset></form>
  <div class="report" id="coachReport">
+ <div id="skillEvidence"></div>
  ${coachError?`<p class="aiError" role="alert">${cleanText(coachError)}</p>`:''}
  ${coachPending?'<p class="aiWait" role="status">正在核对属性门槛、技能搭配与换装损失。可以先浏览其他页面。</p>':''}
  ${report?`<section class="panel diagnosis"><small>${cleanText(a.provider)} · ${stamp(a.time,true)}　/　PoB 匹配 ${Number(a.matched)} 项　/　PoE2DB 等级表 ${Number(a.dbMatched)||0} 项${a.cached?'　/　复用同一份数据':''}</small><h2>${cleanText(report.summary)}</h2>
  ${report.steps.map((s,i)=>`<div class="aiStep"><em>${s2(i+1)}</em><div><b>${cleanText(s.title)}</b><p>${cleanText(s.reason)}</p><small>验证 · ${cleanText(s.verify)}</small></div></div>`).join('')}
- ${q?`<button class="followBtn" onclick="document.querySelector('[name=reply]').focus()">AI 想确认 · ${cleanText(q)} ${icon('next')}</button>`:''}</section>`:
+ ${q?`<button class="followBtn" onclick="document.querySelector('[name=reply]').focus()">AI 想确认 · ${cleanText(q)} ${icon('next')}</button><p class="impact">${cleanText(report.impact)}</p>`:''}</section>`:
  `<section class="panel diagnosis"><small>本地计算 · 尚未生成本次 AI 方案</small><h2>${job.role}　·　${P.level} 级</h2>
  <p>火抗 ${P.res[0]}%　冰抗 ${P.res[1]}%　电抗 ${P.res[2]}%　混沌抗性 ${P.res[3]}%</p>
  <p>生命 ${P.life}　护盾 ${P.es}　精魂 ${P.spirit}</p>
  <p>${guideInput()?'已附上攻略，提交后将对照当前阶段，标明不适用和缺失的条件。':'可以导入攻略，或直接描述主技能和玩法。'}</p>
- <p>提交后由 AI 分析装备、技能、天赋、实战、异界和赛季，给出优先顺序与核对方式。信息不足时会追问。</p></section>`}
+ <p>提交后由 AI 分析装备、技能、天赋、实战、异界和赛季，给出优先顺序与核对方式。只有回答会改变方案时才追问。</p></section>`}
  ${guideReport(report)}
  <section class="panel aiShop">${title('market','市集筛选与单件试算',more('market','调整条件'))}<p>每个方案单独试算。点搜索后到国服市集核对在售物品并确认购买。</p>
  ${report?.pick==='none'?'<p>AI 建议先不买。下列搜索仅供估价。</p>':''}
@@ -391,5 +407,16 @@ function coach(){
 function initCoach(){
  prepPicks();
  const f=$('#intake');
+ const preview=()=>{
+  const selected=f.elements.主技能.value;
+  const changed=!!saved.interview?.主技能&&saved.interview.主技能!==selected;
+  const ref=activeAdvice()?.mainSkill;
+  const name=selected==='请根据搭配判断'&&!changed?ref?.name:selected;
+  $('#skillEvidence').innerHTML=skillEvidence(name,ref);
+  $('#pastReply').hidden=changed;
+  if($('.followBtn'))$('.followBtn').hidden=changed;
+  if($('.impact'))$('.impact').hidden=changed
+ };
+ f.elements.主技能.onchange=preview;preview();
  f.oninput=()=>{coachDraft=formDataCoach(f);if(!coachDraft.auto&&saved.autoCoach){saved.autoCoach=false;save()}}
 }

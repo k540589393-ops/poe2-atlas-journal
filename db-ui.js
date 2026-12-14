@@ -41,6 +41,34 @@ function dbGemLink(name,support){
  if(!s)return cleanText(name);
  return `<a href="${dbRoot+encodeURIComponent(s.slug)}" rel="noreferrer noopener" target="_blank" title="PoE2DB${s.attr?' · '+dbAttr[s.attr]:''}">${cleanText(name)}</a>`
 }
+function effectNotes(facts,row){
+ if(!facts?.parts?.length)return '';
+ const parts=facts.parts.map(part=>{
+  const pct=row?.damagePct?.[part.name];
+  const convert=part.stats.filter(x=>/转化|转换为|转为/.test(x));
+  const note=[...convert,...part.stats.filter(x=>x.includes('无法感电'))].join(' · ');
+  const other=part.stats.filter(x=>!convert.includes(x)&&!x.includes('无法感电')).join(' · ');
+  return '<div><b>'+cleanText(part.name)+(pct?' · 攻击倍率 '+Number(pct)+'%':'')+'</b>'+
+   (note?'<p>'+cleanText(note)+'</p>':'')+(other?'<small>'+cleanText(other)+'</small>':'')+'</div>'
+ }).join('');
+ return '<details class="effectNotes"><summary>技能机制与分段</summary>'+parts+'</details>'
+}
+function skillEvidence(name,remote){
+ const g=P.skills.find(s=>s.name===name);
+ if(!g)return '';
+ const skill=Object.hasOwn(db.skills,name)?db.skills[name]:null;
+ const facts=skill?.facts||(remote?.name===name?remote:null),row=skill?.rows?.[g.level];
+ const link=lookupGem(name);
+ if(!facts)return link&&online&&!/^灵体[：:]/.test(name)?'<div class="skillRef">'+dbLink(link.slug,'PoE2DB · '+name)+'<small>生成方案时会尝试读取公开技能页。未收录的机制将标记为未知。</small></div>':'';
+ const notes=facts.parts.map(p=>{
+  const conversion=p.stats.filter(x=>/转化|转换为|转为/.test(x));
+  const other=p.stats.filter(x=>/无法感电/.test(x));
+  return conversion.length?'<div><b>'+cleanText(p.name)+'</b><span>'+cleanText([...conversion,...other].join(' · '))+'</span></div>':''
+ }).join('');
+ const info=[facts.weapons.join(' / '),row?.mana!=null?'基础耗魔 '+row.mana:'',!notes?facts.tags.join(' · '):''].filter(Boolean);
+ return '<div class="skillRef">'+dbLink(facts.slug,'PoE2DB · '+name+' · '+g.level+' 级')+'<small>'+cleanText(info.join('　'))+'</small>'+notes+
+ (notes?'<small>转化比例只针对对应伤害来源，最终伤害构成还受装备与辅助影响。</small>':effectNotes(facts,row))+'</div>'
+}
 function dbSkill(g){
  const fact=gemFacts(g);
  if(!fact){
@@ -56,7 +84,7 @@ function dbSkill(g){
  }).join('');
  const mana=next&&next.mana!==current.mana&&current.mana!=null&&next.mana!=null?'表列魔力 '+current.mana+' → '+next.mana+'。':'';
  const label=granted?'仅供核对，等级来源请在游戏中确认。':!next?'已到本表收录上限。':nextNeeds?'升到 '+(level+1)+' 级，'+nextNeeds+'。':'已满足下一级的人物等级与属性要求。';
- return `<div class="dbDetail"><div class="dbLine">${dbLink(slug,'PoE2DB · '+name)}<small>基础等级</small></div>${body}<p>${label}${mana}</p></div>`
+ return `<div class="dbDetail"><div class="dbLine">${dbLink(slug,'PoE2DB · '+name)}<small>基础等级</small></div>${body}<p>${label}${mana}</p>${effectNotes(db.skills[name]?.facts,current)}</div>`
 }
 function dbMatches(q=''){
  const match=q.trim().toLowerCase(),list=[];
@@ -84,7 +112,7 @@ function openDB(message=''){
  <small>按已识别的辅助颜色统计。普通辅助通常每颗需要 5 点对应属性，特殊宝石请核对原文。</small>
  <h3>技能等级与属性门槛</h3>
  <div class="sources">${Object.values(db.skills).map(s=>dbLink(s.slug,s.name)).join('')}</div>
- <p>技能页对照当前和下一级。灵体表参与智慧目标与市集筛选，AI 仅接收本构筑匹配的条目。只收录索引的宝石可点开原文。</p>
+ <p>技能页对照当前和下一级。灵体表参与智慧目标与市集筛选，AI 仅接收本构筑匹配的条目。主技能未收录机制时，生成建议会尝试读取对应的公开技能页。仅发送索引中的技能路径。</p>
  <div class="sources">${dbLink('Skill_Gems','技能索引')}${dbLink('Support_Gems','辅助索引')}${dbLink('Support_Gem_Requirements','属性规则')}${dbLink('Atlas_passive_skill','异界天赋')}${dbLink('Conquerors_of_Wraeclast_league','征服者赛季')}</div>
  <hr><small>手动更新仅下载公开的技能和辅助数据，不提交角色、分享链接或密钥。异界、赛季攻略独立维护。</small>
  ${online?`<button id="refreshDB" class="gold" ${updatingDB?'disabled':''}>${updatingDB?'正在核对资料…':'更新 PoE2DB 数据'}</button>`:'<p>当前使用内置资料，启动本机同步版可在线更新。</p>'}
@@ -95,7 +123,7 @@ function openDB(message=''){
 }
 async function refreshDBData(){
  if(updatingDB)return;
- updatingDB=true;$('#refreshDB').disabled=true;$('#dbStatus').textContent='正在核对 2 份宝石索引与 8 张等级表…';
+ updatingDB=true;$('#refreshDB').disabled=true;$('#dbStatus').textContent='正在核对宝石索引、技能机制与等级表…';
  let message;
  try{
   const changed=await loadDB(true);

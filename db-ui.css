@@ -16,3 +16,14 @@
 .dbSearch{display:block;font-size:14px;color:#dfd8c9}.dbSearch input{display:block;width:100%;margin:8px 0;padding:11px 12px;border:1px solid #46505b;color:#eee;background:#101419;border-radius:5px;font-size:15px}
 #dbMatches .dbLine{padding:8px 0;border-bottom:1px solid var(--edge)}#dbMatches{max-height:215px;overflow:auto}
 @media(max-width:560px){.dbBar{padding:12px;gap:4px}.dbDetail>div{gap:5px}.dbDetail span{font-size:12px}}
+
+.skillRef{padding:16px 22px;margin-bottom:18px;border:1px solid #34464b;background:linear-gradient(100deg,#172228,#12191d);border-radius:10px;line-height:1.65;overflow-wrap:anywhere}
+.skillRef a,.effectNotes summary,#pastReply summary{color:var(--gold);cursor:pointer;font-size:14px}
+.skillRef small,.effectNotes small{display:block;color:#a9babe;font-size:13px;line-height:1.7;margin-top:5px}
+.skillRef>div,.effectNotes>div{border-top:1px solid #ffffff14;margin-top:8px;padding-top:8px;font-size:14px}
+.skillRef>div{display:grid;grid-template-columns:5.2em 1fr;gap:6px}
+.skillRef b,.effectNotes b{font-weight:500;color:#92d6c7}
+.effectNotes{margin:10px 0 3px}.effectNotes p{margin:5px 0}
+#intake .follow small,.report p.impact{color:#a4cfc2;line-height:1.6;margin:6px 0;font-size:13px}
+#pastReply[hidden],.report .followBtn[hidden]{display:none}
+@media(max-width:600px){.skillRef{padding:14px}.skillRef>div{grid-template-columns:1fr;gap:1px}}

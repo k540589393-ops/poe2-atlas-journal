@@ -1,10 +1,11 @@
 # PoE2DB 来源
 
-[PoE2DB 流亡 2 编年史中文站](https://poe2db.tw/cn/) 于 2026 年 12 月 14 日核对。内置快照版本 fb65526f961e3865。下列公开条目提供名称、索引、辅助属性类别及基础等级数值。未收录技能描述、插图或完整页面。手动刷新时从相同来源读取并重新校验。
+[PoE2DB 流亡 2 编年史中文站](https://poe2db.tw/cn/) 于 2026 年 12 月 14 日核对。内置快照版本 74b56e934ca17391。下列公开条目提供名称、索引、辅助属性类别、基础等级数值及部分技能分段词条。未收录整篇说明、插图或完整页面。在线分析可按索引读取未收录的主技能机制。手动刷新时从相同来源读取并重新校验。
 
 - [技能宝石](https://poe2db.tw/cn/Skill_Gems)
 - [辅助宝石](https://poe2db.tw/cn/Support_Gems)
 - [辅助属性说明](https://poe2db.tw/cn/Support_Gem_Requirements)
+- [充能挥砍](https://poe2db.tw/cn/Charged_Slash)
 - [束缚灵体](https://poe2db.tw/cn/Bind_Spectre)
 - [魔侍祭司](https://poe2db.tw/cn/Skeletal_Cleric)
 - [元素要害](https://poe2db.tw/cn/Elemental_Weakness)
