@@ -18,8 +18,9 @@ async function fetchProfile(ep,id,code){
 async function read(code,expected){
  const {role}=await fetchProfile('GetRoleInfo',null,code);
  if(!role?.role_id||!role.name||(expected&&str(role.name)!==expected)||!(+role.level>0))throw Error('Unknown character');
- const [a,{equipments:gear},{skills}]=await Promise.all(['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)));
- const p={hero:str(role.name),role:str(role.class_name),league:str(gear?.[0]?.league||skills?.[0]?.league),level:+role.level,life:+a.life,es:+a.energy_shield,mana:+a.mana,spirit:+a.spirit,str:+a.strength,dex:+a.dexterity,int:+a.intelligence,res:['fire','cold','lightning','chaos'].map(x=>+a[x+'_resistance']),def:[a.estimated_physical_damage_reduction,a.estimated_evasion_chance,a.block_chance].map(Number)};
+ const [a,{equipments:gear},{skills},talents]=await Promise.all([...['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)),
+  require('./wegame-talents.cjs').readTalents(fetchProfile,role,code)]);
+ const p={talents,hero:str(role.name),role:str(role.class_name),league:str(gear?.[0]?.league||skills?.[0]?.league),level:+role.level,life:+a.life,es:+a.energy_shield,mana:+a.mana,spirit:+a.spirit,str:+a.strength,dex:+a.dexterity,int:+a.intelligence,res:['fire','cold','lightning','chaos'].map(x=>+a[x+'_resistance']),def:[a.estimated_physical_damage_reduction,a.estimated_evasion_chance,a.block_chance].map(Number)};
  if(!p.life||!Array.isArray(gear)||!Array.isArray(skills)||![p.level,p.life,p.es,p.mana,p.spirit,p.str,p.dex,p.int,...p.res,...p.def].every(Number.isFinite))throw Error('Incomplete profile');
  p.gear=gear.map(g=>({slot:str(g.inventoryId),kind:str(g.properties?.[0]?.name),name:str(g.name||g.typeLine),base:str(g.typeLine),req:fmt(g.requirements),props:fmt(g.properties),mods:Object.keys(g).sort().filter(k=>k.endsWith('Mods')).flatMap(k=>g[k].map(m=>str(m.description||m))).filter(m=>!m.includes('羁绊')),runes:g.socketedItems?.map(s=>str(s.typeLine))||[],src:img(g.icon)})).sort((a,b)=>(a.slot+a.name).localeCompare(b.slot+b.name));
  p.skills=skills.map(g=>({name:str(g.baseType),level:str(g.properties?.find(o=>o.name==='等级')?.values?.[0]?.[0]),req:fmt(g.requirements),count:g.sockets?.length||0,supports:g.socketedItems?.map(s=>str(s.baseType))||[],src:img(g.gemSkill||g.icon)})).sort((a,b)=>a.name.localeCompare(b.name));
@@ -41,12 +42,15 @@ async function sync(card){
  card.lastTry=Date.now();
  const {archive,db}=card;
  try{
-  const p=await read(card.key,card.expected),hash=digest(p),now=Date.now();
+  const p=await read(card.key,card.expected);
+  if(!p.talents&&archive.profile?.talents)p.talents={...archive.profile.talents,stale:true};
+  const hash=digest(p),now=Date.now();
   const next={...archive,checked:now};if(card.id!=='main')next.share=card.key;
   if(archive.hash!==hash){
-   const {gear,skills,...summary}=p,prev=archive.profile;
+   const {gear,skills,talents,...summary}=p,prev=archive.profile;
    let changes=[];
    if(prev){
+    if(digest(prev.talents||null)!==digest(talents))changes.push(talents?.stale?'天赋暂未同步':'天赋已更新');
     if(p.level!==prev.level)changes.push('升到 '+p.level+' 级');
     const diff=(a,b)=>a.filter(g=>!b.some(o=>digest(o)===digest(g))).map(o=>o.name);
     const eq=diff(gear,prev.gear),sk=diff(skills,prev.skills);
@@ -67,10 +71,10 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.3.0');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};

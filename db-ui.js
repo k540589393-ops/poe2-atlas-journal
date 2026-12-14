@@ -24,7 +24,7 @@ async function loadDB(refresh=false){
  const d=await r.json();
  if(d.error)throw Error(d.error);
  if(!/^[a-f0-9]{16}$/.test(d.revision)||!d.skills?.['束缚灵体']?.rows?.[20])throw Error();
- olderService=!d.skills['充能挥砍']?.facts?.parts?.length;
+ olderService=!r.headers.get('X-Atlas-Version')||!d.skills['充能挥砍']?.facts?.parts?.length;
  if(olderService){
   if(refresh)throw Error(serviceNotice);
   return false

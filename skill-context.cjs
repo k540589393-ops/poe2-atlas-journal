@@ -1,6 +1,6 @@
 'use strict';
 // No profile text, link or arbitrary URL is used as a request target.
-// Only an equipped active skill with a matching entry in the local index qualifies.
+// The current skill must be equipped. The planner can also resolve an indexed target skill.
 const database=require('./poe2db.js');
 function chooseSkill(skills,answers={},db=database){
  const names=[...new Set(skills.map(g=>g.name).filter(n=>Object.hasOwn(db.active,n)))];

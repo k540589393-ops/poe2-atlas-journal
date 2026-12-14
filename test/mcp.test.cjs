@@ -22,7 +22,8 @@ test('stdio 完成初始化、发现和调用。通知无输出，结构化结�
  assert.deepEqual(a.map(x=>x.id),[0,1,2,3]);
  assert.equal(a[0].result.protocolVersion,init.params.protocolVersion);
  assert.deepEqual(a[1].result.tools,tools);
- assert.deepEqual(tools.map(t=>t.name),['build_context','gem_lookup','compare_dps','trade_search']);
+ assert.deepEqual(tools.map(t=>t.name),['build_context','gem_lookup','compare_dps','trade_search','passive_route']);
+ assert.equal(a[0].result.serverInfo.version,'1.3.0');
  const r=a[2].result,b=r.structuredContent;
  assert.deepEqual(JSON.parse(r.content[0].text),b);
  assert.equal(b.缺口.light,29);
@@ -95,4 +96,40 @@ test('市集链接解压后符合部位、等级、币种上限和词缀要求',
  assert.equal(q.stats[0].filters[0].value.min,30);
  for(const extra of [{slot:'constructor'},{price:0},{values:{}},{values:{fake:1}},{league:'unknown'}])
   assert.ok(callTool('trade_search',{...a,...extra}).error)
+});
+test('构筑工具透传转型约束与天赋证据，保留零预算并拒绝任意文字覆盖',()=>{
+ const talents={allocated:[59915,7741],set1:[7741],overrides:{7741:{dex:5}},names:{}};
+ const profile={...sample(),role:'Knight',talents};
+ const strategy={mode:'convert',target:'充能挥砍',locked:['Weapon'],budget:0,weaponSet:'1',available:2,goalNode:44605};
+ const b=callTool('build_context',{profile,strategy});
+ assert.equal(b.构筑任务.mode,'convert');
+ assert.deepEqual(b.构筑任务.locked,['Weapon']);
+ assert.equal(b.构筑任务.budget,0);
+ assert.equal(b.天赋证据.attributeBonus.dex,5);
+ assert.equal(b.天赋证据.available,2);
+ assert.ok(b.天赋证据.candidates.some(n=>n.id===44605&&n.selected));
+ assert.ok(callTool('build_context',{profile,strategy:{mode:'unknown'}}).error);
+ assert.ok(callTool('build_context',{profile,strategy:{available:151}}).error);
+ assert.ok(callTool('build_context',{profile:{...profile,talents:{...talents,names:{7741:'<html>'}}}}).error);
+ assert.equal(callTool('build_context',{profile:{...profile,talents:null},strategy:{budget:null}}).天赋证据.count,0)
+});
+test('天赋搜索与路径分开，按武器组排除另一组节点，模糊匹配不会乱选',()=>{
+ const role='Knight',args={role,allocated:[59779,59915,7741],set1:[59915,7741],set2:[59779],targetId:44605};
+ const runTool=a=>callTool('passive_route',a);
+ const active=runTool({...args,weaponSet:'1'}),swap=runTool({...args,weaponSet:'2'});
+ assert.equal(active.allocatedCount,2);
+ assert.equal(swap.allocatedCount,1);
+ assert.equal(active.route.from.id,7741);
+ assert.equal(swap.route.from.id,59779);
+ assert.equal(active.route.path.at(-1).id,args.targetId);
+ assert.equal(runTool(args).route.ok,false);
+ const q=runTool({role,query:'勇气与荣耀'});
+ assert.equal(q.matches[0].id,args.targetId);
+ assert.equal(q.route,null);
+ const many=runTool({role,query:'攻击',allocated:[59915],limit:1});
+ assert.equal(many.more,true);
+ assert.equal(many.route,null);
+ assert.ok(runTool({profile:'local',targetId:44605}).error);
+ assert.ok(runTool({...args,weaponSet:'3'}).error);
+ assert.ok(runTool({...args,query:'攻击'}).error)
 });

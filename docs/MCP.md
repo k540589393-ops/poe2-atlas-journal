@@ -31,16 +31,50 @@
 2. 在上面配置的 `args` 数组末尾加一个字符串，例如 `"--profile=0123456789abcdefabcd"`。请替换成自己的档案 ID。旧版单档案目录有 `archive.json` 时可用 `"--profile=main"`。
 3. 重新加载工具，告诉 AI 使用 `profile: "local"`。每次调用都重读这个档案的最近一次同步结果。要撤销权限，移除该参数并重启 MCP 进程。
 
-启动参数固定一个档案，工具不提供列举或切换档案的接口。MCP 不连接游戏、WeGame 或 AI 接口。角色名、分享码、历史记录及图片地址不进入计算结果。**客户端及它使用的模型可能收到你的职业、装备、技能和自填内容，也可能按其配置计费。** 不要在备注、攻略或工具参数中输入账号、分享链接、密钥等信息。只向可信客户端授权。
+启动参数固定一个档案，工具不提供列举或切换档案的接口。MCP 不连接游戏、WeGame 或 AI 接口。角色名、分享码、历史记录及图片地址不进入计算结果。**客户端及它使用的模型可能收到你的职业、装备、技能、已点天赋和自填内容，也可能按其配置计费。** 不要在备注、攻略或工具参数中输入账号、分享链接、密钥等信息。只向可信客户端授权。
 
-## 四个工具
+## 五个工具
 
 | 工具 | 输入要点 | 结果与限制 |
 | --- | --- | --- |
-| `build_context` | `profile` 必填，可附 `targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
+| `build_context` | `profile` 必填，可附 `strategy`、`targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
+| `passive_route` | 用 `query` 查关键词或 `targetId` 指定天赋。计算路径需要已同步的 `profile: "local"` 或手填职业和节点 | 返回候选及新增节点路径。候选超过一个时先选定目标。没有已点数据或同步失败时不规划加点。 |
 | `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。已收录机制时，facts.parts 给出每段词条，values.damagePct 是表列攻击倍率。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
 | `compare_dps` | `mode` 为 `dps` 或 `hit`，填写 `current`，可附 `candidate` | 计算同类伤害来源的峰值和持续 DPS、变化量、变化百分比及追平原输出需要的有效时间占比。不会从装备猜出实际伤害。 |
 | `trade_search` | `{"slot":"Gloves","values":{"ice":30,"es":120},"price":3,"lvl":62,"league":"瓦尔克拉斯征服者"}` | 生成国服市集网址。`price` 是单件崇高石上限，`lvl` 是需求等级上限。副手默认法器，可传 `kind` 指定箭袋、盾牌或轻盾。不验证库存与成交价。 |
+
+### 让 AI 优化、设计或转型
+
+下面是 `build_context` 的参数示例。可以让 AI 对比保留现有装备的不同转型方向，并根据可用天赋点和预算解释先后顺序。
+
+```json
+{
+  "profile": "local",
+  "strategy": {
+    "mode": "convert", "target": "充能挥砍", "weaponSet": "1",
+    "locked": ["Weapon", "Ring"], "budget": 10, "available": 4
+  }
+}
+```
+
+- `mode` 选 `improve` 优化当前 BD，`idea` 按想法设计，或 `convert` 根据现装找可行转型。`target` 可填写技能或需求。
+- `locked` 使用现有装备的部位 ID。`budget` 是总崇高石上限，0 表示不采购。`targets.price` 是单件上限。未填预算时 AI 应先确认。
+- `available` 是玩家确认的剩余天赋点数。可用 `goalNode` 指定想去的节点 ID，先用 `passive_route` 核对。
+
+### 核对天赋路径
+
+以演示数据为例，先调用 `passive_route` 并传入 `{"role":"Knight","query":"勇气与荣耀"}`。确认节点后，再传入下面的参数。已授权档案可以直接使用 `{"profile":"local","targetId":44605,"weaponSet":"1"}`，无需另传角色或节点。
+
+```json
+{
+  "role": "Knight", "allocated": [59915], "targetId": 44605,
+  "set1": [7741], "set2": [59779], "weaponSet": "1"
+}
+```
+
+`weaponSet` 为 `auto` 时仅按公用节点计算，`1` 或 `2` 额外包含对应武器的专精点。节点重叠时只计算一次。手填整个 BD 时可把 `allocated`、`set1` 和 `set2` 放进 `profile.talents`。
+
+返回的 `matches` 列出候选。`route.ok` 为真时，`route.from` 是连接起点，`route.path` 按加点顺序列出新增节点，`route.points` 是所需点数。遇到未识别或无法核实的连接，先查看 `route.reason` 和 `route.unknown`，再到游戏内复核。路径只说明连通性，取舍交给 AI 结合实际构筑判断。
 
 ### 直接提供面板
 

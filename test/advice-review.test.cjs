@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {reviewAdvice}=require('../advice-review.cjs');
-const {validate}=require('../ai.cjs');
+const {validate,finalize}=require('../ai.cjs');
 function evidence(){
  return {玩家:{主技能:'充能挥砍'},PoE2DB:{
   mainSkill:{name:'充能挥砍',slug:'Charged_Slash',tags:['攻击','近战'],weapons:['单手剑','双手剑'],
@@ -66,4 +66,68 @@ test('已回答的上次问题不会重复提出，但保留未答问题和新�
  assert.equal(reviewAdvice(r,{玩家}).question,'');
  r.question='当前实战命中率是多少？每次耗魔是多少？';
  assert.equal(reviewAdvice(r,{玩家}).question,'每次耗魔是多少？')
+});
+function conversion(){
+ const d=evidence();
+ d.技能=[{name:'充能挥砍'}];
+ d.构筑任务={mode:'convert',target:'寒霜爆'};
+ d.目标技能={name:'寒霜爆',slug:'Frost_Bomb',facts:{name:'寒霜爆',slug:'Frost_Bomb',tags:['法术','冰霜']}};
+ return d
+}
+test('未装备的转型目标按自己的机制核对，主技能与目标证据不串用',()=>{
+ const d=conversion(),raw=advice('目标技能有哪些标签？');
+ raw.summary='确认寒霜爆的技能标签。';
+ raw.steps[0].reason='请确认寒霜爆的技能标签。';
+ raw.skills='请复述充能挥砍的转化比例。';
+ const out=reviewAdvice(raw,d);
+ assert.match(out.summary,/寒霜爆.*法术、冰霜/);
+ assert.doesNotMatch(out.summary,/充能挥砍|近战/);
+ assert.match(out.steps[0].reason,/寒霜爆.*法术、冰霜/);
+ assert.match(out.skills,/充能挥砍.*75%.*100%/);
+ assert.equal(out.question,'');
+ assert.deepEqual(reviewAdvice(out,d),out)
+});
+test('没有目标证据、两技能比较或指代不明时不擅自代入当前技能',()=>{
+ const d=conversion();
+ for(const question of ['请核对技能标签。','请比较寒霜爆和充能挥砍的技能标签。','今后打算主玩寒霜爆还是充能挥砍？']){
+  const raw=advice(question);assert.deepEqual(reviewAdvice(raw,d),raw)
+ }
+ for(const facts of [null,d.PoE2DB.mainSkill]){
+  d.目标技能.facts=facts;
+  const raw=advice('寒霜爆有哪些标签？');
+  assert.deepEqual(reviewAdvice(raw,d),raw)
+ }
+});
+test('方案说明字段按行内技能核对，保留选择、实际需求和个人信息问题',()=>{
+ const d=conversion(),raw=advice('');
+ raw.plan={title:'寒霜爆',decision:'请复述充能挥砍的转化比例。',verdict:'准备后切换',
+  skills:[{skill:'寒霜爆',role:'主攻',supports:'比较辅助',usage:'请确认技能标签。'}],
+  options:[{build:'寒霜爆',fit:'请核对技能标签。',cost:'未知',tradeoff:'失去近战距离'}],
+  nodes:[{id:44605,reason:'核对充能挥砍的技能标签。'}],
+  items:[{slot:'Weapon',action:'保留',reason:'实测当前武器额外转伤。',requirement:'保留力量'}],
+  stages:[{title:'检查寒霜爆',action:'请核对技能标签。',verify:'实测首领战中耗魔是否可持续。'}]};
+ const copy=structuredClone(raw);
+ const out=reviewAdvice(raw,d);
+ assert.deepEqual(raw,copy);
+ assert.match(out.plan.decision,/充能挥砍.*75%.*100%/);
+ for(const line of [out.plan.skills[0].usage,out.plan.options[0].fit,out.plan.stages[0].action])
+  assert.match(line,/寒霜爆.*法术、冰霜/);
+ assert.equal(out.plan.nodes[0].id,44605);
+ assert.match(out.plan.nodes[0].reason,/充能挥砍.*攻击、近战/);
+ assert.deepEqual(out.plan.items,raw.plan.items);
+ assert.equal(out.plan.stages[0].verify,raw.plan.stages[0].verify);
+ assert.equal(out.summary,raw.summary);
+ assert.deepEqual(reviewAdvice(out,d),out)
+});
+test('正式报告在过滤节点后保留目标技能校正，缓存重读结果一致',()=>{
+ const d=conversion(),raw=advice('');
+ d.可搜索部位=[];
+ d.天赋证据={candidates:[{id:44605}]};
+ raw.plan={title:'法术转型',decision:'请确认寒霜爆的技能标签。',verdict:'准备后切换',
+  nodes:[{id:44605,reason:'核对当前主技能的武器要求。'},{id:99999,reason:'非候选'}]};
+ const out=finalize(raw,d);
+ assert.match(out.plan.decision,/寒霜爆.*法术、冰霜/);
+ assert.equal(out.plan.nodes.length,1);
+ assert.match(out.plan.nodes[0].reason,/充能挥砍.*单手剑、双手剑/);
+ assert.deepEqual(finalize(out,d),out)
 });

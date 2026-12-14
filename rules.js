@@ -50,6 +50,14 @@ dataPoB.stat.esRate='explicit.stat_2482852589';
 const tradeNames={esRate:'护盾上限增幅',fire:'总火抗',ice:'总冰抗',light:'总电抗',chaos:'总混沌抗',int:'智慧',life:'生命上限',es:'装备护盾',str:'力量',dex:'敏捷',move:'移动速度',minion:'召唤等级',spirit:'精魂'};
 const cats={Ring:'accessory.ring',Ring2:'accessory.ring',Belt:'accessory.belt',Helm:'armour.helmet',Gloves:'armour.gloves',Boots:'armour.boots',Offhand:'armour.focus',BodyArmour:'armour.chest',Amulet:'accessory.amulet'};
 const rkeys=['fire','ice','light','chaos'];
+const weaponSlots={Weapon:'1',Offhand:'1',Weapon2:'2',Offhand2:'2'};
+const groupOf=g=>Object.hasOwn(weaponSlots,g.slot)?weaponSlots[g.slot]:null;
+function weaponGroup(p){
+ const selected=prefs().strategy?.weaponSet;
+ if(selected==='1'||selected==='2')return selected;
+ const present=new Set(p.gear.map(groupOf).filter(Boolean));
+ return present.size===1?[...present][0]:'auto'
+}
 // The active share and user targets are the only inputs to the recommendations.
 function vocation(p=P){
  const spec=p.skills.find(s=>s.name.includes('混沌狂热者'));
@@ -58,9 +66,16 @@ function vocation(p=P){
  const bySkill=main&&main!=='请根据搭配判断';
  const active=!!spec&&prefsNow.summon!==false&&(bySkill?main.includes('混沌狂热者'):!prefsNow.importGuide&&!prefsNow.interview?.玩法);
  const role=infernal?'驱炎使':p.role||'当前职业';
- const kit=p.gear.filter(g=>g.slot!=='Flask').map(g=>({g,v:itemValues(g)}));
+ const weaponSet=weaponGroup(p);
+ const all=p.gear.filter(g=>g.slot!=='Flask').map(g=>({g,v:itemValues(g)}));
+ // With two sets and no selection, show the higher single-set bonus and
+ // only its contributing items. Never combine the two sets' modifiers.
+ const bonuses={'1':0,'2':0};
+ for(const {g,v} of all)if(groupOf(g))bonuses[groupOf(g)]+=v.minion;
+ const kitSet=weaponSet==='auto'?(bonuses['2']>bonuses['1']?'2':'1'):weaponSet;
+ const kit=all.filter(({g})=>!groupOf(g)||groupOf(g)===kitSet);
  const plus=kit.reduce((n,a)=>n+a.v.minion,0);
- return {spec,role,active,special:active&&infernal,plus,kit,build:active?'混沌狂热者召唤':'通用目标'}
+ return {spec,role,active,special:active&&infernal,plus,kit,weaponSet,kitSet,build:active?'混沌狂热者召唤':'通用目标'}
 }
 function gemGoal(p=P){
  const {spec,active}=vocation(p);
@@ -76,7 +91,9 @@ function gemGoal(p=P){
 }
 function buildNeeds(){
  const job=vocation(),gm=gemGoal(),floor={int:0,dex:0,str:0};
- for(const s of [...P.gear,...P.skills]){
+ // In auto mode, keep enough of each attribute to switch between both sets.
+ const gear=P.gear.filter(g=>job.weaponSet==='auto'||!groupOf(g)||groupOf(g)===job.weaponSet);
+ for(const s of [...gear,...P.skills]){
   for(const [k,n] of [['int','智慧'],['dex','敏捷'],['str','力量']]){
    const match=(s.req||'').match(new RegExp(n+' *([0-9]+)'));
    if(match)floor[k]=Math.max(floor[k],Number(match[1]))
@@ -178,7 +195,10 @@ function itemValues(g){
  return out
 }
 function marketGear(){
- const items=P.gear.filter(g=>Object.hasOwn(cats,g.slot));
+ // Only set I has a supported offhand category. Do not present it as a
+ // replacement for set II or for an unknown active weapon set.
+ const group=weaponGroup(P);
+ const items=P.gear.filter(g=>Object.hasOwn(cats,g.slot)&&(!groupOf(g)||groupOf(g)===group));
  if(!items.length)return items;
  const missing=['Ring','Ring2','Belt','Gloves','Boots','Helm','BodyArmour','Amulet'].filter(k=>!items.some(g=>g.slot===k));
  return [...items,...missing.map(slot=>({slot,empty:true,name:'分享未显示此部位',props:'',base:'',mods:[],runes:[]}))]
@@ -188,6 +208,7 @@ function upgradePlan(){
  const goals=[...rkeys.slice(0,3).sort((a,b)=>gaps[b]-gaps[a]),...attr,'chaos','es','life'].filter(k=>gaps[k]>0);
  const options=[];
  for(const g of marketGear()){
+  if(prefs().strategy?.locked?.includes(g.slot))continue;
   const old=itemValues(g),slot=g.slot,ring=slot.startsWith('Ring'),jewel=ring||slot==='Amulet';
   const guard=cost[slot]-(g.empty?40:0)+(job.special&&(old.minion||old.spirit)?100:0)+(old.minion?24:0)+(old.spirit?25:0)+Math.min(14,(old.int+old.dex+old.str)*.45);
   const canShield=!!old.es||['Helm','Gloves','Boots','BodyArmour'].includes(slot)||g.kind==='法器';

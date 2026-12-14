@@ -115,7 +115,7 @@ async function invoke(c,prompt,schema){
  }
  let data;
  try{
-  const res=await fetch(target(c),{method:'POST',redirect:'error',signal:AbortSignal.timeout(schema?110000:25000),headers,body:JSON.stringify(body)});
+  const res=await fetch(target(c),{method:'POST',redirect:'error',signal:AbortSignal.timeout(schema?145000:25000),headers,body:JSON.stringify(body)});
   if(!res.ok){
    const msg=({400:'请检查模型名和接口格式。',401:'请检查密钥。',403:'请检查密钥和模型访问权限。',404:'请检查接口地址和模型名。',429:'请稍后重试或检查额度。'})[res.status];
    problem('AI 接口返回 '+res.status+'。'+(msg||'请检查服务商和接口配置。'));

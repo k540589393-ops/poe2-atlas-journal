@@ -1,0 +1,76 @@
+.blueprint{padding:22px;min-width:0;margin-bottom:18px;overflow-wrap:anywhere;--jade:#89d9c7}
+.blueprint fieldset{border:0;padding:0;margin:0;min-width:0}
+.blueprint small{line-height:1.7}
+.blueprint p{color:#c6c9ce;line-height:1.8;font-size:14px;margin:6px 0}
+.blueprint h2{color:#f6e1bf;line-height:1.5;margin-bottom:7px}
+.blueprint b,.blueprint summary,.blueprint button:not(.gold),.blueprint a{color:var(--gold)}
+.blueprint summary{cursor:pointer;padding:10px 0}
+.blueprint .gold{padding:10px 18px;flex:none;white-space:nowrap;border-radius:6px;background:#ebc78d;color:#211809;font-weight:700}
+.blueprint .gold:disabled{cursor:default;opacity:.6}
+.blueprint .gold:not(:disabled):hover{background:#fbdba8}
+.blueprint label{cursor:pointer}
+.blueprint input[type=checkbox]{accent-color:var(--gold);width:16px;height:16px;margin:0 10px 0 0;vertical-align:middle}
+.buildModes{display:flex;gap:6px;padding:4px;background:#101216;border:1px solid var(--edge);border-radius:10px;width:fit-content;max-width:100%}
+.buildModes button{font-size:15px;font-weight:600;line-height:1.6;padding:8px 22px;border-radius:6px}
+.buildModes button[aria-pressed=false]{color:#bbc0c8}
+.buildModes button[aria-pressed=true]{background:#392f24;box-shadow:inset 0 0 0 1px #715637}
+#buildHint{margin:11px 0 16px}
+.buildFields{display:grid;grid-template-columns:minmax(240px,2.4fr) minmax(180px,1.5fr) repeat(2,minmax(130px,.85fr));gap:13px}
+.talentTools .buildFields{grid-template-columns:2fr 1.5fr 1fr;margin-top:15px}
+.buildFields label{color:#d4d7de;font-size:14px;min-width:0}
+.buildFields input,.buildFields select{border-radius:6px;display:block;width:100%;min-width:0;height:42px;background:#0e1115;border:1px solid #3a3e47;margin-top:6px;padding:8px 11px;color:#f1efea;font:inherit}
+.blueprint :focus-visible{outline:2px solid #d8bd90;outline-offset:1px}
+.buildBar{padding-top:5px}
+#buildGear{border-bottom:1px solid var(--edge);font-size:14px}
+.buildFoot,.pathPrice{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:14px}
+#buildChange:not(:empty){display:block;margin-top:7px;color:#ffd89d}
+#buildNode a,#talentCounts b,.buildReport>small,.pathPrice b{color:var(--jade)}
+#buildNode a{font-size:14px}
+.lossList label{display:grid;grid-template-columns:22px 1fr 2fr 1fr;gap:7px;align-items:center;border-top:1px solid var(--edge);padding:10px 4px}
+.lossList label:has(:checked){background:#162626}
+.lossList small,#talentCounts small,.talentOptions small,.blueprint li small:last-child{display:block}
+.lossList strong,.blueprint .pathWarning{color:#f1ae91;font-weight:400}
+#coachReport.planEdited>:not(#skillEvidence):not(.aiError):not(.aiWait){display:none}
+#coachReport.planEdited:after{content:'请提交上方新条件，查看与目标匹配的建议。';display:block;color:var(--muted);padding:16px}
+.buildReport>details{border-top:1px solid var(--edge);margin-top:12px}
+#fullPlan h3{font-size:17px;font-weight:600;line-height:1.8;color:#e5e9ec;margin:18px 0 8px;border-left:3px solid var(--jade);padding-left:10px}
+#fullPlan article{background:#101317;padding:13px 15px;border-radius:7px;margin-top:7px}
+#fullPlan p b{color:#b4c3ce;font-size:13px}
+#fullPlan button{font-size:14px}
+#fullPlan article:has(:checked) p{opacity:.75}
+.talentSplit{display:grid;grid-template-columns:minmax(290px,1fr) minmax(0,2fr);gap:18px;align-items:start}
+.talentOptions{margin-top:10px;overflow:auto;max-height:690px}
+.talentOptions button{display:flex;justify-content:space-between;text-align:left;align-items:center;gap:12px;width:100%;padding:13px 14px;border:1px solid transparent;border-bottom-color:var(--edge)}
+.talentOptions button:hover,.talentTags button:hover{background:#252629}
+.talentOptions button[aria-pressed=true]{background:#222e2e;border:1px solid #40655e;border-radius:7px}
+.talentOptions small.talentId{display:inline;font-size:11px}
+.talentOptions button[aria-pressed=true] b,.talentOptions em{color:var(--jade)}
+.talentOptions small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.talentTags{display:flex;flex-wrap:wrap;gap:8px}
+.talentTags button{padding:4px 12px;border:1px solid #44382c;border-radius:6px;font-size:14px}
+.pathPrice{justify-content:flex-start;color:var(--muted);font-size:14px}
+.pathPrice b{font-size:18px}
+.nodePlot{overflow:auto;border:1px solid #373639;background:radial-gradient(ellipse,#1b252a,#0d1014 80%);margin:10px 0 15px;border-radius:8px;max-height:360px}
+.nodePlot svg{display:block;margin:auto;max-width:none}
+#routePreview{scroll-margin-top:18px}
+#routePreview ol{padding-left:24px;max-height:340px;overflow:auto}
+#routePreview li{padding:6px;border-top:1px solid var(--edge);font-size:14px}
+#routePreview li::marker{color:var(--gold);font-weight:bold}
+#routePreview .gold{display:block;margin-top:16px}
+@media(max-width:1230px){.top{flex-wrap:wrap}.top nav{order:3;width:100%;justify-content:space-between;overflow-x:auto}.top nav a{white-space:nowrap}}
+@media(max-width:920px){.buildFields{grid-template-columns:1fr 1fr}.lossList label{grid-template-columns:21px 1fr}.lossList label span{grid-column:2}}
+@media(max-width:850px){.talentSplit{display:block}.talentOptions{max-height:255px}}
+@media(max-width:680px){
+ .top nav{display:grid;grid-template-columns:repeat(3,1fr);gap:0 4px}
+ .top nav a{height:36px;justify-content:center;font-size:13px}
+ .blueprint{padding:14px;margin-bottom:12px}
+ .buildModes{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;width:100%}
+ .buildModes button{font-size:13px;padding:8px 1px}
+ .buildFields label:first-child,.buildFields label:nth-of-type(2){grid-column:1/-1}
+ .buildFields,.talentTools .buildFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .talentTools label:nth-of-type(2){grid-column:auto}
+ .buildFoot{display:block}
+ .buildFoot .gold{width:100%;margin-top:10px}
+ .blueprint summary{font-size:14px}
+ .talentOptions button{padding:9px}
+}

@@ -1,6 +1,6 @@
 'use strict';
 const J={league:'瓦尔克拉斯征服者'},P={gear:[],skills:[]},$=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
-const paths={market:'M3 9l2-6h14l2 6M4 10v11h16V10M9 21v-7h6v7M3 9q2 5 6 0 3 5 6 0 4 5 6 0',
+const paths={talents:'M12 4l-8 7 8 9 8-9-8-7M4 11h16M12 4v16M9 11a3 3 0 1 1 6 0 3 3 0 1 1-6 0',market:'M3 9l2-6h14l2 6M4 10v11h16V10M9 21v-7h6v7M3 9q2 5 6 0 3 5 6 0 4 5 6 0',
  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  atlas:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
  season:'M4 22V3m0 1c6-5 10 5 16 0v11c-6 5-10-5-16 0M2 22h4',
@@ -21,11 +21,11 @@ const paths={market:'M3 9l2-6h14l2 6M4 10v11h16V10M9 21v-7h6v7M3 9q2 5 6 0 3 5 6
  pin:'M5 10a7 7 0 1114 0c0 4-7 12-7 12S5 14 5 10M12 8a2 2 0 110 4 2 2 0 010-4'
 };
 const icon=n=>`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`;
-const pages={home:'角色总览',coach:'AI 顾问',atlas:'异界路线',season:'赛季策略',gear:'装备配置',market:'市集',skills:'技能搭配',history:'成长记录'};
+const pages={home:'角色总览',coach:'AI 顾问',talents:'天赋路线',atlas:'异界路线',season:'赛季策略',gear:'装备配置',market:'市集',skills:'技能搭配',history:'成长记录'};
 const num=x=>x.toLocaleString('en-US'),s2=x=>String(x).padStart(2,'0'),external=(url,name)=>`<a target="_blank" rel="noopener noreferrer" href="${url}">${name} ${icon('up')}</a>`;
 const colors=['#f18c74','#87c9ff','#edcb78','#c29ae9'],resNames=['火焰','冰霜','闪电','混沌'],ri=['fire','ice','bolt','chaos'];
 const vals=[['heart','生命','life','#ec837f'],['gear','能量护盾','es','#88c9e9'],['drop','魔力','mana','#91aaff'],['sun','精魂','spirit','#ecc97e']];
-const slots={Weapon:'权杖',Offhand:'法器',Helm:'头盔',BodyArmour:'胸甲',Gloves:'手套',Boots:'鞋子',Amulet:'项链',Belt:'腰带',Ring:'左戒',Ring2:'右戒',Flask:'药剂与咒符'};
+const slots={Weapon:'主手 Ⅰ',Offhand:'副手 Ⅰ',Weapon2:'主手 Ⅱ',Offhand2:'副手 Ⅱ',Helm:'头盔',BodyArmour:'胸甲',Gloves:'手套',Boots:'鞋子',Amulet:'项链',Belt:'腰带',Ring:'左戒',Ring2:'右戒',Flask:'药剂与咒符'};
 const modal=$('#dialog'),app=$('#app');
 let saved={},persistent=true;
 
@@ -81,7 +81,7 @@ async function makeURL(query){
 async function prepare(link,q){
  if(!link)return;
  const n=link.ticket=(link.ticket||0)+1;
- link.removeAttribute('href');link.setAttribute('aria-disabled','true');
+ link.removeAttribute('href');link.setAttribute('aria-disabled','true');if(!q)return;
  try{const href=await makeURL(q);if(n===link.ticket){link.href=href;link.removeAttribute('aria-disabled')}}catch{link.textContent='生成失败，请刷新'}
 }
 const linkBuy=(id,t)=>`<a id="${id}" target="_blank" rel="noopener noreferrer" aria-disabled="true">${t} ${icon('up')}</a>`;
@@ -246,7 +246,7 @@ async function boot(){
  setInterval(()=>{if(!document.hidden)sync()},15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 }
-function info(){show(`<h2>数据与更新</h2>${dbHeader()}<button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button><p>WeGame　${status}</p><p>最近读取　${stamp(state.checked,true)}<br>最近检测到变化　${stamp(state.changed,true)}</p><p>${online?'页面可见时，每 15 秒检查一次角色等级、面板、装备和技能。数据变化后，下一步、技能和市集会自动重算。角色需求与攻略规则在本机计算。分享源可能有延迟。读取失败会保留上次成功的数据。':'当前是示例模式。退出示例并通过本机服务导入自己的构筑即可同步。'}</p><p>异界路线根据 1.0 任务表和开荒攻略整理，来源见异界页。进度由你标记，各构筑分开保存在当前浏览器。</p>${online?'<button class="gold" onclick="modal.close();sync(true)">立即同步</button>':''}<div class="sources">${external("https://github.com/k540589393-ops/poe2-atlas-journal","项目与下载")}</div>`)}
+function info(){show(`<h2>数据与更新</h2>${dbHeader()}<button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button><p>WeGame　${status}</p><p>最近读取　${stamp(state.checked,true)}<br>最近检测到变化　${stamp(state.changed,true)}</p><p>${online?'页面可见时，每 15 秒检查一次角色等级、面板、装备、技能和天赋。数据变化后，下一步、技能和市集会自动重算。角色需求与攻略规则在本机计算。分享源可能有延迟。读取失败会保留上次成功的数据。':'当前是示例模式。退出示例并通过本机服务导入自己的构筑即可同步。'}</p><p>异界路线根据 1.0 任务表和开荒攻略整理，来源见异界页。进度由你标记，各构筑分开保存在当前浏览器。</p>${online?'<button class="gold" onclick="modal.close();sync(true)">立即同步</button>':''}<div class="sources">${external("https://github.com/k540589393-ops/poe2-atlas-journal","项目与下载")}</div>`)}
 function badge(){
  const btn=$('#syncNow');
  if(btn){btn.disabled=busy;btn.textContent=busy?'同步中…':'立即同步'}
@@ -259,6 +259,7 @@ function differences(a,b){
  }
  rkeys.forEach((k,i)=>{if(a.res[i]!==b.res[i])changes.push(tradeNames[k].slice(1)+' '+a.res[i]+'% → '+b.res[i]+'%')});
  for(const [k,l] of [['skills','技能'],['gear','装备']])if(JSON.stringify(a[k])!==JSON.stringify(b[k]))changes.push(l+'有变化');
+ if(JSON.stringify(a.talents??null)!==JSON.stringify(b.talents??null))changes.unshift(b.talents?.stale?'天赋同步失败，保留旧记录':'天赋有变化');
  return changes
 }
 function notifySync(msg){
@@ -291,7 +292,7 @@ async function sync(force=false){
  }
  hasSync=true;status='已同步 '+stamp(d.checked);
  scheduleCoach();
- if(requested)message=(same?'刚刚已检查 · '+stamp(d.checked):changes.length?'已同步 · '+changes.slice(0,4).join('，')+(changes.length>4?' 等 '+changes.length+' 项':''):'已同步 · 角色数据无变化')+'\n'+(activeAdvice()?.report.steps[0].title||'在 AI 顾问中生成下一步计划');
+ if(requested)message=(same?'刚刚已检查 · '+stamp(d.checked):changes.length?'已同步 · '+changes.slice(0,4).join('，')+(changes.length>4?' 等 '+changes.length+' 项':''):d.profile.talents?.stale?'已同步 · 天赋暂未更新':'已同步 · 角色数据无变化')+'\n'+(activeAdvice()?.report.steps[0].title||'在 AI 顾问中生成下一步计划');
  }catch{hasSync=false;status='同步失败 · 缓存'}
  finally{busy=false;badge();if(requested){requested=false;notifySync(message)}}
 }
@@ -334,8 +335,12 @@ function render(refresh=false){
  const id=location.hash.slice(1),key=Object.hasOwn(pages,id)?id:'home';
  const oldFields=refresh&&document.activeElement?.matches('.numbers input')?$$('.numbers input').map(e=>e.value):[],y=window.scrollY;
  $$('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+key));
- app.innerHTML=({home:()=>hero()+'<div class="grid">'+mapPanel()+tasks()+'</div>'+resistance(),coach,atlas,season,gear,market,skills,history:logPage})[key]();
+ if((typeof talentPage!=='function'||typeof buildStudio!=='function'||typeof buildKit==='undefined')&&['coach','talents'].includes(key)){
+  app.innerHTML='<section class="panel content"><h2>构筑模块尚未载入</h2><p>'+serviceNotice+'</p>'+more('home','返回总览')+'</section>';return
+ }
+ app.innerHTML=({home:()=>hero()+'<div class="grid">'+mapPanel()+tasks()+'</div>'+resistance(),coach,talents:()=>talentPage(),atlas,season,gear,market,skills,history:logPage})[key]();
  if(key==='coach')initCoach();
+ if(key==='talents')initTalents();
  count();
  if($('#quickBuy'))prepPicks();initMarket();
  if($('#result')){oldFields.forEach((v,i)=>$$('.numbers input')[i].value=v);calc()}
