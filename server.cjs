@@ -1,0 +1,129 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
+const host='127.0.0.1',port=Number(process.env.ATLAS_LOCAL_PORT)||18643,origin='http://'+host+':'+port;
+const dir=__dirname;
+const base='https://www.wegame.com.cn/api/v1/wegame.pallas.poe2.Profile/';
+const str=v=>String(v??'').replace(/\[([^|\]]+\|)?([^\]]+)\]/g,'$2').replace(/[<>&"']/g,x=>'&#'+x.charCodeAt()+';');
+const fmt=arr=>(arr||[]).map(p=>str(p.name)+' '+str(p.values?.[0]?.[0])).filter(x=>!x.includes('{')).join(' · ');
+const digest=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0,20);
+function img(url){return /^https:\/\/poecdn\.game\.qq\.com\/gen\/image\/[a-zA-Z0-9_./%-]+$/.test(url)?url:''}
+async function fetchProfile(ep,id,code){
+ const body={share_code:code,area:0,from_src:'poe2_helper'};
+ if(id)Object.assign(body,{role_id:id,openid:''});
+ const res=await fetch(base+ep,{method:'POST',signal:AbortSignal.timeout(10000),redirect:'error',headers:{'Content-Type':'application/json',Referer:'https://www.wegame.com.cn/helper/poe2/'},body:JSON.stringify(body)});
+ if(!res.ok)throw Error('WeGame '+res.status);
+ const data=await res.json();if(data.result?.error_code!=0)throw Error('Unavailable share');
+ return data;
+}
+async function read(code,expected){
+ const {role}=await fetchProfile('GetRoleInfo',null,code);
+ if(!role?.role_id||!role.name||(expected&&str(role.name)!==expected)||!(+role.level>0))throw Error('Unknown character');
+ const [a,{equipments:gear},{skills}]=await Promise.all(['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)));
+ const p={hero:str(role.name),role:str(role.class_name),league:str(gear?.[0]?.league||skills?.[0]?.league),level:+role.level,life:+a.life,es:+a.energy_shield,mana:+a.mana,spirit:+a.spirit,str:+a.strength,dex:+a.dexterity,int:+a.intelligence,res:['fire','cold','lightning','chaos'].map(x=>+a[x+'_resistance']),def:[a.estimated_physical_damage_reduction,a.estimated_evasion_chance,a.block_chance].map(Number)};
+ if(!p.life||!Array.isArray(gear)||!Array.isArray(skills)||![p.level,p.life,p.es,p.mana,p.spirit,p.str,p.dex,p.int,...p.res,...p.def].every(Number.isFinite))throw Error('Incomplete profile');
+ p.gear=gear.map(g=>({slot:str(g.inventoryId),kind:str(g.properties?.[0]?.name),name:str(g.name||g.typeLine),base:str(g.typeLine),req:fmt(g.requirements),props:fmt(g.properties),mods:Object.keys(g).sort().filter(k=>k.endsWith('Mods')).flatMap(k=>g[k].map(m=>str(m.description||m))).filter(m=>!m.includes('羁绊')),runes:g.socketedItems?.map(s=>str(s.typeLine))||[],src:img(g.icon)})).sort((a,b)=>(a.slot+a.name).localeCompare(b.slot+b.name));
+ p.skills=skills.map(g=>({name:str(g.baseType),level:str(g.properties?.find(o=>o.name==='等级')?.values?.[0]?.[0]),req:fmt(g.requirements),count:g.sockets?.length||0,supports:g.socketedItems?.map(s=>str(s.baseType))||[],src:img(g.gemSkill||g.icon)})).sort((a,b)=>a.name.localeCompare(b.name));
+ return p;
+}
+const storeDir=path.join(dir,'profiles');
+fs.mkdirSync(storeDir,{recursive:true});
+const profiles=new Map();
+function loadCard(id,key,db,expected){
+ const archive=fs.existsSync(db)?JSON.parse(fs.readFileSync(db,'utf8')):{history:[]};
+ return {id,key,db,expected:expected||archive.profile?.hero,archive,lastTry:0,failed:false,flight:null}
+}
+
+for(const file of fs.readdirSync(storeDir).filter(x=>/^[a-f0-9]{20}\.json$/.test(x))){
+ const f=path.join(storeDir,file),id=file.slice(0,-5),key=JSON.parse(fs.readFileSync(f,'utf8')).share;
+ if(key&&id===digest(key))profiles.set(id,loadCard(id,key,f))
+}
+async function sync(card){
+ card.lastTry=Date.now();
+ const {archive,db}=card;
+ try{
+  const p=await read(card.key,card.expected),hash=digest(p),now=Date.now();
+  const next={...archive,checked:now};if(card.id!=='main')next.share=card.key;
+  if(archive.hash!==hash){
+   const {gear,skills,...summary}=p,prev=archive.profile;
+   let changes=[];
+   if(prev){
+    if(p.level!==prev.level)changes.push('升到 '+p.level+' 级');
+    const diff=(a,b)=>a.filter(g=>!b.some(o=>digest(o)===digest(g))).map(o=>o.name);
+    const eq=diff(gear,prev.gear),sk=diff(skills,prev.skills);
+    if(eq.length)changes.push('装备变更 · '+eq.join('、'));
+    if(sk.length)changes.push('技能变更 · '+sk.join('、'));
+   }
+   Object.assign(next,{hash,profile:p,changed:now,history:[...archive.history,{...summary,when:now,note:prev?(changes.join('。')||'角色面板有变动。'):'首次从 WeGame 同步。'}]});
+  }
+  fs.writeFileSync(db+'.tmp',JSON.stringify(next));fs.renameSync(db+'.tmp',db);card.archive=next;card.expected=p.hero;card.failed=false;
+ }catch(e){card.failed=true;console.warn('Profile not refreshed:',e.message)}
+}
+async function poll(card,force){
+ if(!card.flight&&Date.now()-card.lastTry>(force?5000:13500))card.flight=sync(card).finally(()=>{card.flight=null});
+ if(card.flight)await card.flight;
+}
+function visible(card){const {share,...data}=card.archive;return {...data,failed:card.failed,id:card.id}}
+let registering=false;
+const files=new Set(['/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
+const server=http.createServer(async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+ res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+ const reject=n=>{res.writeHead(n);res.end()};
+ if(req.headers.host!==host+':'+port||(req.headers.origin&&req.headers.origin!==origin))return reject(403);
+ const u=req.url==='/index.html?demo=1'?'/':/^\/\?(?:bd=[a-f0-9]{20}|demo=1)$/.test(req.url)?'/':req.url;
+ const json=data=>{res.setHeader('Content-Type','application/json;charset=utf-8');res.end(JSON.stringify(data))};
+ const api=u.match(/^\/api\/advice\/(main|[a-f0-9]{20})$/);
+ if(api){
+  if(req.method!=='POST')return reject(405);
+  if((req.headers.origin&&req.headers.origin!==origin)||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  const card=profiles.get(api[1]);if(!card)return reject(404);
+  if(!card.archive.profile||card.failed)return json({error:'请先成功同步当前构筑。'});
+  try{
+   let body='';for await(const chunk of req){body+=chunk;if(body.length>1800)return reject(413)}
+   const input=JSON.parse(body);
+   if(input.hash!==card.archive.hash)return json({error:'角色资料已更新，请同步后再试。'});
+   return json(await require('./ai.cjs').advise(card.archive,input,storeDir))
+  }catch(e){return json({error:'分析请求未完成，请检查本机服务。'})}
+ }
+ if(u==='/profiles'&&req.method==='POST'){
+  if(req.headers.origin!==origin||req.headers['x-journal']!=='1')return reject(403);
+  try{
+   let body='';for await(const chunk of req){body+=chunk;if(body.length>1500)return reject(413)}
+   const {link}=JSON.parse(body);
+   const key=typeof link==='string'&&link.trim().match(/^https:\/\/www\.wegame\.com\.cn\/helper\/poe2\/#\/share\/([A-Za-z0-9_-]{20,256})$/)?.[1];
+   if(!key)return json({error:'请粘贴完整的 WeGame 流放之路 2 分享链接。'});
+   const id=digest(key);
+   if(profiles.has(id))return json({id});
+   if(registering)return json({error:'已有构筑正在读取，请稍后再试。'});
+   registering=true;
+   try{
+    const card=loadCard(id,key,path.join(storeDir,id+'.json'));
+    await poll(card,true);
+    if(!card.archive.profile||card.failed)return json({error:'未能读取该角色，请确认分享有效、装备可见，稍后重试。'});
+    profiles.set(id,card);return json({id});
+   }finally{registering=false}
+  }catch{return reject(400)}
+ }
+ if(req.method!=='GET')return reject(405);
+ if(u==='/profiles'){
+  if(req.headers['x-journal']!=='1')return reject(403);
+  return json([...profiles.values()].map(c=>({id:c.id,hero:c.archive.profile?.hero||c.expected,level:c.archive.profile?.level,league:c.archive.profile?.league})))
+ }
+ const route=u.match(/^\/(sync|cached)(?:\/([a-f0-9]{20}|main))?(\?force=1)?$/);
+ if(route){
+  if(req.headers['x-journal']!=='1')return reject(403);
+  const card=profiles.get(route[2]||'main');if(!card)return reject(404);
+  if(route[1]==='sync')await poll(card,!!route[3]);
+  return json(visible(card))
+ }
+ if(u==='/health'){res.setHeader('Content-Type','text/plain');return res.end('atlas-journal-v2')}
+ if(!files.has(u))return reject(404);
+ const f=path.join(dir,u==='/'?'index.html':u);
+ if(!fs.existsSync(f))return reject(404);
+ res.setHeader('Content-Type',mime[path.extname(f)]);fs.createReadStream(f).pipe(res);
+});
+function launch(){if(process.argv.includes('--open'))require('child_process').spawn('explorer.exe',[origin+'/'],{detached:true,stdio:'ignore',windowsHide:true}).unref()}
+server.on('error',async e=>{if(e.code==='EADDRINUSE'){try{const r=await fetch(origin+'/health',{signal:AbortSignal.timeout(2000)});if(await r.text()==='atlas-journal-v2')launch()}catch{}}else console.error(e.message)});
+server.listen(port,host,launch);

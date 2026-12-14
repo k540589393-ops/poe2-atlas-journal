@@ -1,0 +1,16 @@
+/profiles/
+/archive.json*
+.env*
+*.log
+*.tmp
+*.key
+*.pem
+node_modules/
+.DS_Store
+Thumbs.db
+*.zip
+*.mp4
+*.webm
+/work/
+/outputs/
+

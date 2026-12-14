@@ -1,0 +1,194 @@
+'use strict';
+function createRules(P,prefs,isMain=()=>false,J={}){
+const resNames=['火焰','冰霜','闪电','混沌'];
+// PoB v0.25.0 data matched to Tencent trade IDs by verify-market.cjs.
+const dataPoB={"stat":{"fire":"pseudo.pseudo_total_fire_resistance","ice":"pseudo.pseudo_total_cold_resistance","light":"pseudo.pseudo_total_lightning_resistance","chaos":"pseudo.pseudo_total_chaos_resistance","int":"pseudo.pseudo_total_intelligence","str":"pseudo.pseudo_total_strength","dex":"pseudo.pseudo_total_dexterity","life":"explicit.stat_3299347043","minion":"explicit.stat_2162097452","spirit":"explicit.stat_3981240776","move":"pseudo.pseudo_increased_movement_speed"},"gems":{"狂热者":20,"魔侍祭司":20,"元素要害":20}},levels={7:[22,41],8:[26,48],9:[31,57],10:[36,65],11:[41,74],12:[46,82],13:[52,92],14:[58,103],15:[64,113],16:[66,116],17:[72,126],18:[78,137],19:[84,147],20:[90,157]};
+dataPoB.stat.esRate='explicit.stat_2482852589';
+const tradeNames={esRate:'护盾上限增幅',fire:'总火抗',ice:'总冰抗',light:'总电抗',chaos:'总混沌抗',int:'智慧',life:'生命上限',es:'装备护盾',str:'力量',dex:'敏捷',move:'移动速度',minion:'召唤等级',spirit:'精魂'};
+const cats={Ring:'accessory.ring',Ring2:'accessory.ring',Belt:'accessory.belt',Helm:'armour.helmet',Gloves:'armour.gloves',Boots:'armour.boots',Offhand:'armour.focus',BodyArmour:'armour.chest',Amulet:'accessory.amulet'};
+const rkeys=['fire','ice','light','chaos'];
+// The active share and user targets are the only inputs to the recommendations.
+function vocation(p=P){
+ const spec=p.skills.find(s=>s.name.includes('混沌狂热者'));
+ const infernal=/^(Infernalist|驱炎使)$/i.test(p.role||(isMain()?J.role:''));
+ const active=!!spec&&prefs().summon!==false;
+ const role=infernal?'驱炎使':p.role||'当前职业';
+ const kit=p.gear.filter(g=>g.slot!=='Flask').map(g=>({g,v:itemValues(g)}));
+ const plus=kit.reduce((n,a)=>n+a.v.minion,0);
+ return {spec,role,active,special:active&&infernal,plus,kit,build:active?'混沌狂热者召唤':'通用目标'}
+}
+function gemGoal(p=P){
+ const {spec,active}=vocation(p);
+ if(!active||!Number(spec.level))return null;
+ const current=Number(spec.level);
+ const available=Object.entries(levels).filter(([n,[lv]])=>+n<=dataPoB.gems.狂热者&&lv<=p.level);
+ if(!available.length)return null;
+ const [tier,[lvl,int]]=available.at(-1);
+ const target=Number(tier);
+ const ready=Number(available.filter(([n,[lv,req]])=>req<=p.int).at(-1)?.[0]||0);
+ const next=levels[target+1];
+ return {target,lvl,int,current,ready,gap:Math.max(0,int-p.int),next}
+}
+function buildNeeds(){
+ const job=vocation(),gm=gemGoal(),floor={int:0,dex:0,str:0};
+ for(const s of [...P.gear,...P.skills]){
+  for(const [k,n] of [['int','智慧'],['dex','敏捷'],['str','力量']]){
+   const match=(s.req||'').match(new RegExp(n+' *([0-9]+)'));
+   if(match)floor[k]=Math.max(floor[k],Number(match[1]))
+  }
+ }
+ const targets={es:prefs().es??(job.special&&P.level>=60?1800:0),life:prefs().life||0,chaos:prefs().chaos??30};
+ for(const k of ['int','dex','str'])targets[k]=Math.max(prefs()[k]||0,floor[k],k==='int'?gm?.int||0:0);
+ const gaps=Object.fromEntries(rkeys.map((k,i)=>[k,Math.max(0,(i===3?targets.chaos:75)-P.res[i])]));
+ for(const k of ['es','life','int','dex','str'])gaps[k]=Math.max(0,targets[k]-P[k]);
+ return {job,gm,floor,targets,gaps}
+}
+const coreLinks={'混沌狂热者':['穿透 III','海纳百川','狂噬 II','狂野碎片 II'],'魔侍祭司':['肉盾 II','终末行军','快速施法 II'],'寒霜爆':['强力曝露','范围扩大 I'],'元素要害':['强效诅咒','诅咒之地'],'恶魔术士':['尖刺风暴','野性残暴 II','魁梧仆从','狂噬 II','天顶 II'],'召唤炽焰猎犬':['焚躯烈焰 I','魁梧仆从','肉盾 II'],'苦痛奉献':['持续时间延长 II','肉盾 II']};
+function skillGap(g,job=vocation()){
+ const key=g.name.includes('混沌狂热者')?'混沌狂热者':g.name;
+ const expected=job.active&&(job.special||!['恶魔术士','召唤炽焰猎犬'].includes(key))?[...(coreLinks[key]||[])]:[];
+ if(key==='恶魔术士'&&expected.length)expected.length=Math.min(5,Math.max(3,g.count||0));
+ if(key==='元素要害'&&expected.length&&g.count>=3)expected.push('开疆');
+ function enough(want){
+  const match=want.match(/^(.*) (I{1,3})$/);
+  return g.supports.some(actual=>actual===want||!!(match&&actual.startsWith(match[1]+' ')&&/^I{1,3}$/.test(actual.slice(match[1].length+1))&&actual.length>=want.length))
+ }
+ return {key,free:Math.max(0,g.count-g.supports.length),expected,missing:expected.filter(w=>!enough(w))};
+}
+function linkText(g,d){
+ const name=d.missing[0];
+ if(!name)return '';
+ const slots=d.free?'空槽 '+d.free+' 个':'无空槽，先核对现有辅助';
+ if(d.key==='苦痛奉献'&&name==='肉盾 II'){
+  const red=P.skills.flatMap(x=>x.supports).filter(x=>/^(野性残暴|肉盾|焚躯烈焰|持续时间延长) /.test(x)).length;
+  if((red+1)*5>P.str)return slots+' · 新增后预计至少需 '+(red+1)*5+' 力量，现有 '+P.str
+ }
+ return slots+' · 已装 '+g.supports.length+' / '+g.count
+}
+function gemHint(gm){
+ if(!gm)return '';
+ if(gm.ready>gm.current)return '已满足 '+gm.ready+' 级灵体的等级和智慧要求，优先升级已绑定的技能。'+(gm.gap?'再补 '+gm.gap+' 智慧可用 '+gm.target+' 级。':'');
+ if(gm.gap)return '目前 '+P.int+' 智慧，升至 '+gm.target+' 级灵体需要 '+gm.int+'，还差 '+gm.gap+'。';
+ return gm.next?'当前等级已够用。到 '+gm.next[0]+' 级时，下一阶需要 '+gm.next[1]+' 智慧。':'已达到常规宝石等级上限。'
+}
+function hintFor(g){
+ const job=vocation();if(!job.active)return '';
+ const d=skillGap(g,job);
+ const advice=d.missing.length?'攻略建议'+(d.free?'补入':'复核')+'「'+d.missing[0]+'」。'+linkText(g,d)+'。':d.expected.length?'当前辅助已覆盖攻略目标。':'';
+ if(d.key==='混沌狂热者')return gemHint(gemGoal())+advice;
+ if(d.key==='魔侍祭司')return advice+'实际召唤数量和可用精魂请在游戏内核对。';
+ return advice
+}
+function actions(){
+ const {job,gm,floor,targets,gaps}=buildNeeds(),t=[];
+ const push=(id,name,why,page='skills',cta='看技能')=>t.push([id,name,why,page,cta]);
+ const bad=rkeys.slice(0,3).filter(k=>gaps[k]).sort((a,b)=>gaps[b]-gaps[a]);
+ if(bad.length)push('res','补足'+bad.map(k=>tradeNames[k].slice(1)).join('、'),bad.map(k=>P.res[rkeys.indexOf(k)]+'% → 75% · 差 '+gaps[k]+'%').join('，'),'market','找装备');
+ const missing=[];
+ if(job.active){
+  for(const g of P.skills){
+   const d=skillGap(g,job);if(!d.missing.length)continue;
+   const priority=['混沌狂热者','元素要害','魔侍祭司','寒霜爆','恶魔术士','苦痛奉献','召唤炽焰猎犬'].indexOf(d.key);
+   const data=['link-'+d.key,d.key+(d.free?'补':'复核')+d.missing[0],linkText(g,d),'skills','看搭配'];
+   if(d.key==='混沌狂热者')t.push(data);else missing.push({priority:priority+(d.free?0:10),data})
+  }
+ }
+ if(gm?.ready>gm?.current)push('ready','把狂热者升到 '+gm.ready+' 级','当前 '+gm.current+' 级 · 智慧已满足 '+levels[gm.ready][1]+' 点');
+ for(const [k,l] of [['int','智慧'],['str','力量'],['dex','敏捷']]){
+  if(!gaps[k])continue;
+  const about=k==='int'&&gm?.gap&&gm.int===targets.int?gm.target+' 级灵体':targets[k]===floor[k]?'已装备物品或技能需求':'自定目标';
+  push(k,'再补 '+gaps[k]+' 点'+l,about+' · '+P[k]+' → '+targets[k],'market','找装备')
+ }
+ missing.sort((a,b)=>a.priority-b.priority);
+ for(const m of missing.filter(m=>m.priority<10))t.push(m.data);
+ if(job.active)for(const name of ['魔侍祭司','元素要害','寒霜爆']){
+   if(!P.skills.some(s=>s.name===name))push('missing'+name,'核对'+name,'攻略中有此技能，本次分享没有读到')
+ }
+ if(gm&&gm.current>=gm.target&&gm.ready>=gm.target){
+  const lag=P.skills.filter(s=>['魔侍祭司','元素要害'].includes(s.name)&&Number(s.level)&&+s.level<gm.target);
+  if(lag.length)push('secondary','提升'+lag.map(s=>s.name).join('、'),'当前智慧可用 '+gm.target+' 级 · 检查宝石库存')
+ }
+ if(!bad.length&&gaps.chaos)push('chaos','逐步补混沌抗性',P.res[3]+'% → '+targets.chaos+'% · 差 '+gaps.chaos+'%','market','找装备');
+ for(const [k,l] of [['es','能量护盾'],['life','生命']])if(gaps[k])push(k,'提高'+l,P[k]+' → '+targets[k]+' · 阶段目标还差 '+gaps[k],'market','找装备');
+ for(const m of missing.filter(m=>m.priority>=10))t.push(m.data);
+ if(gm&&gm.current>=gm.target&&gm.next&&P.int<gm.next[1])push('later','为 '+(gm.target+1)+' 级灵体预留智慧',gm.next[0]+' 级可用 · 届时还需 '+(gm.next[1]-P.int)+' 点智慧');
+ return t
+}
+function itemValues(g){
+ const out=Object.fromEntries(Object.keys(tradeNames).map(k=>[k,0]));
+ if(!g)return out;
+ out.es=Number((g.props||'').match(/能量护盾\s*[:：]?\s*([0-9,]+)/)?.[1]?.replace(/,/g,'')||0);
+ for(let m of g.mods){
+  if(/羁绊|每[有点个]|每\s*\d+|附近|队友|召唤生物的|期间|时，|有几率|当你/.test(m))continue;
+  const v=Number(m.match(/[+-]?\d+(?:\.\d+)?/)?.[0]||0);
+  if(/抗性/.test(m)&&!m.includes('抗性上限'))rkeys.forEach((k,i)=>{if(m.includes(resNames[i])||i<3&&m.includes('所有元素抗性'))out[k]+=v});
+  if(!m.includes('%'))[['int','智慧'],['str','力量'],['dex','敏捷']].forEach(([k,t])=>{if(m.includes(t)||m.includes('全属性')||m.includes('所有属性'))out[k]+=v});
+  if(m.includes('所有召唤生物技能等级'))out.minion+=v;
+  if(m.includes('移动速度提高'))out.move+=v;
+  if(m.includes('能量护盾上限提高')&&m.includes('%'))out.esRate+=v;
+  if(m.includes('生命上限')&&!m.includes('%'))out.life+=v;
+  if(m.includes('精魂')&&!m.includes('%'))out.spirit+=v
+ }
+ return out
+}
+function marketGear(){
+ const items=P.gear.filter(g=>Object.hasOwn(cats,g.slot));
+ if(!items.length)return items;
+ const missing=['Ring','Ring2','Belt','Gloves','Boots','Helm','BodyArmour','Amulet'].filter(k=>!items.some(g=>g.slot===k));
+ return [...items,...missing.map(slot=>({slot,empty:true,name:'分享未显示此部位',props:'',base:'',mods:[],runes:[]}))]
+}
+function upgradePlan(){
+ const {job,gaps}=buildNeeds(),attr=['int','str','dex'],cost={Ring:0,Ring2:0,Belt:5,Gloves:9,Boots:11,Helm:13,Offhand:12,BodyArmour:16,Amulet:18};
+ const goals=[...rkeys.slice(0,3).sort((a,b)=>gaps[b]-gaps[a]),...attr,'chaos','es','life'].filter(k=>gaps[k]>0);
+ const options=[];
+ for(const g of marketGear()){
+  const old=itemValues(g),slot=g.slot,ring=slot.startsWith('Ring'),jewel=ring||slot==='Amulet';
+  const guard=cost[slot]-(g.empty?40:0)+(job.special&&(old.minion||old.spirit)?100:0)+(old.minion?24:0)+(old.spirit?25:0)+Math.min(14,(old.int+old.dex+old.str)*.45);
+  const canShield=!!old.es||['Helm','Gloves','Boots','BodyArmour'].includes(slot)||g.kind==='法器';
+  if(slot==='Offhand'&&!/法器|盾牌|轻盾/.test(g.kind||g.props))continue;
+  function possible(k){
+   if(k==='es')return canShield;
+   if(k==='life')return slot!=='Offhand'||!!old.life;
+   if(attr.includes(k))return jewel||old[k]>0||slot==='Belt'&&k==='str'||slot==='Helm'&&k==='int'||slot==='Gloves'&&k==='dex'||k==='int'&&canShield;
+   return true
+  }
+  // Rank a combined fix and a focused alternative for this slot.
+  const variants=[];
+  for(const first of goals){
+   const v={...old},gains={};
+   for(const k of [first,...goals.filter(key=>key!==first)]){
+    if(!possible(k))continue;
+    if(k!==first&&(['es','life'].includes(k)||['es','life'].includes(first)||Object.keys(gains).length>=2))continue;
+    if(k==='chaos'&&goals.some(x=>rkeys.slice(0,3).includes(x)))continue;
+    const cap=k==='es'?Math.min(gaps[k],slot==='BodyArmour'?100:60):k==='life'?Math.min(gaps[k],60):k==='chaos'?32:attr.includes(k)?(jewel?40:32):(ring?70:48);
+    const delta=Math.max(0,Math.min(gaps[k],['life','es'].includes(k)?cap:cap-old[k]));
+    if(!delta)continue;
+    const priceSlots=[...rkeys,...attr,'minion'].filter(s=>v[s]||s===k).length;
+    if(!['es','life'].includes(k)&&priceSlots>(jewel?4:3))continue;
+    v[k]+=delta;gains[k]=delta;
+    if(first==='es'||first==='life')break
+   }
+   if(!Object.keys(gains).length||!gains[first])continue;
+   const score=Object.entries(gains).reduce((a,[k,n])=>a+(k==='es'||k==='life'?33:k==='chaos'?35:attr.includes(k)?60:110)*Math.min(1,n/gaps[k]),0)-guard-Object.values(v).filter(Boolean).length*2;
+   const missing=goals.filter(k=>rkeys.slice(0,3).includes(k)||attr.includes(k))
+      .filter(k=>gaps[k]>(gains[k]||0));
+   const left=missing.map(k=>tradeNames[k].replace('总','')+'差 '+(gaps[k]-(gains[k]||0))+(rkeys.includes(k)?'%':'')).join(' · ');
+   const coversElements=missing.every(k=>!rkeys.includes(k))&&goals.some(k=>rkeys.slice(0,3).includes(k));
+   const difficulty=Object.values(v).filter(n=>n>0).length;
+   variants.push({g,v,gains,left,score:score+(coversElements?65:0)-Math.max(0,difficulty-3)*12});
+  }
+  if(variants.length)options.push(variants.sort((a,b)=>b.score-a.score)[0])
+  else if(g.empty)options.push({g,score:1,v:old,gains:{},left:'先核对游戏内是否空缺'})
+ }
+ const ranked=options.sort((a,b)=>b.score-a.score);
+ const picks=[];
+ for(const item of ranked){
+  if(picks.some(p=>cats[p.g.slot]===cats[item.g.slot]))continue;
+  picks.push(item);if(picks.length===3)break
+ }
+ return {picks,goals,gaps}
+}
+
+return {dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear}
+}
+if(typeof module!=="undefined")module.exports=createRules;

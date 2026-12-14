@@ -1,0 +1,76 @@
+{
+  "url": "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/v0.25.0/src/Data/Gems.lua",
+  "sha256": "28649ca509d1356fc44be7c020611c09bd189e385e6908955ae92d8855cf5ff6",
+  "facts": {
+    "灵体：混沌狂热者": {
+      "tier": 0,
+      "max": 20,
+      "color": "Int"
+    },
+    "魔侍祭司": {
+      "tier": 13,
+      "max": 20,
+      "color": "Int"
+    },
+    "元素要害": {
+      "tier": 7,
+      "max": 20,
+      "color": "Int"
+    },
+    "寒霜爆": {
+      "tier": 1,
+      "max": 20,
+      "color": "Int"
+    },
+    "苦痛奉献": {
+      "tier": 5,
+      "max": 20,
+      "color": "Int"
+    },
+    "强效诅咒": {
+      "tier": 1,
+      "max": 1,
+      "color": "Int"
+    },
+    "诅咒之地": {
+      "tier": 3,
+      "max": 1,
+      "color": "Int"
+    },
+    "穿透 III": {
+      "tier": 5,
+      "max": 1,
+      "color": "Dex"
+    },
+    "狂噬 II": {
+      "tier": 4,
+      "max": 1,
+      "color": "Int"
+    },
+    "狂野碎片 II": {
+      "tier": 5,
+      "max": 1,
+      "color": "Int"
+    },
+    "肉盾 II": {
+      "tier": 3,
+      "max": 1,
+      "color": "Str"
+    },
+    "快速施法 II": {
+      "tier": 4,
+      "max": 1,
+      "color": "Int"
+    },
+    "范围扩大 II": {
+      "tier": 3,
+      "max": 1,
+      "color": "Int"
+    },
+    "焚躯烈焰 III": {
+      "tier": 0,
+      "max": 1,
+      "color": "Str"
+    }
+  }
+}
