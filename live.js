@@ -302,6 +302,7 @@ function coachLink(){
  return `<a href="#coach" class="coachLink">${icon('coach')} ${coachPending?'AI 正在分析':a?'AI 方案 · 查看完整分析':coachError?'本地规则 · AI 暂不可用':saved.analysis?'本地规则 · 构筑或目标已变化':'导入攻略 · 让 AI 分析下一步'} ${icon('next')}</a>`
 }
 function scheduleCoach(){
+ if(olderService)return;
  if(saved.autoRevision!==aiSettingsRevision()||saved.lastAIHash===hash||!saved.autoCoach||!saved.interview||activeAdvice()||coachPending||document.hidden||coachDraft||!hasSync)return;
  const key=JSON.stringify(coachInput());if(coachTried===key)return;
  clearTimeout(coachTimer);coachTimer=setTimeout(()=>{
@@ -312,6 +313,7 @@ function paintCoach(){
  if(['#home','#coach',''].includes(location.hash))render(true)
 }
 async function requestCoach(force=false){
+ if(olderService)return;
  if(coachPending)return;
  if(!hasSync){coachError='请先点顶部「立即同步」，成功后再分析。';paintCoach();return}
  const input=coachInput(),key=JSON.stringify(input);
@@ -382,9 +384,10 @@ function coach(){
  ${q?`<label class="follow">AI 追问 · ${cleanText(q)}<small>${cleanText(report.impact)}</small><input name="reply" maxlength="150" placeholder="选填，回答后可更新方案" value="${cleanText(d.reply)}"></label>`:''}</div>
  <label class="autoCoach"><input type="checkbox" name="auto" ${(coachDraft?d.auto:saved.autoCoach&&saved.autoRevision===aiSettingsRevision())?'checked':''}>角色变化时自动再分析</label>
  <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标、已保存的攻略正文和标题、有效试算及当前流派最近五次回答，使用相应额度。未收录机制时将按技能索引查询 PoE2DB。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
- <button class="gold" type="submit" ${!online?'disabled':''}>${coachPending?'AI 正在分析…':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
+ <button class="gold" type="submit" ${!online||olderService?'disabled':''}>${coachPending?'AI 正在分析…':olderService?'需重启本机服务':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
  </fieldset></form>
  <div class="report" id="coachReport">
+ ${olderService?'<p class="aiError" role="status">'+serviceNotice+'</p>':''}
  <div id="skillEvidence"></div>
  ${coachError?`<p class="aiError" role="alert">${cleanText(coachError)}</p>`:''}
  ${coachPending?'<p class="aiWait" role="status">正在核对属性门槛、技能搭配与换装损失。可以先浏览其他页面。</p>':''}

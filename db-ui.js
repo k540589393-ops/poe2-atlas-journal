@@ -13,7 +13,8 @@ function onAISettingsChanged(){
 }
 const dbRoot='https://poe2db.tw/cn/';
 const dbAttr={int:'智慧',str:'力量',dex:'敏捷',lv:'人物等级'};
-let updatingDB=false;
+let updatingDB=false,olderService=false;
+const serviceNotice='本机服务仍在运行旧版本。请关闭手记的启动窗口，重新运行「启动异界手记.cmd」并刷新此页。';
 async function loadDB(refresh=false){
  if(!online)return false;
  const r=await fetch('/api/poe2db',{method:refresh?'POST':'GET',redirect:'error',cache:'no-store',
@@ -23,6 +24,11 @@ async function loadDB(refresh=false){
  const d=await r.json();
  if(d.error)throw Error(d.error);
  if(!/^[a-f0-9]{16}$/.test(d.revision)||!d.skills?.['束缚灵体']?.rows?.[20])throw Error();
+ olderService=!d.skills['充能挥砍']?.facts?.parts?.length;
+ if(olderService){
+  if(refresh)throw Error(serviceNotice);
+  return false
+ }
  const changed=d.revision!==db.revision;
  setDB(d);
  if(changed){draft=null;clearTimeout(coachTimer)}
