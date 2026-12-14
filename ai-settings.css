@@ -1,0 +1,40 @@
+.aiConfigBar,.aiConfigName,#openAISettings,.apiActions,#aiSettingsForm .apiRemember{display:flex;align-items:center}
+.aiConfigBar{justify-content:space-between;gap:16px;padding:15px 24px;margin:0 0 18px;background:linear-gradient(110deg,#181c20,#14171b)}
+.aiConfigBar>div{min-width:0}
+.aiConfigName{flex-wrap:wrap;gap:3px 12px;line-height:1.4}
+.aiConfigName span{color:#cab695;font-size:13px}
+.aiConfigName b{font-size:15px;font-weight:500;overflow-wrap:anywhere}
+.aiConfigBar small{display:block;margin-top:4px;line-height:1.6}
+#openAISettings,#apiTest{border-radius:7px;padding:8px 14px;gap:5px;color:var(--gold);background:#2a241d;border:1px solid #685238;font-size:14px;white-space:nowrap}
+#openAISettings:hover,#apiTest:hover{border-color:#c5a26c;background:#342b1f}
+#openAISettings .ic{height:14px;width:14px}
+dialog:has(#aiSettingsForm){width:min(94vw,548px);max-height:92dvh;padding:26px 30px;overscroll-behavior:contain}
+#aiSettingsForm [hidden]{display:none!important}
+#aiSettingsForm fieldset{padding:0;border:0;margin:0;min-width:0}
+#aiSettingsForm label{display:block;font-size:14px;color:#dfd9cf;margin-top:12px}
+#aiSettingsForm input:not([type=checkbox]),#aiSettingsForm select{width:100%;display:block;font:inherit;color:#edece9;background:#0e1115;border:1px solid #41444b;border-radius:7px;padding:9px 11px;margin-top:5px}
+#aiSettingsForm input::placeholder{color:#949ca8}
+#aiSettingsForm :is(input,select,button):focus-visible,#openAISettings:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#aiSettingsForm :disabled{cursor:not-allowed;opacity:.65}
+#aiSettingsForm small,#aiSettingsForm .apiCurrent,#aiSettingsForm .apiNote{display:block;color:#adb1b9;font-size:13px;line-height:1.65;margin:6px 0 0;overflow-wrap:anywhere}
+#aiSettingsForm .apiCurrent{margin:8px 0 4px;color:#c7b498}
+#aiSettingsForm .apiNote{padding:11px 13px;margin-top:14px;border-radius:7px;background:#101317}
+#aiSettingsForm .apiRemember{gap:8px;cursor:pointer;font-size:13px}
+#aiSettingsForm input[type=checkbox]{accent-color:var(--gold);margin:0;width:16px;height:16px}
+#apiFeedback{color:#93daba;font-size:14px;overflow-wrap:anywhere}
+#apiFeedback:not(:empty){margin-top:12px}
+#apiFeedback.apiError{color:#f4b296}
+.apiActions{margin-top:17px;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.apiActions .gold{margin:0}
+#apiReset{margin-right:auto;color:#c7c2b8;font-size:13px}
+#apiReset:hover{color:#ffe1b2}
+@media(max-width:600px){
+ .aiConfigBar{align-items:start;flex-direction:column;gap:10px;padding:16px}
+ #openAISettings{width:100%;justify-content:center}
+ dialog:has(#aiSettingsForm){padding:20px 17px}
+ #aiSettingsForm input:not([type=checkbox]),#aiSettingsForm select{font-size:16px}
+ .apiActions{gap:9px;display:grid;grid-template-columns:1fr 1fr}
+ .apiActions button{min-height:42px}
+ #apiReset{grid-column:1/-1;grid-row:2;justify-self:center;margin:0}
+ .apiActions .gold{grid-column:2}
+}

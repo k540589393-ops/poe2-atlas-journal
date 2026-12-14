@@ -39,24 +39,50 @@
 | 卖掉旧装备会损失哪些属性 | 装备配置里看词缀，在市集里粘贴对比。筛选条件已经考虑卸下旧件的损失 |
 | 先补属性还是升技能 | 角色总览里点「看依据」。通用规则检查抗性与目标，混沌狂热者另有灵体等级和辅助检查 |
 | 总在首领战倒下 | AI 顾问会按当前信息给出优先行动、验证办法和追问。覆盖装备、技能、天赋升华、生存、异界和赛季 |
-| 不知道下一张图往哪走 | 异界路线按任务名查 14 个步骤。赛季教学有 7 节，含阵营对照、派遣和重铸材料速查 |
+| 不知道下一张图往哪走 | 异界路线按任务名查 14 个步骤。赛季策略可比较建筑投入、试算战损与补员，核对重铸风险 |
 
 ![选择阵营查看据点建设建议](docs/season.jpg)
 
-市集按钮只生成国服搜索链接。实际在售、需求和价格请到市集核对，交易由玩家确认。抗性溢出、条件效果、天赋节点、实际召唤数量和任务进度可能无法从分享资料得知。换装试算是估值，路线和学习进度需要手动标记。当前教学对应国服 1.0「瓦尔克拉斯征服者」。
+市集按钮只生成国服搜索链接。实际在售、需求和价格请到市集核对，交易由玩家确认。抗性溢出、条件效果、天赋节点、实际召唤数量和任务进度可能无法从分享资料得知。换装试算是估值，路线和战役记录需手动核对。当前攻略对应国服 1.0「瓦尔克拉斯征服者」。
 
-## 可选的 AI 分析
+## 配置 AI 接口
+
+通过启动脚本打开网站，在导入页或「AI 顾问」点 **AI 接口设置**。设置对这台电脑上同一份手记的所有构筑生效。离线示例不会发起模型请求。
+
+| 使用方式 | 如何填写 |
+| --- | --- |
+| OpenAI Responses | 保留 `https://api.openai.com/v1`，填写支持结构化输出的模型 ID 和自己的 API Key |
+| 兼容 Chat Completions 的服务 | 填写服务商的 Base URL、模型 ID 和 API Key。模型需要按要求输出完整 JSON |
+| 本地模型 | 选择对应协议，填写本机回环地址，例如 `http://127.0.0.1:1234/v1`。服务未启用鉴权时可留空密钥 |
+| 本机 Codex | 选「本机 Codex」并保存，使用本机已登录的 CLI |
+
+核对界面显示的最终地址后点「测试连接」。测试会发送一个简短的请求，可能产生少量费用。连接成功仅说明收到了文本，完整分析还取决于模型的 JSON 输出能力。点「保存设置」后再生成提升计划。更换接口后需要重新勾选自动分析。
+
+密钥默认只在本次服务运行期间使用。Windows 可以勾选加密保存，密文绑定到当前系统账户、模型和目标地址。更换服务地址或协议时请重新填写。只使用可信服务，切勿把密钥写进地址、问卷或提交到仓库。
+
+![AI 接口设置，展示协议、地址、模型和空白密钥栏](docs/api-settings.jpg)
+
+### 运行方式与费用
 
 - 默认通过本机 [Codex CLI](https://developers.openai.com/codex/cli) 运行。Windows 版需要可用的 `codex.exe`。请用自己的账号登录并运行 `codex login status` 检查状态。
-- 也可在启动服务前设置环境变量 `ATLAS_AI_PROVIDER=openai`、`ATLAS_AI_MODEL` 和 `OPENAI_API_KEY`。模型须支持 [Responses API 结构化输出](https://developers.openai.com/api/docs/guides/structured-outputs)。请勿把密钥放进网页、源码或启动脚本。
+- 也可在启动服务前设置环境变量 `ATLAS_AI_PROVIDER=openai`、`ATLAS_AI_MODEL` 和 `OPENAI_API_KEY`。模型须支持 [Responses API 结构化输出](https://developers.openai.com/api/docs/guides/structured-outputs)。使用环境变量时无需在界面重复输入。
 - 点「生成提升计划」会把装备、技能、面板、目标、进度和回答提交给相应的模型服务，消耗个人额度或产生费用。默认不自动再分析。勾选自动再分析并提交后，角色数据有变化才会触发，至少间隔一分钟。AI 不可用时仍可使用本地规则。
 - 角色名、分享链接与图标地址不进入默认分析字段。备注会发送，请不要填写隐私或密钥。AI 建议可能出错，尤其要核对不可逆的装备操作。
 
+## PoE2DB 数据
+
+进入「技能搭配 → 查看资料与更新」可按中文或英文查询宝石、打开对应原文，或点「更新 PoE2DB 数据」。内置快照含技能和辅助索引，以及束缚灵体、魔侍祭司、苦痛奉献、元素要害、寒霜爆、纪律、召唤炽焰猎犬、恶魔术士 8 张基础等级表。其余条目提供查阅链接。
+
+- 灵体等级表参与智慧目标和市集筛选。普通辅助按颜色估算属性，特殊效果与实际可用性请在游戏内核对。
+- 手动更新只读取固定的公开页面，不会向编年史发送玩家信息。全部通过校验后才替换缓存，失败保留上次可用数据。WeGame 的 15 秒角色同步与编年史更新分开。
+- AI 分析按当前构筑选取相关资料。数据库版本或接口设置变化后，旧报告不会作为本次建议使用。
+
+数据来自 [PoE2DB 流亡 2 编年史](https://poe2db.tw/cn/) 的[技能宝石](https://poe2db.tw/cn/Skill_Gems)、[辅助宝石](https://poe2db.tw/cn/Support_Gems)、[辅助需求](https://poe2db.tw/cn/Support_Gem_Requirements)与[束缚灵体等等级表](https://poe2db.tw/cn/Bind_Spectre)。各等级表的来源链接可在工具内查看。按公开中文页面整理为数值与条目索引，原站内容及游戏数据权利归原权利人。详见 [PoE2DB 数据说明](POE2DB-NOTICE.md)。
+
 ## 数据与项目说明
 
-服务仅监听 `127.0.0.1`。角色分享标识、历史和分析缓存保存在 `profiles/`，问卷、分析结果与学习进度保存在浏览器本机存储。分享给朋友时请发送原始压缩包或仓库链接。反馈问题时请遮盖角色名、分享码和登录信息。
+服务仅监听 `127.0.0.1`。接口设置、角色分享标识、历史和分析缓存保存在 `profiles/`，问卷、分析结果与赛季试算记录保存在浏览器本机存储。分享给朋友时请发送原始压缩包或仓库链接。反馈问题时请遮盖角色名、分享码和登录信息。
 
-运行 `node --test test/journal.test.cjs` 可离线测试示例与输入筛选。`node update-gems.cjs` 从固定的 [PoB Community v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) 数据生成宝石摘要，见 [来源声明](POB-NOTICE.txt)。装备比较和交易筛选参考 [PoBR](https://github.com/ackness/pobr) 与 [Exiled Exchange 2](https://github.com/kvan7/Exiled-Exchange-2)。本项目不执行完整 PoB 模拟。
+运行 `node --test test/*.test.cjs` 可离线测试示例与输入筛选。`node update-gems.cjs` 从固定的 [PoB Community v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) 数据生成宝石摘要，见 [来源声明](POB-NOTICE.txt)。装备比较和交易筛选参考 [PoBR](https://github.com/ackness/pobr) 与 [Exiled Exchange 2](https://github.com/kvan7/Exiled-Exchange-2)。本项目不执行完整 PoB 模拟。
 
 非官方玩家项目，与游戏开发商、发行商及 WeGame 无隶属关系。游戏数据、交易接口和赛季规则可能随版本变化。赛季章节附有资料链接，包括 [1.0 版本说明](https://pathofexile2.com/news/683) 和 [流亡 2 编年史](https://poe2db.tw/cn/Conquerors_of_Wraeclast_league)。
-

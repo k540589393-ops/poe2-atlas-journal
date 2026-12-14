@@ -107,7 +107,7 @@ function mapPanel(wide=false){
 function atlas(){
  return heading('atlas','选择游戏任务栏里的地名，查看怎么走、需要拿什么以及下一站。每个构筑单独记进度。')+mapPanel(true)+
  `<div class="roadTips">
- <section class="panel content">${title('pin','走哪张图')}<h3>先找任务标记</h3><p>高塔点亮后，沿已开放的连线往要塞任务走。同样顺路时，优先选要塞内带图标的地图。普通地图用来连接路线，不用把每条岔路都走完。</p><div class="sources">${citeQuest('patch')}</div></section>
+ <section class="panel content">${title('pin','走哪张图')}<h3>赶进度还是补图鉴点？</h3><p>赶主线时，比较东西两侧还隔几张未通图，先走短线。缺图鉴点时，优先清顺路的要塞图标。两侧最终都要走，离开谜题大厅前先确认拿到了碎片。</p><div class="sources">${citeQuest('patch')}</div></section>
  <section class="panel content">${title('skills','图鉴怎么点')}<h3>先补引路石掉落</h3><p>核心图鉴共 75 点，来源是要塞图标地图和任务目标。建议先搜「万古统治」，随后看「万古污染」。打稀有怪稳定后再考虑「万古激化」。</p><div class="sources">${citeQuest('nodes')}${citeQuest('passives')}</div></section>
  <section class="panel content">${title('gear','引路石怎么用')}<h3>低阶铺路，高阶留给首领</h3><p>路过的普通图用低阶石。较高阶石留给能稳定击败的强力地图首领。缺石时找多里亚尼购买，或用重铸台把三颗同阶石合成一颗高一阶的石头。</p><div class="sources">${citeQuest('stones')}</div></section>
  </div><section class="panel content after">${title('history','主线之后','<small>国服 1.0 · 核对于 2026.12.14</small>')}<p>核心图鉴还有空缺时，先回要塞补图标地图与任务。之后想集中清怪可选深渊，喜欢挑选奖励可做仪式。征服者赛季解锁指挥官后，可分配富余部队和引路石，让他们收集奖励。</p><div class="sources">${citeQuest('end')}${citeQuest('patch')}</div></section>`
@@ -115,6 +115,35 @@ function atlas(){
 // Independent substitutions. Keep every parsed original stat as a floor.
 const gainLabel=g=>Object.entries(g).map(([k,n])=>(k==='es'?'装备护盾':tradeNames[k].replace('总',''))+' +'+n+(rkeys.includes(k)?'%':'')).join(' · ');
 const slotName=g=>g.slot==='Offhand'?g.kind||'副手':slots[g.slot];
+function tradeBreakdown({g,v,gains}){
+ if(g.empty)return '<p>分享页未显示这个部位。若实际穿着装备，先核对卸下它会失去哪几条词缀。</p>';
+ const old=itemValues(g),gm=gemGoal();
+ const keys=Object.keys(v).filter(k=>v[k]>0&&(gains[k]||old[k]>0)).sort((a,b)=>Number(!!gains[b])-Number(!!gains[a]));
+ if(!keys.length)return '';
+ const rows=keys.map(k=>{
+  const unit=rkeys.includes(k)||['esRate','move'].includes(k)?'%':'';
+  const gain=v[k]-old[k];
+  return `<tr><td>${tradeNames[k]}</td><td>${old[k]}${unit}</td><td>${v[k]}${unit}</td><td>${gain?'+'+gain+unit:'保留'}</td></tr>`
+ }).join('');
+ const top=rkeys.slice(0,3).filter(k=>gains[k]>0).sort((a,b)=>gains[b]-gains[a])[0];
+ const notes=[];
+ if(top){
+  const current=P.res[rkeys.indexOf(top)],after=Math.min(75,current+gains[top]);
+  const name=tradeNames[top].slice(1);
+  notes.push(`预计${name}从 ${current}% 到 ${after}%。${old[top]>0?'旧装已占 '+old[top]+'%，只买带 '+gains[top]+'% '+name+'的替代品，换上约为 '+(current-old[top]+gains[top])+'%。':''}`)
+ }
+ if(gm&&gains.int){
+  const future=P.int+gains.int;
+  const tiers=Object.entries(levels).filter(([n,[lv,x]])=>+n>gm.current&&lv<=P.level&&x>P.int&&x<=future);
+  if(tiers.length){
+   const [n,[,need]]=tiers.at(-1);
+   notes.push(`预计智慧 ${P.int} → ${future}，达到 ${n} 级灵体的 ${need} 智慧门槛。升级仍需相应宝石。`);
+   if(tiers.length>1){const [prev,[,low]]=tiers.at(-2);notes.push(`预算紧时，可先按 ${prev} 级灵体筛选，智慧下限可从 ${v.int} 降到 ${old.int+low-P.int}。先确认其他装备和技能的需求。`)}
+  }
+ }
+ if(gains.es)notes.push('这里比较单件装备的护盾。人物面板还受天赋、智慧和其他加成影响。');
+ return `<div class="swapMath"><table><thead><tr><th>词缀</th><th>旧装</th><th>筛选值</th><th>净增</th></tr></thead><tbody>${rows}</tbody></table>${notes.map(s=>'<p>'+s+'</p>').join('')}<small>按单件替换和已识别词缀估算，不含抗性溢出及条件效果。</small></div>`
+}
 function picksView(){
  const {picks,goals,gaps}=upgradePlan();
  if(!picks.length)return '<p class="emptyPlan">'+(goals.length?'当前目标缺少适合的单件替代方案，可在下方自选部位。':'已达到设定目标。可在下方自行筛选，或调整目标。')+' <button onclick="prefs()">配置目标</button></p>';
@@ -122,6 +151,7 @@ function picksView(){
  <div class="plans">${picks.map(({g,v,gains,left},i)=>`<section class="panel plan ${marketItem().slot===g.slot?'chosen':''}">
  <div class="planTop"><div class="tile">${pic(g)}</div><div><small>${i===0?'优先考虑':'备选 '+i} · 替换${slotName(g)}</small><h3>${g.name}</h3></div></div>
  <b>${gainLabel(gains)}</b><p>${labels(v)}</p><small class="${left?'warn':'pass'}">${left?'换后仍有缺口 · '+left:'预计满足三抗和属性目标'}</small>
+ <details class="swapWhy"><summary>换上能提升多少？</summary>${tradeBreakdown({g,v,gains})}</details>
  <div class="buyrow">${linkBuy('plan'+i,'一键搜索')}<button onclick="resetMarket('${g.slot}');document.querySelector('.shop').scrollIntoView({block:'start'})">调条件</button></div>
  </section>`).join('')}</div>
  <p class="marketFine">每张卡片单独替换一件，按预计补足的属性排序。保留已识别的基础数值，特殊效果和咒符位请再核对。<span id="planLimit"></span></p>`
@@ -180,38 +210,86 @@ const camps=[
  ['卡鲁','渔村 I','鱼叉能手','缺近战可看帕寨要塞 I 招募卡鲁战士。准备走翠玉晋升时先看翠玉采石场，再按兵种查对应建筑。']
 ];
 const seasonState=()=>saved.conquest10||{};
-const seasonIndex=()=>lessons[seasonState().at]?Number(seasonState().at):0;
+const seasonIndex=()=>lessons[seasonState().at]?Number(seasonState().at):P.level>=60?2:0;
 const seasonDone=()=>lessons.map((_,i)=>!!seasonState().done?.[i]);
-const seasonLink=()=>/瓦尔克拉斯征服者/.test(P.league||J.league)?`<a class="seasonLink" href="#season">赛季教学 · ${seasonDone().filter(Boolean).length}/${lessons.length} ${icon('next')}</a>`:'';
+const seasonLink=()=>/瓦尔克拉斯征服者/.test(P.league||J.league)?`<a class="seasonLink" href="#season">赛季策略 ${icon('next')}</a>`:'';
 function changeLesson(changes,jump=false){
  saved.conquest10={...seasonState(),...changes};save();render(true);
  if(jump)$('#lesson').scrollIntoView({block:'start'})
 }
 function markLesson(){
- const done=seasonDone(),i=seasonIndex();done[i]=!done[i];
- let at=i;
- if(done[i]){at=done.findIndex((d,k)=>!d&&k>i);if(at<0)at=done.indexOf(false);if(at<0)at=i}
- changeLesson({done,at},true)
+ const done=seasonDone(),i=seasonIndex();done[i]=!done[i];changeLesson({done})
 }
 function teachingAid(i){
  if(i===1)return `<div class="aid"><strong>布阵示例 · 敌方远程较多</strong><div class="formation"><span>前排</span><b>持盾</b><b>近战</b><b>持盾</b><span>后排</span><b>远程</b><b>暮光会祭司</b><b>远程</b></div>按实际可用格子调整，让祭司相邻的友军持续回血。${vocation().special?'你的狂热者负责远程输出。人物尽量留在前排后方，从侧面处理漏怪。':''}</div>`;
- if(i===2){
-  const [name,building,unit,tip]=camps[seasonState().camp]||camps[0];
-  return `<div class="aid"><strong>阵营对照 · 仅切换教学示例</strong><div class="tabs">${camps.map(([n],j)=>`<button aria-pressed="${name===n}" class="${name===n?'sel':''}" onclick="changeLesson({camp:${j}})">${n}</button>`).join('')}</div><strong>${building}　→　${unit}</strong><br>${tip}</div>`
- }
  if(i===5)return `<div class="aid"><strong>常见材料速查 · 基础示例</strong><table><thead><tr><th>部位</th><th>替换</th><th>升阶</th></tr></thead><tbody><tr><td>护甲、腰带</td><td>猩红之皮</td><td>赤红之革</td></tr><tr><td>戒指、项链</td><td>赤红之金</td><td>赤红之银</td></tr><tr><td>武器、箭袋</td><td>赤红之铁</td><td>赤红之铜</td></tr></tbody></table>${vocation().active?'你的召唤装应优先保住召唤等级、精魂和达标抗性。':''}</div>`;
  return ''
 }
+// Local comparison tools. No campaign progress is inferred from level or reading history.
+const fieldNotes=[
+ ['缺兵、缺钱，还是没有补给？','先看哪个数卡住了下一场战役。战力够而补给不足时，继续招兵只会占用金币。','战力不足且有库存，先招能克制当前敌人的部队。招募栏里没有目标兵种，再回地图看招募点和未完成的支线。','补给不足就先清守卫、拿补给。打完后记下本场消耗，下一场开打前留出一次补员的钱。'],
+ ['先定位哪一路在掉兵','前排在接敌前就大批减员，先看敌军远程占比。让能抵御远程的单位顶住这一路，再观察战损是否下降。','打亡灵时可以把流浪骑士换到主攻方向。治疗看相邻格，暮光会祭司站得靠后却没挨着承伤单位，前排仍吃不到治疗。','后排先倒时回看哪一侧被绕过。下一场只调这一侧，比较同类战役的损失，先别同时换掉整套阵容。'],
+ ['下一笔补给投在哪？','同一种兵连续两场招空、金币还有余量，才值得扩产。招募栏里还有兵却买不起，先留补给。兵力充足但前排很快溃散，先查兵种克制和站位。'],
+ ['攻城失败，先分清在哪个阶段','还没进场，检查目标属于剧情还是全服争夺。剧情看瓦瑞克任务，全服目标还要检查相连任务、保护状态和是否已有玩家进攻。','破门前失败，优先看攻城单位有没有对准城门、哪一侧先失守。下一次把部队集中在需要保护的路线。','进城后才失败，回查人物的首领战生存与输出。继续扩充预备队，未必能解决这个阶段的问题。'],
+ ['这条线能不能连续派？','拿同一条短路线测两趟，每次只看一种最容易耗尽的兵。优先记录实际损失和同一时段能招到的数量，再决定是否延长路线。'],
+ ['动这条词缀，要付出什么？','先在游戏里确认材料可用的部位、物品等级和词缀类型。普通替换、升阶和鲜血印记的结果不同。','把准备替换的词缀按零收益估算一次。如果会导致技能失效、召唤数量下降或抗性跌破目标，就先找替代装备。','替换类印记会占掉原词缀。确认后结果随机且会锁定。需要精准属性时，先比较市集里同等底子的价格。'],
+ ['选城先看路线价值，再看守军战力','如果只是开图，先查己方已占城堡能否直接作为目标附近的探索起点。有现成起点时，可以省掉一场攻城的战损。','如果要争夺新城，先排除受保护、正在被打、相连任务没清完的目标。对剩余目标比较要清几张图、门槛战力和补兵时间。','以城堡面板的开战要求为准。达到门槛只说明能进场。把同类城堡上次的实际战损扣掉，再判断是否还有足够的兵继续派遣。']
+];
+const campPlans=[
+ [['兵营 I',0,'招募艾兹麦士兵','前排供应的起点。招得到却付不起金币，暂缓扩建。'],['射箭场 I',2000,'招募艾兹麦神射手','前排能站住，敌人清得慢，再补远程。'],['兵营 II',5200,'提高士兵产出','基础士兵经常招空、金币有余时再投。'],['钢铁大厅 I',5500,'招募流浪骑士','近期连续打亡灵时，比较骑士与基础士兵的战损。']],
+ [['标枪练场 I',0,'招募法里顿标枪手','先建立远程兵源。'],['矛兵营 I',1600,'招募法里顿女矛兵','远程被贴身时先补近战。'],['赤卫兵营 I',2800,'女矛兵转重装步兵','要有女矛兵可训练，别把这笔预算当作新增兵源。'],['标枪练场 II',4400,'提高标枪手产出','如果先耗尽的是女矛兵，优先看矛兵营 II。']],
+ [['渔村 I',0,'招募鱼叉能手','先开基础兵源。'],['帕寨要塞 I',2000,'招募卡鲁战士','缺常规近战时先看这里。'],['翠玉采石场 I',2000,'产出翠玉','准备走翠玉晋升时再投，不会直接给你增加前排。'],['渔村 II',5000,'提高鱼叉能手产出','确认鱼叉能手经常招空，且金币能跟上。']]
+];
+function fieldRecord(k){const s=seasonState().figures?.[k];return Number.isSafeInteger(s)&&s>=0&&s<=1e9?s:''}
+function fieldInput(k,l,placeholder){
+ return `<label>${l}<input type="number" min="0" max="1000000000" step="1" inputmode="numeric" placeholder="${placeholder}" value="${fieldRecord(k)}" oninput="recordNumber('${k}',this)"></label>`
+}
+function recordNumber(k,el){
+ const b=seasonState(),v=el.valueAsNumber;
+ b.figures={...b.figures,[k]:el.validity.valid&&Number.isSafeInteger(v)?v:null};
+ saved.conquest10=b;save();
+ if($('#fieldOutput'))$('#fieldOutput').innerHTML=fieldOutput(seasonIndex())
+}
+function fieldOutput(i){
+ const money=fieldRecord('supply');
+ if(i===2){
+  const id=seasonState().camp||0;
+  return `<table><thead><tr><th>建筑</th><th>补给</th><th>当前预算</th><th>作用及选择条件</th></tr></thead><tbody>${campPlans[id].map(([n,c,e,w])=>`<tr><td>${n}</td><td>${num(c)}</td><td class="${money===''?'':money>=c?'pass':'warn'}">${money===''?'—':money>=c?'够用':'差 '+num(c-money)}</td><td><b>${e}</b><br>${w}</td></tr>`).join('')}</tbody></table>
+  <small>各行独立比较，只算本级标价。前置建筑、招募金币与训练费用另计，以游戏当前面板为准。</small>`
+ }
+ const [available,reserve,loss,trained,afford]=['available','reserve','loss','trained','afford'].map(fieldRecord);
+ if([available,reserve,loss,trained,afford].includes(''))return '<p>假设一趟损失 30 名，期间可招 22 名，金币只够招 18 名。实际能补 18 名，库存每趟净少 12 名。此时先解决金币缺口。</p>';
+ const replacement=Math.min(trained,afford),deficit=loss-replacement,free=available-reserve;
+ const cause=trained>afford?'金币先耗尽，提高产出不会改善这一趟的补员。':trained<afford?'可招数量先耗尽，留意对应兵种的产出建筑。':'金币和兵源都要增加，单补一项仍会短缺。';
+ const limit=deficit>0&&free>=loss?Math.floor((free-loss)/deficit)+1:0;
+ const result=free<0?'先停派。当前兵力已经低于预留量，先补 '+num(-free)+' 名才能恢复预留。':
+  available===0?'先停派。当前没有可用兵力。':
+  free<loss?`先停派。若先扣战损再补员，第一趟就要动用预留的 ${num(loss-free)} 名。先补齐这部分缺口再出发。`:
+  deficit<=0?'按本次记录可补回战损。加长路线前，先用相同条件复测。':
+  `若先扣战损再补员，最多连派 ${num(limit)} 趟。第 ${num(limit+1)} 趟会动用预留。仅看每趟补员后的库存，可再跑 ${num(Math.floor(free/deficit))} 趟。${cause}`;
+ return `<div class="decision"><strong>每趟可招 ${num(replacement)} 名　·　${deficit>0?'净少 '+num(deficit)+' 名':'可补足'}</strong><p>${result}</p><small>按每趟战损、兵源和可用金币保持不变估算。另需满足游戏内的开战门槛。</small></div>`
+}
+function tactics(i){
+ if(i===2)return `<section class="fieldPanel aid"><div class="tabs">${camps.map(([n],j)=>`<button class="${j===(seasonState().camp||0)?'sel':''}" aria-pressed="${j===(seasonState().camp||0)}" onclick="changeLesson({camp:${j}})">${n}</button>`).join('')}</div><div class="fieldInputs">${fieldInput('supply','可用补给','填入手头的补给')}</div><div id="fieldOutput" aria-live="polite">${fieldOutput(i)}</div></section>`;
+ if(i===4)return `<section class="fieldPanel aid"><strong>单兵种战损试算</strong><p>前两格填当前库存和要留给主力的数量。后三格填同一趟的数据，全部按人数算。</p><div class="fieldInputs">${[['available','当前可用','例 120'],['reserve','保留不用','例 60'],['loss','战损','例 30'],['trained','同期可招','例 22'],['afford','金币够招','例 18']].map(x=>fieldInput(...x)).join('')}</div><div id="fieldOutput" aria-live="polite">${fieldOutput(i)}</div></section>`;
+ if(i===5){
+   const ring=currentRing(),v=ring?itemValues(ring):null;
+   const deltas=ring?rkeys.slice(0,3).map((k,j)=>v[k]>0?tradeNames[k].slice(1)+' '+P.res[j]+'% → '+(P.res[j]-v[k])+'%':'').filter(Boolean):[];
+   return `${deltas.length?`<div class="decision"><strong>以当前${slotName(ring)}为例</strong><p>如果整件卸下，${deltas.join('，')}。按可见面板保守估算，未计入抗性溢出。重铸单条词缀时，只扣对应数值。</p>${more('market','比较替代品')}</div>`:''}${teachingAid(i)}<p>血瓶只针对指定后缀。里斯瓦血瓶适用于项链或戒指，塞维拉血瓶适用于项链或腰带。两者可用部位并不相同。</p>`
+ }
+ return teachingAid(i)
+}
 function season(){
- const i=seasonIndex(),done=seasonDone(),n=done.filter(Boolean).length,[label,name,when,steps,check,tip,refs]=lessons[i];
- const showNote=!seasonLink()?'这份教学适用于 1.0 征服者赛季，当前构筑未识别到该赛季。':P.level>=60?'已进入异界可直接看第 3 节。若瓦瑞克仍有未完成的战役，从第 1 节查漏。':'在剧情里遇到瓦瑞克时，就可以从第一节开始。';
- return `<div class="season"><section class="banner"><div><small>赛季教学　 /　 国服 1.0</small><h1>瓦尔克拉斯征服者</h1><p>${showNote}</p></div><div class="lessonProgress"><b>${n} / ${lessons.length}</b><span>已学习</span><div>${done.map(d=>`<i class="${d?'lit':''}"></i>`).join('')}</div></div></section>
- <div class="course"><aside class="panel"><h2>${icon('season')} 学习路线</h2>${lessons.map(([t,,w],j)=>`<button class="lessonPick" aria-pressed="${i===j}" onclick="changeLesson({at:${j}},true)"><em>${done[j]?icon('check'):s2(j+1)}</em><span>${t}<small>${w}</small></span>${icon('next')}</button>`).join('')}<p>按构筑手动记录学习进度。WeGame 分享未提供战役和据点状态。</p></aside>
- <article id="lesson" class="panel"><small>第 ${i+1} 节　 /　 ${when}</small><h2>${name}</h2><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol>${teachingAid(i)}
- <div class="lessonCheck"><strong>完成标志</strong>${check}</div><p class="lessonTip">${tip}</p>
- <div class="lessonButtons"><button class="gold" onclick="markLesson()">${done[i]?'撤销已学':n===lessons.length-1?'标记已学':'已学，继续下一节'}</button>${i<lessons.length-1?`<button onclick="changeLesson({at:${i+1}},true)">下一节 ${icon('arrow')}</button>`:'<a href="#atlas">查看异界路线</a>'}</div>
+ const i=seasonIndex(),done=seasonDone(),[label,,when,steps,,tip,refs]=lessons[i];
+ const [name,...paras]=fieldNotes[i],labels=['招募缺口','兵种与站位','建筑投资','攻城复盘','派遣战损','重铸风险','选城与开图'];
+ return `<div class="season strategy"><div class="brief"><div><small>国服 1.0　 /　 瓦尔克拉斯征服者</small><h1>赛季策略</h1></div><span>${seasonLink()?'战役与库存需手动核对':'该构筑未识别到征服者赛季'}</span></div>
+ <div class="course"><aside class="panel"><h2>${icon('season')} 机制索引</h2>${labels.map((s,j)=>`<button class="lessonPick" aria-pressed="${i===j}" onclick="changeLesson({at:${j}},true)"><span>${s}<small>${lessons[j][2]}</small></span>${done[j]?icon('check'):icon('next')}</button>`).join('')}</aside>
+ <article id="lesson" class="panel"><small>${when}　 /　 ${label}</small><h2>${name}</h2>
+ ${paras.map(s=>`<p class="reasoning">${s}</p>`).join('')}${tactics(i)}
+ <details><summary>查看游戏操作与前置条件</summary><ol>${steps.map(s=>`<li>${s}</li>`).join('')}</ol><p>${tip}</p></details>
+ <div class="lessonButtons"><button class="more" onclick="markLesson()">${done[i]?'取消已读':'标为已读'}</button><small class="lessonProgress">已读 ${done.filter(Boolean).length} / 7</small></div>
  <div class="sources">${refs.map(k=>external(...seasonSources[k])).join('')}</div></article></div>
- <p class="seasonFoot">核对于 2026.12.14　·　解锁条件看游戏任务栏，布阵和建设顺序为攻略建议。上方各节均附资料链接。</p></div>`
+ <p class="seasonFoot">资料核对于 2026.12.14。建筑和物品数据见编年史。投资顺序与派遣次数为条件估算，切换阵营只影响本页对照。</p></div>`
 }
 
 
@@ -222,7 +300,7 @@ function coachInput(){
  const targets={price:saved.price||10,summon:saved.summon!==false};
  for(const k of ['int','str','dex','es','life','chaos'])if(saved[k]!=null)targets[k]=saved[k];
  const b=routeState();
- return {hash,targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
+ return {hash,dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
 }
 function activeAdvice(){
  const a=saved.analysis;
@@ -233,7 +311,7 @@ function coachLink(){
  return `<a href="#coach" class="coachLink">${icon('coach')} ${coachPending?'AI 正在分析':a?'AI 方案 · 查看完整分析':coachError?'本地规则 · AI 暂不可用':saved.analysis?'本地规则 · 构筑或目标已变化':'本地规则 · 补充信息让 AI 分析'} ${icon('next')}</a>`
 }
 function scheduleCoach(){
- if(saved.lastAIHash===hash||!saved.autoCoach||!saved.interview||activeAdvice()||coachPending||document.hidden||coachDraft||!hasSync)return;
+ if(saved.autoRevision!==aiSettingsRevision()||saved.lastAIHash===hash||!saved.autoCoach||!saved.interview||activeAdvice()||coachPending||document.hidden||coachDraft||!hasSync)return;
  const key=JSON.stringify(coachInput());if(coachTried===key)return;
  clearTimeout(coachTimer);coachTimer=setTimeout(()=>{
   if(saved.autoCoach&&!document.hidden&&hasSync&&!coachDraft&&key===JSON.stringify(coachInput())&&!activeAdvice()&&Date.now()-(saved.lastAI||0)>60000)requestCoach(false)
@@ -269,7 +347,7 @@ function submitCoach(e){
  const prev=activeAdvice()?.report;
  if(reply?.trim()&&prev?.question){answers.上次追问=prev.question.slice(0,80);answers.补充=reply.trim()}
  else if(answers.补充){answers.上次追问=saved.interview?.上次追问}
- saved.autoCoach=auto;saved.price=limit(price);saved.interview=answers;coachDraft=null;draft=null;save();
+ saved.autoCoach=auto;saved.autoRevision=aiSettingsRevision();saved.price=limit(price);saved.interview=answers;coachDraft=null;draft=null;save();
  requestCoach(!!activeAdvice())
 }
 function coach(){
@@ -279,6 +357,7 @@ function coach(){
  const split=[['gear','装备取舍','market'],['skills','技能与辅助','skills'],['passives','天赋与升华','coach'],['combat','生存与实战','gear'],['road','升级与异界','atlas'],['season','赛季玩法','season']];
  const q=report?.question;
  return `<div class="aiBanner"><div><small>${P.hero}　/　Lv. ${P.level}　/　${job.role}</small><h1>AI 构筑顾问</h1><p>已读取 ${P.gear.length} 件装备与药剂、${P.skills.length} 个技能。补充游戏里遇到的问题，制定下一步计划。</p></div>${more('home','回到总览')}</div>
+ ${aiSettingsPanel()}
  <div class="consult"><form id="intake" class="panel" onsubmit="submitCoach(event)"><h2>${icon('coach')} 补充角色信息</h2>
  <fieldset ${coachPending?'disabled':''}>
  ${sel('目标','最想先提升什么？',['综合提升','刷图速度','打首领','生存容错','低预算过渡','赛季收益','调整 BD 方向'])}
@@ -292,14 +371,14 @@ function coach(){
  <label>补充需求或天赋信息<textarea rows="2" maxlength="180" placeholder="例如总预算、已点天赋或想保留的装备。请勿填写账号信息。" name="备注">${cleanText(d.备注)}</textarea></label>
  ${d.补充?`<label>已补充的信息<input maxlength="150" name="补充" value="${cleanText(d.补充)}"></label>`:''}
  ${q?`<label class="follow">AI 追问 · ${cleanText(q)}<input name="reply" maxlength="150" placeholder="回答后可重新分析" value="${cleanText(d.reply)}"></label>`:''}
- <label class="autoCoach"><input type="checkbox" name="auto" ${(coachDraft?d.auto:saved.autoCoach)?'checked':''}>角色变化时自动再分析</label>
+ <label class="autoCoach"><input type="checkbox" name="auto" ${(coachDraft?d.auto:saved.autoCoach&&saved.autoRevision===aiSettingsRevision())?'checked':''}>角色变化时自动再分析</label>
  <small>提交后，本机服务通过已登录的 Codex 或配置的 OpenAI API 发送面板、装备、技能、目标和你的回答，使用相应额度。自动分析至少间隔一分钟。不会发送角色名和分享链接。</small>
  <button class="gold" type="submit" ${!online?'disabled':''}>${coachPending?'AI 正在分析…':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
  </fieldset></form>
  <div class="report">
  ${coachError?`<p class="aiError" role="alert">${cleanText(coachError)}</p>`:''}
  ${coachPending?'<p class="aiWait" role="status">正在核对属性门槛、技能搭配与换装损失。可以先浏览其他页面。</p>':''}
- ${report?`<section class="panel diagnosis"><small>${cleanText(a.provider)} · ${stamp(a.time,true)}　/　PoB 匹配 ${Number(a.matched)} 项${a.cached?'　/　复用同一份数据':''}</small><h2>${cleanText(report.summary)}</h2>
+ ${report?`<section class="panel diagnosis"><small>${cleanText(a.provider)} · ${stamp(a.time,true)}　/　PoB 匹配 ${Number(a.matched)} 项　/　PoE2DB 等级表 ${Number(a.dbMatched)||0} 项${a.cached?'　/　复用同一份数据':''}</small><h2>${cleanText(report.summary)}</h2>
  ${report.steps.map((s,i)=>`<div class="aiStep"><em>${s2(i+1)}</em><div><b>${cleanText(s.title)}</b><p>${cleanText(s.reason)}</p><small>验证 · ${cleanText(s.verify)}</small></div></div>`).join('')}
  ${q?`<button class="followBtn" onclick="document.querySelector('[name=reply]').focus()">AI 想确认 · ${cleanText(q)} ${icon('next')}</button>`:''}</section>`:
  `<section class="panel diagnosis"><small>本地规则预检 · 尚未生成本次 AI 方案</small><h2>${job.build}　·　${job.role}</h2>
@@ -309,7 +388,7 @@ function coach(){
  ${report?.pick==='none'?'<p>AI 建议先不买。下列搜索仅供估价。</p>':''}
  ${upgradePlan().picks.map(({g,v,gains,left},i)=>`<div class="aiChoice"><div><b>${report?.pick===g.slot?'AI 首选 · ':''}${slotName(g)} · ${gainLabel(gains)||'按部位查找'}</b><p>${labels(v)}</p><small>${g.empty?'分享未显示该部位，先确认是否空缺。':left||'预估三抗和属性达标'}</small></div>${linkBuy('plan'+i,'一键搜索')}</div>`).join('')||'<p>暂未找到合适的单件升级，可在市集自选条件。</p>'}</section>
  ${report?`<div class="aiTopics">${split.map(([key,label,page])=>`<section class="panel"><h3>${label} ${page==='coach'?'':more(page,'查看')}</h3><p>${cleanText(report[key])}</p></section>`).join('')}</div>`:''}
- <div class="sources">${external('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data','PoB · 数据') }${external('https://github.com/kvan7/Exiled-Exchange-2','EE2 · 搜索参考')}${external('https://github.com/ackness/pobr','PoBR · 换装参考')}<button onclick="basis()">本地计算依据</button></div>
+ <div class="sources"><button onclick="openDB()">PoE2DB · 资料核对</button>${external('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data','PoB · 数据') }${external('https://github.com/kvan7/Exiled-Exchange-2','EE2 · 搜索参考')}${external('https://github.com/ackness/pobr','PoBR · 换装参考')}<button onclick="basis()">本地计算依据</button></div>
  </div></div>`
 }
 function initCoach(){
@@ -317,4 +396,3 @@ function initCoach(){
  const f=$('#intake');
  f.oninput=()=>{coachDraft=formDataCoach(f);if(!coachDraft.auto&&saved.autoCoach){saved.autoCoach=false;save()}}
 }
-

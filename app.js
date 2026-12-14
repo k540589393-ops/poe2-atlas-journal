@@ -21,7 +21,7 @@ const paths={market:'M3 9l2-6h14l2 6M4 10v11h16V10M9 21v-7h6v7M3 9q2 5 6 0 3 5 6
  pin:'M5 10a7 7 0 1114 0c0 4-7 12-7 12S5 14 5 10M12 8a2 2 0 110 4 2 2 0 010-4'
 };
 const icon=n=>`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`;
-const pages={home:'角色总览',coach:'AI 顾问',atlas:'异界路线',season:'赛季教学',gear:'装备配置',market:'市集',skills:'技能搭配',history:'成长记录'};
+const pages={home:'角色总览',coach:'AI 顾问',atlas:'异界路线',season:'赛季策略',gear:'装备配置',market:'市集',skills:'技能搭配',history:'成长记录'};
 const num=x=>x.toLocaleString('en-US'),s2=x=>String(x).padStart(2,'0'),external=(url,name)=>`<a target="_blank" rel="noopener noreferrer" href="${url}">${name} ${icon('up')}</a>`;
 const colors=['#f18c74','#87c9ff','#edcb78','#c29ae9'],resNames=['火焰','冰霜','闪电','混沌'],ri=['fire','ice','bolt','chaos'];
 const vals=[['heart','生命','life','#ec837f'],['gear','能量护盾','es','#88c9e9'],['drop','魔力','mana','#91aaff'],['sun','精魂','spirit','#ecc97e']];
@@ -47,7 +47,7 @@ let state={},busy=false,hash='',status='正在连接',online=location.protocol==
 const stamp=(t,full=false)=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',...(full?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'暂无';
 const historyList=()=>[...(state.history||[])];
 const currentRing=()=>choice();
-const {dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,marketGear,upgradePlan:basePlan}=createRules(P,()=>saved);
+const {db,setDB,gemFacts,lookupGem,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,marketGear,upgradePlan:basePlan}=createRules(P,()=>saved);
 function upgradePlan(){
  const plan=basePlan(),pick=activeAdvice()?.report.pick;
  const i=plan.picks.findIndex(p=>p.g.slot===pick);
@@ -56,6 +56,7 @@ function upgradePlan(){
 }
 function basis(){
  const {job,gm,targets}=buildNeeds();
+ const offer=activeAdvice()?.report.pick==='none'?null:upgradePlan().picks[0];
  const parts=job.kit.filter(({v})=>v.minion).map(({g,v})=>slotName(g)+' +'+v.minion).join('、');
  const links=job.active?skillGap(job.spec):null;
  const slotCount=P.skills.filter(s=>s!==job.spec&&skillGap(s,job).missing.length).length;
@@ -63,7 +64,8 @@ function basis(){
  ${gm?`<h3>灵体宝石等级</h3><p>当前 ${gm.current} 级，人物等级可用 ${gm.target} 级。${gemHint(gm)}</p>
  <div class="tiers">${Object.entries(levels).filter(([n])=>+n>=Math.min(gm.current,gm.target)&&+n<=gm.target+1).map(([n,[l,x]])=>`<div><b>${n} 级灵体</b><span>${l} 级人物 · ${x} 智慧</span><span class="${l<=P.level&&x<=P.int?'pass':'warn'}">${l>P.level?'差 '+(l-P.level)+' 级':x>P.int?'差 '+(x-P.int)+' 智慧':'已满足'}</span></div>`).join('')}</div>
  <p>装备召唤等级合计 +${job.plus}，来自${parts||'当前可识别词缀'}。按基础宝石等级计算升级门槛。狂热者辅助符合 ${links.expected.length-links.missing.length} / ${links.expected.length} 项，另有 ${slotCount} 个技能的辅助可复核。</p>`:''}
- <h3>装备与防御</h3><p>三抗按 75% 计算，当前火、冰、电分别为 ${P.res.slice(0,3).join('%、')}%。阶段目标为护盾 ${targets.es||'未设置'}，混沌抗性 ${targets.chaos}%。优先保住已识别的属性、护盾、移速${job.active?'、召唤等级和精魂':''}。精魂上限 ${P.spirit}，实际保留与召唤数量以游戏为准。</p>
+ ${dbHeader()}<h3>装备与防御</h3><p>三抗按 75% 计算，当前火、冰、电分别为 ${P.res.slice(0,3).join('%、')}%。阶段目标为护盾 ${targets.es||'未设置'}，混沌抗性 ${targets.chaos}%。优先保住已识别的属性、护盾、移速${job.active?'、召唤等级和精魂':''}。精魂上限 ${P.spirit}，实际保留与召唤数量以游戏为准。</p>
+ ${offer?`<h3>替换${slotName(offer.g)}的收益</h3>${tradeBreakdown(offer)}`:''}
  <h3>建议明细</h3><div class="explain">${actions().map(([,name,why])=>`<p><b>${name}</b><br>${why}</p>`).join('')||'<p>当前没有待调整项。</p>'}</div>
  <small>按本次读取的面板、装备和技能计算。未读取仓库宝石、角色天赋和异界进度。同步时间 ${stamp(state.checked,true)}。</small>
  <div class="sources">${external('https://poe2db.tw/cn/Bind_Spectre','灵体等级表')}${external('https://poe2db.tw/cn/Support_Gem_Requirements','辅助需求')}</div>`)
@@ -192,6 +194,7 @@ async function addCard(e){
 }
 function intro(){
  app.innerHTML=`<section class="hero"><div class="eyebrow">流放之路 2</div><h1>异界手记</h1><p>把现在的装备和技能，变成下一步提升计划。</p><button class="demoBtn" onclick="location.search='?demo=1'">试试 66 级驱炎使示例 →</button></section><section class="panel content setup"><h2>添加 WeGame 构筑</h2>${online?addForm():'<p>请先安装 Node.js 22 或更新版本，再双击「启动异界手记.cmd」导入自己的构筑。</p>'}</section>`;
+ if(online)app.insertAdjacentHTML('beforeend','<div id="introSettings">'+aiSettingsPanel()+'</div>');
  $('nav').hidden=true;$('nav').style.display='none';$('#info').style.display='none';$('footer').style.display='none'
 }
 function prefs(){
@@ -216,6 +219,7 @@ async function boot(){
  }
  if(online){
   try{
+   await Promise.allSettled([loadAISettings(),loadDB()]);
    const r=await fetch('/profiles',{headers:linkHeaders});cards=await r.json();
    if(!cards.length){intro();return}
    const key=new URLSearchParams(location.search).get('bd')||getPref('atlas-active','');
@@ -241,7 +245,7 @@ async function boot(){
  setInterval(()=>{if(!document.hidden)sync()},15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
 }
-function info(){show(`<h2>数据与更新</h2><p>WeGame　${status}</p><p>最近读取　${stamp(state.checked,true)}<br>最近检测到变化　${stamp(state.changed,true)}</p><p>${online?'页面可见时，每 15 秒检查一次角色等级、面板、装备和技能。数据变化后，下一步、技能和市集会自动重算。角色需求与攻略规则在本机计算。分享源可能有延迟。读取失败会保留上次成功的数据。':'当前是示例模式。退出示例并通过本机服务导入自己的构筑即可同步。'}</p><p>异界路线根据 1.0 任务表和开荒攻略整理，来源见异界页。进度由你标记，各构筑分开保存在当前浏览器。</p>${online?'<button class="gold" onclick="modal.close();sync(true)">立即同步</button>':''}<div class="sources">${external("https://github.com/k540589393-ops/poe2-atlas-journal","项目与下载")}</div>`)}
+function info(){show(`<h2>数据与更新</h2>${dbHeader()}<button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button><p>WeGame　${status}</p><p>最近读取　${stamp(state.checked,true)}<br>最近检测到变化　${stamp(state.changed,true)}</p><p>${online?'页面可见时，每 15 秒检查一次角色等级、面板、装备和技能。数据变化后，下一步、技能和市集会自动重算。角色需求与攻略规则在本机计算。分享源可能有延迟。读取失败会保留上次成功的数据。':'当前是示例模式。退出示例并通过本机服务导入自己的构筑即可同步。'}</p><p>异界路线根据 1.0 任务表和开荒攻略整理，来源见异界页。进度由你标记，各构筑分开保存在当前浏览器。</p>${online?'<button class="gold" onclick="modal.close();sync(true)">立即同步</button>':''}<div class="sources">${external("https://github.com/k540589393-ops/poe2-atlas-journal","项目与下载")}</div>`)}
 function badge(){
  const btn=$('#syncNow');
  if(btn){btn.disabled=busy;btn.textContent=busy?'同步中…':'立即同步'}
@@ -276,7 +280,8 @@ async function sync(force=false){
  if(!r.ok||!d.profile||d.failed)throw Error('同步失败');
  const changes=differences(P,d.profile),same=d.checked===state.checked;
  state=d;
- if(hash!==d.hash){
+ const dbChanged=d.dbRevision&&d.dbRevision!==db.revision&&await loadDB().catch(()=>false);
+ if(hash!==d.hash||dbChanged){
   const before=marketItem()?.name;
   hash=d.hash;Object.assign(P,d.profile);
   if(before!==marketItem()?.name)pasted='';
@@ -315,10 +320,10 @@ function gear(){
 }
 function skills(){const order=['灵体：混沌狂热者','元素要害','苦痛奉献','寒霜爆','魔侍祭司','召唤炽焰猎犬','恶魔术士','纪律'];
  return heading('skills','当前智慧 '+P.int+'　·　力量 '+P.str+'　·　敏捷 '+P.dex+'　·　精魂上限 '+P.spirit)+
- `<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
+ `${dbHeader()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
  const hint=hintFor(g);
  return `<section class="panel content"><div class="skillHead">${pic(g,true)}<h2>${g.name}</h2><em>Lv. ${g.level}</em></div>
- <div class="gems">${g.supports.map(x=>`<span>${x}</span>`).join('')}${'<span class="empty">空槽</span>'.repeat(Math.max(0,g.count-g.supports.length))}</div><small>需求　${g.req}</small>${hint?'<p>'+hint+'</p>':''}</section>`}).join('')}</div>
+ <div class="gems">${g.supports.map(x=>`<span>${dbGemLink(x,true)}</span>`).join('')}${'<span class="empty">空槽</span>'.repeat(Math.max(0,g.count-g.supports.length))}</div><small>需求　${g.req}</small>${hint?'<p>'+hint+'</p>':''}${dbSkill(g)}</section>`}).join('')}</div>
  <div class="sources">${external('https://poe2db.tw/cn/Bind_Spectre','灵体等级需求')}${external('https://poe2db.tw/cn/Heightened_Curse','强效诅咒')}</div>`}
 function logPage(){
  const list=historyList(),old=list[0];

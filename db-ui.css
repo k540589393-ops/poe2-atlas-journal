@@ -1,0 +1,18 @@
+.dbBar,.dbLine,.dbDetail>div{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dbBar{padding:14px 18px;margin:10px 0 18px;border:1px solid var(--edge);background:#141b20;border-radius:8px;font-size:14px}
+.dbBar small{display:block;margin-top:5px;color:#b4c0c8;font-weight:400}
+.dbBar button,.dbDetail a,.dbLine a{font-size:14px;color:var(--gold);background:none;text-align:left}
+.dbBar button{padding:6px 0;cursor:pointer}
+.dbDetail{border-top:1px solid var(--edge);margin-top:15px;padding-top:12px;font-size:13px}
+.dbDetail>div{margin-top:5px}.dbDetail b{font-weight:500;color:#e0e6ea}.dbDetail span{color:#c2ced6}
+.skillset .dbDetail p{font-size:13px;color:#c5d9cc;margin:8px 0 0}
+.gems span a{color:inherit;text-decoration:underline dotted #8395a0;text-underline-offset:4px}
+#dbDialog .sources{gap:8px 15px;flex-wrap:wrap}#dbDialog small{line-height:1.65}
+#dbDialog hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
+#refreshDB{display:block;margin:14px 0 0}
+.dbMetrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}
+.dbMetrics div{padding:12px 6px;text-align:center;background:#11171b;font-size:13px;color:#bccad3;border:1px solid var(--edge);border-radius:5px}
+.dbMetrics strong{display:block;color:#f0d7ab;font-size:21px;font-weight:500;margin-bottom:3px}
+.dbSearch{display:block;font-size:14px;color:#dfd8c9}.dbSearch input{display:block;width:100%;margin:8px 0;padding:11px 12px;border:1px solid #46505b;color:#eee;background:#101419;border-radius:5px;font-size:15px}
+#dbMatches .dbLine{padding:8px 0;border-bottom:1px solid var(--edge)}#dbMatches{max-height:215px;overflow:auto}
+@media(max-width:560px){.dbBar{padding:12px;gap:4px}.dbDetail>div{gap:5px}.dbDetail span{font-size:12px}}

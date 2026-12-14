@@ -2,7 +2,50 @@
 function createRules(P,prefs,isMain=()=>false,J={}){
 const resNames=['火焰','冰霜','闪电','混沌'];
 // PoB v0.25.0 data matched to Tencent trade IDs by verify-market.cjs.
-const dataPoB={"stat":{"fire":"pseudo.pseudo_total_fire_resistance","ice":"pseudo.pseudo_total_cold_resistance","light":"pseudo.pseudo_total_lightning_resistance","chaos":"pseudo.pseudo_total_chaos_resistance","int":"pseudo.pseudo_total_intelligence","str":"pseudo.pseudo_total_strength","dex":"pseudo.pseudo_total_dexterity","life":"explicit.stat_3299347043","minion":"explicit.stat_2162097452","spirit":"explicit.stat_3981240776","move":"pseudo.pseudo_increased_movement_speed"},"gems":{"狂热者":20,"魔侍祭司":20,"元素要害":20}},levels={7:[22,41],8:[26,48],9:[31,57],10:[36,65],11:[41,74],12:[46,82],13:[52,92],14:[58,103],15:[64,113],16:[66,116],17:[72,126],18:[78,137],19:[84,147],20:[90,157]};
+const dataPoB={"stat":{"fire":"pseudo.pseudo_total_fire_resistance","ice":"pseudo.pseudo_total_cold_resistance","light":"pseudo.pseudo_total_lightning_resistance","chaos":"pseudo.pseudo_total_chaos_resistance","int":"pseudo.pseudo_total_intelligence","str":"pseudo.pseudo_total_strength","dex":"pseudo.pseudo_total_dexterity","life":"explicit.stat_3299347043","minion":"explicit.stat_2162097452","spirit":"explicit.stat_3981240776","move":"pseudo.pseudo_increased_movement_speed"},"gems":{"狂热者":20,"魔侍祭司":20,"元素要害":20}};
+const db=typeof module!=='undefined'?require('./poe2db.js'):poe2db;
+const levels={};
+function setDB(snapshot){
+ if(snapshot!==db)Object.assign(db,snapshot);
+ for(const [level,row] of Object.entries(db.skills['束缚灵体'].rows))levels[level]=[row.lv,row.int]
+}
+setDB(db);
+function lookupGem(name,support=false){
+ const key=/^灵体[：:]/.test(name)?'束缚灵体':name;
+ const index=support?db.supports:db.active;
+ return Object.hasOwn(index,key)?index[key]:null
+}
+function gemFacts(g){
+ const name=/^灵体[：:]/.test(g.name)?'束缚灵体':g.name;
+ if(!Object.hasOwn(db.skills,name))return null;
+ const skill=db.skills[name],n=Number(g.level),row=skill.rows[n];
+ if(!row)return null;
+ const granted=['恶魔术士','纪律','召唤炽焰猎犬'].includes(name);
+ const next=granted?null:skill.rows[n+1]||null;
+ const deficits={};
+ if(next)for(const k of ['lv','str','dex','int']){
+  const diff=next[k]-P[k==='lv'?'level':k];if(diff>0)deficits[k]=diff
+ }
+ return {name,slug:skill.slug,level:n,current:row,granted,next,deficits}
+}
+function supportStats(){
+ const counts={str:0,dex:0,int:0};
+ let other=0;
+ for(const name of P.skills.flatMap(g=>g.supports)){
+  const k=lookupGem(name,true)?.attr;
+  if(k&&Object.hasOwn(counts,k))counts[k]++;else other++
+ }
+ return {counts,other}
+}
+function dbInput(){
+ const data=P.skills.map(gemFacts).filter(Boolean);
+ const used=new Set([...P.skills.flatMap(g=>g.supports),...P.skills.flatMap(g=>skillGap(g).missing)]);
+ const supports=Object.fromEntries([...used].flatMap(n=>{
+  const entry=lookupGem(n,true);
+  return entry?[[n,entry.attr||'unknown']]:[]
+ }));
+ return {revision:db.revision,skillLevels:data,supports,summary:supportStats()}
+}
 dataPoB.stat.esRate='explicit.stat_2482852589';
 const tradeNames={esRate:'护盾上限增幅',fire:'总火抗',ice:'总冰抗',light:'总电抗',chaos:'总混沌抗',int:'智慧',life:'生命上限',es:'装备护盾',str:'力量',dex:'敏捷',move:'移动速度',minion:'召唤等级',spirit:'精魂'};
 const cats={Ring:'accessory.ring',Ring2:'accessory.ring',Belt:'accessory.belt',Helm:'armour.helmet',Gloves:'armour.gloves',Boots:'armour.boots',Offhand:'armour.focus',BodyArmour:'armour.chest',Amulet:'accessory.amulet'};
@@ -59,9 +102,10 @@ function linkText(g,d){
  const name=d.missing[0];
  if(!name)return '';
  const slots=d.free?'空槽 '+d.free+' 个':'无空槽，先核对现有辅助';
- if(d.key==='苦痛奉献'&&name==='肉盾 II'){
-  const red=P.skills.flatMap(x=>x.supports).filter(x=>/^(野性残暴|肉盾|焚躯烈焰|持续时间延长) /.test(x)).length;
-  if((red+1)*5>P.str)return slots+' · 新增后预计至少需 '+(red+1)*5+' 力量，现有 '+P.str
+ const k=lookupGem(name,true)?.attr;
+ if(k&&d.free){
+  const count=supportStats().counts[k],need=(count+1)*5;
+  if(need>P[k])return slots+' · 按每颗 5 点估算，新增后约需 '+need+' '+tradeNames[k]+'，现有 '+P[k]+'，请核对特殊辅助'
  }
  return slots+' · 已装 '+g.supports.length+' / '+g.count
 }
@@ -189,6 +233,6 @@ function upgradePlan(){
  return {picks,goals,gaps}
 }
 
-return {dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear}
+return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear}
 }
 if(typeof module!=="undefined")module.exports=createRules;

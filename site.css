@@ -54,3 +54,18 @@ header .top nav{gap:13px}header .top nav a{font-size:14px}.top .switchBD{margin-
 @media(max-width:650px){header .top nav{display:grid;grid-template-columns:repeat(4,1fr);gap:0 4px;margin-top:6px}header .top nav a{font-size:12px;height:34px;justify-content:center}.top .brand{letter-spacing:1px}.top .switchBD{padding:4px}.seasonLink{padding-left:7px}}
 
 .demoBtn{display:inline-block;color:var(--gold);border:1px solid #896a3f;background:#1b1916;border-radius:6px;padding:6px 14px}.hero .demoBtn{margin-top:12px}.hero p{max-width:54%}.demoBtn:hover{background:#3b3023}.hero{background-position:center,center,right 48%}.brand{white-space:nowrap}@media(max-width:650px){.hero p{max-width:100%}.hero{background-position:center,center,64% 48%}.top .demoBtn{font-size:12px}}
+.strategy .brief{display:flex;justify-content:space-between;align-items:center;padding:32px 0 16px;border-bottom:1px solid #5e4a35;margin-bottom:20px}
+.strategy .brief h1{margin:4px 0}.brief span,.strategy #lesson small,.strategy .lessonProgress{color:#aeb8bd;font-size:13px}
+.strategy #lesson>small:first-child,.strategy .fieldPanel strong{color:var(--gold)}
+.strategy .lessonPick{padding:11px 14px}.strategy .lessonPick span{padding-left:4px}
+.strategy #lesson p.reasoning{font-size:16px;line-height:1.85;color:#dee1e2;margin:0 0 16px;max-width:48em}
+.strategy .fieldPanel{background:#10161b;border:1px solid #31373b;padding:15px 20px}.strategy .fieldPanel .tabs{margin:0 0 12px}
+.strategy .fieldInputs{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.strategy .fieldInputs label{display:block;font-size:13px;color:#bfcbc9;flex:1 0 110px;max-width:230px}
+.strategy .fieldInputs input{display:block;background:#1b2025;width:100%;border:1px solid #48505b;border-radius:5px;padding:7px 9px;margin-top:5px;color:white;font-size:15px}
+.strategy .fieldInputs input:invalid{border-color:#ec9571}
+.strategy #fieldOutput{overflow-x:auto}.strategy .aid td,.strategy .aid th{font-size:14px;line-height:1.65;padding:12px 10px;color:#b9c1ca;border-color:#30363e}
+.strategy .aid td:not(:last-child),.strategy th{white-space:nowrap}.strategy .aid th,.strategy .aid td b{font-weight:500;color:#f2e7d5}.strategy .aid td.pass{color:#95dec7}.strategy .aid td.warn{color:#efaa88}
+.strategy .decision{padding:14px 18px;border-left:3px solid #78b5a7;background:#132223;margin-top:15px}.strategy .decision strong{color:#a5dfcd}
+.strategy details{border-top:1px solid var(--edge);border-bottom:1px solid var(--edge);margin:20px 0}.strategy summary{cursor:pointer;padding:14px 0;font-size:14px;color:var(--gold)}.strategy details p{margin-bottom:18px}.strategy .lessonButtons{justify-content:space-between}
+.swapWhy{margin:8px 0}.swapWhy summary{font-size:13px;cursor:pointer;color:var(--gold);padding:6px 0}.swapMath table{font-size:13px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:6px 0 12px}.swapMath :is(td,th){padding:7px 0 7px 5px;text-align:right;border-bottom:1px solid var(--edge)}.swapMath :is(td,th):first-child{text-align:left;padding-left:0}.swapMath th{font-weight:400;color:#c7bbab}.swapMath td:last-child{color:#9bd6be}.swapMath small{font-size:12px;display:block;line-height:1.65;margin-top:8px;color:#a9b2b8}
+@media(max-width:760px){.strategy .brief{padding-top:15px;gap:6px;flex-wrap:wrap}.strategy .lessonPick{padding:8px}.strategy .fieldPanel{padding:10px}.strategy .aid td,.strategy .aid th{font-size:12px;padding:9px 4px;white-space:normal!important}.strategy .aid td:first-child{width:23%}.strategy .aid td:nth-child(2),.strategy .aid td:nth-child(3){width:17%}.strategy #lesson p.reasoning{font-size:15px}.strategy .course aside{padding:10px}.strategy .lessonProgress{text-align:right;min-width:0;margin:0}}

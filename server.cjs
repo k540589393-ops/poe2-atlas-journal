@@ -62,9 +62,12 @@ async function poll(card,force){
  if(!card.flight&&Date.now()-card.lastTry>(force?5000:13500))card.flight=sync(card).finally(()=>{card.flight=null});
  if(card.flight)await card.flight;
 }
-function visible(card){const {share,...data}=card.archive;return {...data,failed:card.failed,id:card.id}}
+function visible(card){const {share,...data}=card.archive;return {...data,failed:card.failed,id:card.id,dbRevision:dbStore.revision}}
 let registering=false;
-const files=new Set(['/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const dbStore=require('./poe2db.js');
+const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
+const aiConfig=require('./ai-settings.cjs');
+const files=new Set(['/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -74,6 +77,23 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!==host+':'+port||(req.headers.origin&&req.headers.origin!==origin))return reject(403);
  const u=req.url==='/index.html?demo=1'?'/':/^\/\?(?:bd=[a-f0-9]{20}|demo=1)$/.test(req.url)?'/':req.url;
  const json=data=>{res.setHeader('Content-Type','application/json;charset=utf-8');res.end(JSON.stringify(data))};
+ if(['/api/ai-settings','/api/ai-settings/test','/api/poe2db'].includes(u)){
+  if(req.headers['x-journal']!=='1')return reject(403);
+  if(req.method==='GET'){
+   if(u==='/api/poe2db')return json(dbStore);
+   if(u==='/api/ai-settings')return json(aiConfig.getSettings());
+   return reject(405)
+  }
+  if(req.method!=='POST')return reject(405);
+  if(req.headers.origin!==origin||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  try{
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>10000)return reject(413)}
+   const input=JSON.parse(body||'{}');
+   if(!input||typeof input!=='object'||Array.isArray(input))return reject(400);
+   if(u==='/api/poe2db')return json(await dbUpdate.update());
+   return json(await (u.endsWith('/test')?aiConfig.testSettings(input):aiConfig.applySettings(input)))
+  }catch{return json({error:u==='/api/poe2db'?'编年史连接失败或数据校验未通过，继续使用原有资料。':'请求未完成，请核对设置并重试。'})}
+ }
  const api=u.match(/^\/api\/advice\/(main|[a-f0-9]{20})$/);
  if(api){
   if(req.method!=='POST')return reject(405);
@@ -81,8 +101,11 @@ const server=http.createServer(async(req,res)=>{
   const card=profiles.get(api[1]);if(!card)return reject(404);
   if(!card.archive.profile||card.failed)return json({error:'请先成功同步当前构筑。'});
   try{
-   let body='';for await(const chunk of req){body+=chunk;if(body.length>1800)return reject(413)}
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>2800)return reject(413)}
    const input=JSON.parse(body);
+   if(input.dbRevision&&input.dbRevision!==dbStore.revision)return json({error:'编年史资料已更新，请刷新页面后再分析。'});
+   const settings=aiConfig.getSettings();
+   if((input.settingsRevision||settings.source==='local')&&input.settingsRevision!==settings.revision)return json({error:'AI 接口设置已改变，请刷新页面核对。'});
    if(input.hash!==card.archive.hash)return json({error:'角色资料已更新，请同步后再试。'});
    return json(await require('./ai.cjs').advise(card.archive,input,storeDir))
   }catch(e){return json({error:'分析请求未完成，请检查本机服务。'})}
