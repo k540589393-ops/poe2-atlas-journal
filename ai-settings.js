@@ -45,20 +45,6 @@ const aiSettingsUI = (() => {
     <button type="button" id="openAISettings" aria-haspopup="dialog" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button>
    </section>`;
  }
- function endpoint(raw,mode){
-  try{
-   const value=raw.trim();
-   if(!/^https?:\/\//i.test(value)||/[\s\\?#@]/.test(value))return null;
-   const u=new URL(value),local=['localhost','127.0.0.1','[::1]'].includes(u.hostname);
-   if(!(u.protocol==='https:'||u.protocol==='http:'&&local)||u.username||u.password||u.search||u.hash)return null;
-   const suffix=mode==='responses'?'/responses':'/chat/completions';
-   const path=u.pathname.replace(/\/+$/,'');
-   if(path.endsWith(mode==='responses'?'/chat/completions':'/responses'))return null;
-   const hasSuffix=path.endsWith(suffix);
-   const base=u.origin+(hasSuffix?path.slice(0,-suffix.length)||suffix:path||'/v1');
-   return {base,url:base.endsWith(suffix)?base:base+suffix,local};
-  }catch{return null}
- }
  function open(){
   const initial=current||{mode:'codex',model:'',baseURL:official};
   const disabled=!online||unavailable||!current;
@@ -75,9 +61,11 @@ const aiSettingsUI = (() => {
      </label>
      <div id="apiFields">
       <label>接口地址（Base URL）
-       <input name="baseURL" type="url" dir="ltr" inputmode="url" required maxlength="512" spellcheck="false" autocapitalize="off" placeholder="${official}" aria-describedby="apiEndpoint">
+       <input name="baseURL" type="text" dir="ltr" inputmode="url" required maxlength="512" spellcheck="false" autocapitalize="off" placeholder="${official}" aria-describedby="apiEndpoint">
       </label>
       <small id="apiEndpoint"></small>
+      <small>本机反代示例 <code>http://127.0.0.1:1234/v1</code>。粘贴完整端点会匹配协议。只提供聊天接口的反代请选择 Chat Completions。</small>
+      <label class="apiRemember" id="apiLanWarning" hidden><input type="checkbox" name="allowLanHttp">我信任此局域网和反代，允许通过 HTTP 明文传输密钥和构筑数据。</label>
       <label>模型名称
        <input name="model" type="text" dir="ltr" required maxlength="160" spellcheck="false" autocapitalize="off" placeholder="填写服务商提供的模型 ID">
       </label>
@@ -105,6 +93,9 @@ const aiSettingsUI = (() => {
   url.value=initial.baseURL||official;
   model.value=initial.mode==='codex'?'':initial.model;
   remember.checked=!!initial.remember&&!!initial.canRemember;
+  const consent=form.elements.allowLanHttp;
+  const saved=atlasApiURL(initial.baseURL,initial.mode);
+  consent.checked=!!saved.lan;
   let confirming=false;
   function status(message='',error=false){
    feedback.classList.toggle('apiError',error);
@@ -117,21 +108,29 @@ const aiSettingsUI = (() => {
    test.hidden=fields.hidden=codex;
    find('#apiCodex').hidden=!codex;
    for(const el of [url,model,key,remember])el.disabled=codex;
-   if(codex)return;
-   const dest=endpoint(url.value,mode.value);
-   const same=dest&&initial.mode===mode.value&&dest.base===endpoint(initial.baseURL,initial.mode)?.base;
-   const reuse=same&&initial.hasKey;
-   find('#apiEndpoint').textContent=dest?'请求将发往 '+dest.url:'请核对协议和基础地址。远程需 HTTPS，本机可用 HTTP。地址中请勿包含密钥或查询参数。';
-   url.setCustomValidity(dest?'':'请检查接口地址');
-   key.required=!reuse&&!dest?.local;
-   key.placeholder=reuse?'已配置，留空沿用原密钥':dest?.local?'本机接口可留空':'粘贴当前服务的 API Key';
-   find('#apiKeyHelp').textContent=initial.hasKey&&!same&&!dest?.local?'更改地址或协议后需重新填写密钥。':
+   if(codex){consent.disabled=true;return}
+   const dest=atlasApiURL(url.value,mode.value);
+   const same=!dest.error&&initial.mode===mode.value&&dest.base===saved.base;
+   const reuse=same&&initial.hasKey,optional=dest.local||dest.lan;
+   const hint=dest.wildcard?'0.0.0.0 是监听地址，已按同机反代处理。':'';
+   find('#apiEndpoint').textContent=dest.error||hint+'请求将发往 '+dest.url;
+   find('#apiEndpoint').classList.toggle('apiError',!!dest.error);
+   url.setCustomValidity(dest.error||'');
+   find('#apiLanWarning').hidden=consent.disabled=!dest.lan;
+   consent.required=!!dest.lan;
+   key.required=!reuse&&!optional;
+   key.placeholder=reuse?'已配置，留空沿用原密钥':optional?'反代未启用鉴权时可留空':'粘贴当前服务的 API Key';
+   find('#apiKeyHelp').textContent=initial.hasKey&&!same&&!optional?'更改地址或协议后需重新填写密钥。':
     remember.checked?'密钥由 Windows 加密保存，仅限当前系统账户使用。':
     reuse&&initial.source==='env'?'留空使用服务端环境变量中的密钥。':'密钥默认只在本机服务运行期间有效。';
   }
   update();
   form.oninput=e=>{
-   if(e.target===url||e.target===mode)key.value='';
+   if(e.target===url||e.target===mode){key.value='';consent.checked=false}
+   if(e.target===url){
+    const {detected}=atlasApiURL(url.value,mode.value);
+    if(detected)mode.value=detected;
+   }
    update();
   };
   modal.addEventListener('close',()=>{key.value=''}, {once:true});
@@ -140,7 +139,7 @@ const aiSettingsUI = (() => {
    const clear=action==='clear',testing=action==='test';
    if(!clear&&!form.reportValidity())return;
    const body=clear?{clear:true}:mode.value==='codex'?{mode:'codex'}:{
-    mode:mode.value,baseURL:url.value.trim(),model:model.value.trim(),apiKey:key.value.trim(),remember:remember.checked&&!!initial.canRemember};
+    mode:mode.value,baseURL:url.value.trim(),allowLanHttp:!consent.disabled&&consent.checked,model:model.value.trim(),apiKey:key.value.trim(),remember:remember.checked&&!!initial.canRemember};
    body.revision=initial.revision;
    group.disabled=true;
    status(testing?'正在测试连接…':'正在保存…');

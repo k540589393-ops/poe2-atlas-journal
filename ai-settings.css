@@ -23,7 +23,9 @@ dialog:has(#aiSettingsForm){width:min(94vw,548px);max-height:92dvh;padding:26px 
 #aiSettingsForm input[type=checkbox]{accent-color:var(--gold);margin:0;width:16px;height:16px}
 #apiFeedback{color:#93daba;font-size:14px;overflow-wrap:anywhere}
 #apiFeedback:not(:empty){margin-top:12px}
-#apiFeedback.apiError{color:#f4b296}
+#apiFeedback.apiError,#aiSettingsForm #apiEndpoint.apiError{color:#f4b296}
+#aiSettingsForm #apiLanWarning{color:#ffcc97;padding:10px;border:1px solid #644a31;border-radius:7px}
+#apiLanWarning input{flex:none}
 .apiActions{margin-top:17px;justify-content:flex-end;flex-wrap:wrap;gap:10px}
 .apiActions .gold{margin:0}
 #apiReset{margin-right:auto;color:#c7c2b8;font-size:13px}

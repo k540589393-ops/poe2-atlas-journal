@@ -2,28 +2,17 @@
 // Per-installation settings. Only getSettings()'s allowlisted fields may be returned to the browser.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),cp=require('node:child_process');
 const official='https://api.openai.com/v1';
-const endpoint={responses:'/responses',chat:'/chat/completions'};
+const parseURL=require('./api-url.js');
 const canRemember=process.platform==='win32';
 function problem(message){const e=new Error(message);e.publicMessage=message;throw e}
 const failure=e=>({error:e.publicMessage||'AI 接口操作失败，请检查设置和本机文件写入权限。'});
-const local=url=>['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname);
-
-function base(value,mode){
- const raw=typeof value==='string'?value.trim():'';
- if(!raw||raw.length>512||!/^(?:https?):\/\//i.test(raw)||/[\s\\?#@]/.test(raw))
-  problem('请填写完整的接口地址，不要在地址里放密钥、参数或片段。');
- let u;
- try{u=new URL(raw)}catch{problem('接口地址格式有误。')}
- if(u.username||u.password||!(u.protocol==='https:'||u.protocol==='http:'&&local(u.href)))
-  problem('远程接口需要 HTTPS。本机可用 http://127.0.0.1 或 http://localhost。');
- const p=u.pathname.replace(/\/+$/,'');
- const suffix=Object.values(endpoint).find(s=>p.endsWith(s));
- if(suffix&&suffix!==endpoint[mode])problem('地址末尾与所选接口类型不一致，请切换类型或只填写基础地址。');
- const prefix=suffix?p.slice(0,-suffix.length):p;
- // Non-standard root endpoints must remain distinguishable from a bare API hostname.
- return u.origin+(prefix||(suffix?suffix:'/v1'));
+function base(value,mode,consent){
+ const dest=parseURL(value,mode);
+ if(dest.error)problem(dest.error);
+ if(dest.lan&&consent!==true)problem('局域网 HTTP 会明文传输密钥和构筑数据。仅在可信网络中确认后使用。');
+ return dest.base
 }
-function target(c){return c.baseURL.endsWith(endpoint[c.mode])?c.baseURL:c.baseURL+endpoint[c.mode]}
+function target(c){return parseURL(c.baseURL,c.mode).url}
 function modelName(value){
  const model=typeof value==='string'?value.trim():'';
  if(!model||model.length>160||/[\u0000-\u001f\u007f<>]/.test(model))problem('请填写服务商提供的模型名称。');
@@ -66,7 +55,7 @@ function load(file){
   if(!['responses','chat','codex'].includes(a.mode)||!/^[a-f0-9]{24}$/.test(a.revision))throw Error();
   const c={mode:a.mode,revision:a.revision,source:'local',key:'',remember:false,baseURL:official,model:''};
   if(c.mode==='codex')return c;
-  c.baseURL=base(a.baseURL,a.mode);c.model=modelName(a.model);
+  c.baseURL=base(a.baseURL,a.mode,a.allowLanHttp);c.model=modelName(a.model);
   c.requiresKey=!!a.requiresKey;
   if(a.protectedKey){
    try{c.key=keyText(crypt(c,a.protectedKey,true));c.remember=!!c.key}
@@ -79,7 +68,9 @@ function load(file){
  }
 }
 function verifyKey(c){
- if(c.mode!=='codex'&&!c.key&&(c.requiresKey||!local(c.baseURL)))
+ if(c.mode==='codex')return;
+ const dest=parseURL(c.baseURL,c.mode);
+ if(!c.key&&(c.requiresKey||!(dest.local||dest.lan)))
   problem('请在 AI 接口设置填写密钥。更换接口地址或类型后需要重新输入。');
 }
 function candidate(body,current){
@@ -90,7 +81,7 @@ function candidate(body,current){
  if(!['responses','chat','codex'].includes(mode))problem('请选择正确的接口类型。');
  const c={mode,baseURL:official,model:'',source:'local',revision:crypto.randomBytes(12).toString('hex'),key:'',remember:false};
  if(mode==='codex')return c;
- c.baseURL=base(body.baseURL,mode);c.model=modelName(body.model);
+ c.baseURL=base(body.baseURL,mode,body.allowLanHttp);c.model=modelName(body.model);
  const same=mode===current.mode&&c.baseURL===current.baseURL;
  c.key=keyText(body.apiKey)||(same?current.key:'');
  c.requiresKey=!!c.key||!!(same&&current.requiresKey);
@@ -115,17 +106,24 @@ async function invoke(c,prompt,schema){
  }
  let data;
  try{
-  const res=await fetch(target(c),{method:'POST',redirect:'error',signal:AbortSignal.timeout(schema?145000:25000),headers,body:JSON.stringify(body)});
+  const res=await fetch(target(c),{method:'POST',redirect:'manual',signal:AbortSignal.timeout(schema?145000:25000),headers,body:JSON.stringify(body)});
+  if(res.status>=300&&res.status<400)problem('接口返回重定向，已停止请求。请填写反代最终的 API 地址。');
   if(!res.ok){
-   const msg=({400:'请检查模型名和接口格式。',401:'请检查密钥。',403:'请检查密钥和模型访问权限。',404:'请检查接口地址和模型名。',429:'请稍后重试或检查额度。'})[res.status];
+   const msg=({400:'请检查模型名和接口格式。',401:'请检查密钥。',403:'请检查密钥和模型访问权限。',404:'请检查模型名和预览路径。反代只支持 /v1/chat/completions 时请选择 Chat Completions。',405:'请核对反代的 POST 路径和所选协议。',502:'反代无法连接上游模型服务，请检查反代日志。',503:'上游服务暂不可用。',504:'反代等待上游模型超时。',429:'请稍后重试或检查额度。'})[res.status];
    problem('AI 接口返回 '+res.status+'。'+(msg||'请检查服务商和接口配置。'));
   }
+  if(/text\/event-stream/i.test(res.headers.get('content-type')||''))problem('反代返回了流式响应，请开启非流式 JSON 输出。');
   data=await res.json();
  }catch(e){
   if(e.publicMessage)throw e;
   if(e.name==='TimeoutError')problem('AI 接口响应超时，请稍后重试。');
-  if(e instanceof SyntaxError)problem('AI 接口未返回 JSON，请检查接口地址。');
-  problem('AI 接口连接失败，请确认网络、地址和证书。出于密钥保护，接口不能重定向。')
+  if(e instanceof SyntaxError)problem('接口未返回 JSON，请核对预览路径，确认填的是 API 地址而非反代管理页。');
+  const code=e.cause?.code;
+  if(code==='ECONNREFUSED')problem('连接被拒绝，请检查反代是否已启动、监听地址和端口。若使用 localhost，可尝试 127.0.0.1。');
+  if(code==='ENOTFOUND'||code==='EAI_AGAIN')problem('无法解析接口域名，请检查主机名。');
+  if(['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','ENETUNREACH','EHOSTUNREACH'].includes(code))problem('无法连接到反代，请检查网络、端口和服务监听地址。');
+  if(code==='ERR_SSL_WRONG_VERSION_NUMBER')problem('TLS 握手失败，请核对反代端口使用 HTTP 还是 HTTPS。');
+  problem('AI 接口连接失败，请核对网络、端口和 HTTPS 证书。')
  }
  const raw=c.mode==='responses'?
   (data?.output_text||(Array.isArray(data?.output)&&data.output.flatMap(o=>o?.content||[]).find(o=>o?.type==='output_text')?.text)):
@@ -150,6 +148,7 @@ function createSettings(directory=path.join(__dirname,'profiles')){
    else{
     const {mode,baseURL,model,revision,requiresKey}=c;
     const record={mode,baseURL,model,revision,requiresKey};
+    if(mode!=='codex'&&parseURL(baseURL,mode).lan)record.allowLanHttp=true;
     if(c.remember)record.protectedKey=crypt(c,c.key);
     fs.mkdirSync(directory,{recursive:true});
     tmp=file+'.'+revision+'.tmp';
