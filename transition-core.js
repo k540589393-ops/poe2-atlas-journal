@@ -113,6 +113,6 @@ const transitionCore=(()=>{
   if(!items.length)notes.push('没有可识别的装备记录，不能据此判定槽位空缺。');
   return {target,weaponSet,locked,budget,sets:groups,floor:floor(null),slots,notes}
  }
- return {analyze}
+ return {analyze,requirements}
 })();
 if(typeof module!=='undefined')module.exports=transitionCore;

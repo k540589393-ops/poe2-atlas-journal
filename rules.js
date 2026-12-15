@@ -89,16 +89,17 @@ function gemGoal(p=P){
  const next=levels[target+1];
  return {target,lvl,int,current,ready,gap:Math.max(0,int-p.int),next}
 }
+function activeRequirements(){
+ const group=weaponGroup(P);
+ const {requirements}=typeof module!=='undefined'?require('./transition-core.js'):transitionCore;
+ // In auto mode, keep enough of each attribute to switch between both sets.
+ const gear=P.gear.filter(g=>group==='auto'||!groupOf(g)||groupOf(g)===group);
+ return [...gear.map(g=>({slot:g.slot,name:g.name||g.base,req:requirements(g.req)})),
+  ...P.skills.map(s=>({slot:null,name:s.name,req:requirements(s.req)}))];
+}
 function buildNeeds(){
  const job=vocation(),gm=gemGoal(),floor={int:0,dex:0,str:0};
- // In auto mode, keep enough of each attribute to switch between both sets.
- const gear=P.gear.filter(g=>job.weaponSet==='auto'||!groupOf(g)||groupOf(g)===job.weaponSet);
- for(const s of [...gear,...P.skills]){
-  for(const [k,n] of [['int','智慧'],['dex','敏捷'],['str','力量']]){
-   const match=(s.req||'').match(new RegExp(n+' *([0-9]+)'));
-   if(match)floor[k]=Math.max(floor[k],Number(match[1]))
-  }
- }
+ for(const {req} of activeRequirements())for(const k of Object.keys(floor))floor[k]=Math.max(floor[k],req[k]);
  const targets={es:prefs().es??(job.special&&P.level>=60?1800:0),life:prefs().life||0,chaos:prefs().chaos??30};
  for(const k of ['int','dex','str'])targets[k]=Math.max(prefs()[k]||0,floor[k],k==='int'?gm?.int||0:0);
  const gaps=Object.fromEntries(rkeys.map((k,i)=>[k,Math.max(0,(i===3?targets.chaos:75)-P.res[i])]));
@@ -323,6 +324,6 @@ function upgradePlan(){
  return {picks,goals,gaps}
 }
 
-return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear,protect}
+return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,activeRequirements,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear,protect}
 }
 if(typeof module!=="undefined")module.exports=createRules;

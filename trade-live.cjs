@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),rules=require('./rules.js'),market=require('./market-core.js');
 const {payload}=require('./ai.cjs');
+const {requirements}=require('./transition-core.js');
 async function runStructured(prompt,schema,revision){
  const {getSettings,runAPI}=require('./ai-settings.cjs');
  const config=getSettings();
@@ -46,7 +47,13 @@ function context(p,input){
  const stats=Object.fromEntries(statKeys.map((k,i)=>[k,i<4?p.res[i]:p[k]+(data.天赋试算?.[k]?.假设节点变化||0)*5]));
  const target={...data.目标,fire:75,ice:75,light:75};
  const facts={灵体升级参考:r.gemGoal(),职业:data.职业,等级:p.level,面板:data.面板,加点试算后:stats,目标:target,已识别需求:data.已识别最低属性,技能:data.技能,任务:s,回答:data.玩家,装备:data.装备,已点天赋:data.天赋证据?.allocated,可换部位:allowed.map(x=>x.slot),件数:input.count,分币种总预算:limits,通货:names,单件崇高上限:data.每件崇高上限};
- return {r,allowed,facts,limits,stats,target}
+ // The old item's requirement goes away with it. Desired thresholds stay soft.
+ const desired={};
+ for(const k of ['str','dex','int']){
+  const n=input.targets?.[k];
+  desired[k]=Math.max(Number.isInteger(n)&&n>=0&&n<=30000?n:0,k==='int'?data.灵体门槛?.int||0:0)
+ }
+ return {r,allowed,facts,limits,stats,target,desired}
 }
 function buildQueries(ctx,answer){
  const {facts,allowed,limits}=ctx;
@@ -107,17 +114,20 @@ function verify(ctx,queries,pool,answer){
   items.push({...it,why:clean(choice.why,220)})
  }
  for(const k of Object.keys(paid))paid[k]/=1000;
- const missing={};
- for(const k of statKeys){
-  if(after[k]<target[k])missing[k]=target[k]-after[k];
- }
- for(const it of items){
-  const req=it.req;
+ const kept=r.activeRequirements().filter(x=>!used.has(x.slot));
+ const incoming=items.map(it=>({name:it.name||it.base,req:requirements(it.req),values:it.values}));
+ for(const {name,req,values,slot} of [...kept,...incoming]){
   for(const [key,label] of [['str','力量'],['dex','敏捷'],['int','智慧'],['level','等级']]){
-   const m=req.match(new RegExp(label+'[：: ]*(\\d+)'))||req.match(new RegExp('(\\d+)\\s*'+label));
-   if(m&&Number(m[1])>(key==='level'?facts.等级:after[key]-(it.values[key]||0)))check(false,'候选自身需求未通过保守核对，已拦截。')
+   if(!req[key])continue;
+   const available=key==='level'?facts.等级:after[key]-Math.max(0,values?.[key]||0);
+   const kind=values?'候选装备':slot?'保留装备':'保留技能';
+   check(Number.isFinite(available),'无法确认换装后的'+label+'，请重新同步。');
+   check(available>=req[key],kind+'「'+(clean(name,60)||'未命名')+'」需要 '+req[key]+' '+label+
+    '，可用 '+available+'，还缺 '+(req[key]-available)+' '+label+'，已拦截该组合。')
   }
  }
+ const missing={},goals={...target,...ctx.desired};
+ for(const k of statKeys)if(after[k]<goals[k])missing[k]=goals[k]-after[k];
  return {decision,risks,items,paid,after,missing,loss}
 }
 const plans=new Map();
