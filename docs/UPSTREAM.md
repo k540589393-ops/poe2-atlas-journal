@@ -70,6 +70,12 @@
 
 上游计算器没有手记中玩家锁定件、WeGame 孔位复核和三档共用约束。新适配层使用已有的模型 API、普通天赋图、国服转换器和服务端报价票据，拒绝模型添加未知孔位或额外属性。Windows 用真实引擎确认替换扣除旧抗性，模拟接口测试模型错误、流程联动和数据隔离。未覆盖符文以外的嵌入物、所有特殊底材或国服实际消耗规则。
 
+## 辅助宝石 · alpha.8
+
+沿用 MIT 许可的 [PoB2 MCP 驱动](https://github.com/FabricioCasali/path-of-building-2-mcp/tree/3432c48c65cbd9351207c18a7d4d674da6478882) 的 list_compatible_supports、swap_gem 及组定位逻辑。固定 [PoB2 0.26.0 模块](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules) 的 CalcTools、CalcSetup 和 CalcActiveSkill 负责兼容、优先级与生效列表，代码按 MIT 许可使用。发行包不内置游戏资源。
+
+通用候选不能证明灵体的某项动作实际受到辅助。适配层按动作复核生效列表，限制原有孔位与普通辅助，沿用手记的 PoE2DB 中英文映射和当前构筑校验。用 Windows 引擎验证普通法术与灵体单动作，检查同族冲突、耗魔、精魂和属性。国服保留、品阶可获取性和实战覆盖率仍需游戏验证。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

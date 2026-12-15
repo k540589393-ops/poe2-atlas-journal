@@ -33,7 +33,7 @@
 
 启动参数固定一个档案，工具不提供列举或切换档案的接口。MCP 不连接游戏、WeGame 或 AI 接口。角色名、分享码、历史记录及图片地址不进入计算结果。**客户端及它使用的模型可能收到你的职业、装备、技能、已点天赋和自填内容，也可能按其配置计费。** 不要在备注、攻略或工具参数中输入账号、分享链接、密钥等信息。只向可信客户端授权。
 
-## 七个工具
+## 八个工具
 
 | 工具 | 输入要点 | 结果与限制 |
 | --- | --- | --- |
@@ -41,6 +41,7 @@
 | `passive_route` | 用 `query` 查关键词或 `targetId` 指定天赋。计算路径需要已同步的 `profile: "local"` 或手填职业和节点 | 返回候选及新增节点路径。候选超过一个时先选定目标。没有已点数据或同步失败时不规划加点。 |
 | `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。已收录机制时，facts.parts 给出每段词条，values.damagePct 是表列攻击倍率。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
 | `pob_minions` | 查询 `query` 输入英文名、变体、动作或「混沌狂热者」，可选 `offset` | 从本机 PoB2 读取有动作数据的灵体，每次最多 12 个。名称不能唯一确认变体。 |
+| `pob_supports` | `code`、可选 `group`、`weaponSet`、灵体 `minion`、中英文 `query` 与从零开始的 `offset` | 当前组辅助和候选，每页最多 30 项。保留原英文名供试算。 |
 | `pob_compare` | 玩家提供的 PoB2 压缩 `code`，最多 8 万字符，可选技能组序号 `group`、`weaponSet` 1 或 2，灵体可传 `minion`（目录中的 `id` 与 `action` 动作编号，可加 `count`、`nextCount` 和百分数 `uptime`）。可选 `upgrade` 或填写 `life`、`fire`、`cold`、`light`、`chaos` 净变化 | 需[安装可选引擎](POB.md)。返回普通怪与标准首领的主技能 DPS、有效生命、最大承伤及限制。导出码会经过所选客户端，建议先从构筑中移除私人笔记。 |
 | `compare_dps` | `mode` 为 `dps` 或 `hit`，填写 `current`，可附 `candidate` | 计算同类伤害来源的峰值和持续 DPS、变化量、变化百分比及追平原输出需要的有效时间占比。不会从装备猜出实际伤害。 |
 | `trade_search` | `{"slot":"Gloves","values":{"ice":30,"es":120},"price":3,"lvl":62,"league":"瓦尔克拉斯征服者"}` | 生成国服市集网址。`price` 是单件价格上限，`currency` 可选 `exalted`、`chaos`、`divine`，默认崇高石，`lvl` 是需求等级上限。副手默认法器，可传 `kind` 指定箭袋、盾牌或轻盾。不验证库存与成交价。 |
@@ -142,7 +143,7 @@
 }
 ```
 
-`passives.left` 是按输入点数扣除后的余额。`steps` 依次记录启用的 `equipment`、`passives`、`runes`、`upgrade`、`mods`、`quantity`，每一步都包含 `gaps`、`requirements`、`sheet`、`freeSpirit`、`map` 和 `boss`。各步百分比相对上一步，`delta` 相对原构筑。字段不可用时保留空值，不能按零推算。先解释中间和最终的缺口，再判断可行性。
+`passives.left` 是按输入点数扣除后的余额。`steps` 依次记录启用的 `equipment`、`passives`、`runes`、`upgrade`、`supports`、`mods`、`quantity`，每一步都包含 `gaps`、`requirements`、`sheet`、`freeSpirit`、`map` 和 `boss`。各步百分比相对上一步，`delta` 相对原构筑。字段不可用时保留空值，不能按零推算。先解释中间和最终的缺口，再判断可行性。
 
 ## 调整已有防具孔位
 
@@ -153,6 +154,16 @@
 ```
 
 不能与同一请求的 `equipment` 重复部位。`equipment[].runeMods` 仍表示候选物品自带的词缀，不应重复添加到净变化。MCP 独立导出码试算不读取手记中的锁定清单，客户端需要遵守玩家设置。查看 `steps` 的 `runes` 及其前一步的属性差异，再检查最后的缺口。
+
+## 比较辅助宝石
+
+用 `pob_supports` 读取当前配置，灵体要提供 `minion.id` 与 `minion.action`。在 `pob_compare` 使用同一构筑、组、武器和动作。`index` 从 1 开始，包括主动宝石，取自 `current`。以下字段示例假设第二颗为精准破坏。
+
+```json
+{"supports":[{"index":2,"from":"Controlled Destruction","to":"Pierce II"}]}
+```
+
+最多替换 5 颗已有普通辅助。`from` 和 `to` 使用目录原英文名。目录只作初筛，组合仍须通过引擎核验。查看 `steps` 中 `supports` 与上一步的伤害、魔力、属性和精魂变化。若保留不符，不据此调整游戏中的召唤数量。
 
 ## 协议与验证
 

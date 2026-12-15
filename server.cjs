@@ -76,7 +76,7 @@ const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.6.0-alpha.7');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.6.0-alpha.8');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
@@ -95,6 +95,7 @@ const server=http.createServer(async(req,res)=>{
    card.importedCode=digest([result.code,result.hash]);
    card.pobGroups=result.groups;
    card.pobRunes=result.runeMenu;
+   card.pobSupports=null;
    card.lastPob=null;
    return json(result)
   }catch(e){return json({error:e.publicMessage||'读取 WeGame 角色或珠宝失败，请确认分享可用，再同步角色。'})}
@@ -116,7 +117,7 @@ const server=http.createServer(async(req,res)=>{
    return json(await require('./pob-plan.cjs').suggest(card,input))
   }catch(e){return json({error:e.publicMessage||'联合规划未完成，请检查模型接口或手动试算。'})}
  }
- if(u==='/api/pob/compare'){
+ if(u==='/api/pob/compare'||u==='/api/pob/supports'){
   if(req.method!=='POST')return reject(405);
   if(req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
   try{
@@ -126,6 +127,16 @@ const server=http.createServer(async(req,res)=>{
    const card=source?profiles.get(source.id):null;
    const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
    if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
+   if(u==='/api/pob/supports'){
+    const menu=await require('./pob.cjs').supportMenu(args);
+    if(source){
+     if(!current())return json({error:'角色已变化，辅助目录已丢弃。'});
+     const key=digest([card.importedCode,menu,args.minion]);
+     card.pobSupports={key,menu,imported:card.importedCode};
+     return json({...menu,key})
+    }
+    return json(menu)
+   }
    if(gearKey!==undefined&&(!source||typeof gearKey!=='string'||!gearKey))return json({error:'市集换装需要从当前 WeGame 角色生成构筑。'});
    if(gearKeys!==undefined&&(!source||gearKey!==undefined))return json({error:'多套对比需要同一份 WeGame 构筑和本轮联查结果。'});
    if(source&&args.runes!==undefined)require('./pob-runes.cjs').plan(args.runes,card.pobRunes||{sockets:[],options:[]});

@@ -183,6 +183,86 @@ local function applyRunes(plan)
  return plan
 end
 
+-- A support may fit a summoning gem without being applied to its chosen action.
+-- Only accept swaps present in the engine's effective support list.
+local function supportFocus(req)
+ local skill=safeget(build,"calcsTab","mainEnv","player","mainSkill")
+ if not skill then return nil end
+ if req.minion then
+  local m=skill.minion
+  if not m or m.type~=req.minion.id or safeget(m,"mainSkill","activeEffect","grantedEffect","id")~=req.minion.action then return nil end
+  return m.mainSkill
+ end
+ if skill.minion or safeget(skill,"activeEffect","grantedEffect","id")=="SummonSpectrePlayer" then return nil end
+ return skill
+end
+local function supportApplied(focus,g)
+ if not focus or not g or safeget(g,"supportEffect","superseded") then return false end
+ for _,e in ipairs(focus.effectList or {}) do
+  if e.srcInstance==g and not e.superseded and e.grantedEffect.support then return true end
+ end
+ return false
+end
+local function normalSupport(d)
+ return d and d.grantedEffect and d.grantedEffect.support and d.gemFamily and
+  not (d.tags and d.tags.lineage) and d.naturalMaxLevel==1 and (d.Tier or 0)>0 and d.Tier<=5
+end
+local function supportMenu(req)
+ local focus=supportFocus(req)
+ if not focus then return nil,"supportFocus" end
+ local sg=resolve_group({})
+ if not sg or not sg.enabled then return nil,"supportGroup" end
+ local list=handlers.list_compatible_supports({})
+ if not list then return nil,"supportGroup" end
+ local active=0
+ local current,options={},{}
+ for i,g in ipairs(sg.gemList) do
+  local d=g.gemData
+  if g.enabled and d and d.grantedEffect and d.grantedEffect.support then
+   table.insert(current,{index=i,name=d.name,family=d.gemFamily,quality=g.quality or 0,
+    editable=normalSupport(d) and true or false,applied=supportApplied(focus,g)})
+  elseif g.enabled then active=active+1 end
+ end
+ if active~=1 then return nil,"supportGroup" end
+ for _,option in ipairs(list.supports) do
+  local d=build.data.gems[option.gemId]
+  if normalSupport(d) and not option.alreadySocketed and calcLib.canGrantedEffectSupportActiveSkill(d.grantedEffect,focus) then
+   table.insert(options,{name=d.name,tier=d.Tier,family=d.gemFamily})
+  end
+ end
+ return {current=current,options=options,group=build.mainSocketGroup,weaponSet=build.calcsTab.mainEnv.weaponSet,
+  skill=list.activeSkill,skillId=focus.activeEffect.grantedEffect.id}
+end
+local function applySupports(req)
+ local menu,err=supportMenu(req)
+ if not menu then return nil,err end
+ local sg=resolve_group({})
+ local occupied,edits,byName={},{},{}
+ for _,x in ipairs(menu.options) do byName[x.name]=x end
+ for i,x in ipairs(req.supports) do
+  local g=sg.gemList[x.index]
+  if not g or not g.enabled or not normalSupport(g.gemData) or g.gemData.name~=x.from or
+     not byName[x.to] or edits[x.index] then return nil,"supportSlot"..i end
+  edits[x.index]=x
+ end
+ for _,s in ipairs(menu.current) do
+  local family=s.family
+  if edits[s.index] then family=byName[edits[s.index].to].family end
+  if family and occupied[family] then return nil,"supportFamily" end
+  if family then occupied[family]=true end
+ end
+ for i,x in ipairs(req.supports) do
+  local changed=handlers.swap_gem({gemIndex=x.index,name=x.to,level=1,quality=0})
+  if not changed or changed.to~=x.to then return nil,"supportSlot"..i end
+ end
+ local focus=supportFocus(req)
+ for _,s in ipairs(menu.current) do
+  local g=sg.gemList[s.index]
+  if (edits[s.index] or s.applied) and not supportApplied(focus,g) then return nil,"supportDisabled"..s.index end
+ end
+ return req.supports
+end
+
 -- Both scenarios use the same character, active loadout and configuration.
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
@@ -207,6 +287,7 @@ function handlers.atlas_compare(req)
   end
  end
  if req.minion and not bindUnit(req.minion) then return nil,"minion" end
+ if req.supportMenu then return supportMenu(req) end
  local function snapshot(enemy)
   input.enemyIsBoss = enemy
   local control = cfg.varControls.enemyIsBoss
@@ -238,6 +319,7 @@ function handlers.atlas_compare(req)
   local result = {
    requirements={Str=num(output.ReqStr),Dex=num(output.ReqDex),Int=num(output.ReqInt)},
    freeSpirit=num(output.SpiritUnreserved),
+   manaCost=num(output.ManaCost),manaRate=num(output.ManaPerSecondCost),payable=num(output.ManaCostPayablePool),
    skill=effect.name, skillId=effect.id, group=build.mainSocketGroup,
    pools=stats.defense, sheet=sheet, maximumHit=d.MaximumHitTaken, enemy=enemy,
    unsupported=unsupported and true or false,
@@ -351,12 +433,27 @@ function handlers.atlas_compare(req)
   upgrade={from=old,to=old+1}
   record("upgrade")
  end
+ local supports
+ if req.supports then
+  local err
+  supports,err=applySupports(req)
+  if not supports then return nil,err end
+  record("supports")
+ end
  if req.mods ~= "" then input.customMods=mods.."\n"..req.mods record("mods") end
  if req.minion and req.nextCount and req.nextCount~=req.minion.count then
   if not bindUnit({id=req.minion.id,action=req.minion.action,count=req.nextCount}) then return nil,"minion" end
   record("quantity")
  end
  local after=table.remove(checkpoints) or both()
+ if supports then
+  local sg=resolve_group({})
+  local focus=supportFocus(req)
+  for _,x in ipairs(supports) do
+   local g=sg.gemList[x.index]
+   if not supportApplied(focus,g) or g.gemData.name~=x.to or g.level~=1 or g.quality~=0 then return nil,"supportDisabled"..x.index end
+  end
+ end
  return {before=before,after=after,checkpoints=checkpoints,passives=passives,runes=runes,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
-  ascendancy=baseline.ascendancy, applied=applied, upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
+  ascendancy=baseline.ascendancy, applied=applied, supports=supports,upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
 end

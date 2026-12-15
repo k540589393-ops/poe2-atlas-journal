@@ -50,6 +50,7 @@ function stages(request,r){
  if(request.passives)kinds.push('passives');
  if(request.runes)kinds.push('runes');
  if(request.upgrade)kinds.push('upgrade');
+ if(request.supports)kinds.push('supports');
  if(request.mods)kinds.push('mods');
  if(request.nextCount&&request.nextCount!==request.minion?.count)kinds.push('quantity');
  const middle=Array.isArray(r.checkpoints)?r.checkpoints:[];
@@ -67,7 +68,7 @@ function difference(a,b){
 function summarize(baseline,rows){
  let last=baseline;
  return rows.map(row=>{
-  const result={kind:row.kind,gaps:deficits(row.map),sheet:row.map.sheet,requirements:row.map.requirements,freeSpirit:row.map.freeSpirit};
+  const result={kind:row.kind,gaps:deficits(row.map),sheet:row.map.sheet,requirements:row.map.requirements,freeSpirit:row.map.freeSpirit,manaCost:row.map.manaCost,manaRate:row.map.manaRate,payable:row.map.payable};
   for(const scene of ['map','boss']){
    const x=row[scene];
    result[scene]={...difference(last[scene],x),dps:x.dps,ehp:x.pools.TotalEHP??null};

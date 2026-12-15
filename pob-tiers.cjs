@@ -14,7 +14,7 @@ function summary(r,control,ticket,index){
  const row={index,tier:ticket?.tier||'保留现装',paid:ticket?.paid||{},quoted:ticket?.time,
   items:ticket?.items.map(x=>({slot:x.slot,base:x.base}))||[],
   gaps:steps.deficits(state),intermediate:r.steps.slice(0,-1).filter(s=>s.gaps.length).map(s=>({kind:s.kind,gaps:s.gaps})),
-  sheet:state.sheet,requirements:state.requirements,freeSpirit:state.freeSpirit,life:state.pools.Life,es:state.pools.EnergyShield};
+  sheet:state.sheet,requirements:state.requirements,freeSpirit:state.freeSpirit,manaCost:state.manaCost,manaRate:state.manaRate,life:state.pools.Life,es:state.pools.EnergyShield};
  for(const key of ['map','boss']){
   check(isDeepStrictEqual(baseline(r.before[key]),baseline(control.before[key])),'各档的试算基准不一致，已停止比较。');
   const end=r.after[key];

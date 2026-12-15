@@ -117,13 +117,14 @@ async function fromCard(card,hash,read,digest,run=convert){
 }
 function evidence(result,profile,group){
  const base=result.before.map;
- const snapshot=row=>({主技能理论DPS:row.dps,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
+ const snapshot=row=>({主技能理论DPS:row.dps,单次魔耗:row.manaCost,每秒魔耗:row.manaRate,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
   ...(row.unit?{灵体动作假设:{名称:row.unit.name,动作:row.unit.actionName,单只命中DPS:row.unit.hitDps,整组动作估算:row.unit.scenario?.total??null,未估算原因:row.unit.reason,模拟整组保留:row.unit.spiritCost,模拟剩余精魂:row.unit.free}}:{}),
   属性与生效抗性:row.sheet,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
  const scenarios=k=>({改前:snapshot(result.before[k]),改后:snapshot(result.after[k]),变化百分比:result.delta[k]});
  return {来源:result.engine,转换器:converter,等级:result.level,技能组:base.group,武器组:base.weaponSet,
   技能:group?.spectre?group.name:base.skill,伤害已覆盖:base.dps!=null,已选战役假设:result.baseline,
   未应用的待核对奖励:result.calibration?.hints||[],改动:result.changes,宝石等级:result.upgrade||null,
+  ...(result.supports?.length?{辅助替换:result.supports.map(x=>({组内序号:x.index,原辅助:require('./pob-supports.cjs').label(x.from),新辅助:require('./pob-supports.cjs').label(x.to)}))}:{}),
   ...(base.unit?{灵体保留核对:result.reservation}:{}),
   ...(result.tiers?{各档对照:result.tiers}:{}),
   ...(result.equipped?{换装前缺口:result.beforeGaps,换装后缺口:result.steps?.[0]?.gaps??result.gaps,换装后引擎属性要求:result.steps?.[0]?.requirements??result.after.map.requirements}:{}),

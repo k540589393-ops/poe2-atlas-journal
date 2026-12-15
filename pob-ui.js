@@ -7,7 +7,7 @@ function pobPanel(){
  const fields=[['life','生命',2000],['fire','火抗',150],['cold','冰抗',150],['light','电抗',150],['chaos','混抗',150]];
  return `<details id="pobTrial" class="panel">
   <summary><strong>PoB2 构筑对比</strong>　普通怪与标准首领 · 试验功能</summary>
-  <form onsubmit="runPobTrial(event)" oninput="this.querySelector('output').replaceChildren()">
+  <form onsubmit="runPobTrial(event)" oninput="this.querySelector('output').replaceChildren();checkSupportSelection(this)">
    <p>使用 PoB2 v0.26.0 比较同一构筑的两种配置。可转换当前同步的角色，或粘贴自己的 PoB2 导出码。不会覆盖角色或自动发送给 AI。</p>
    <button type="button" class="more" onclick="importPobProfile(this)" ${online&&hasSync?'':'disabled'}>从当前 WeGame 角色生成</button>
    <p>转换将重新核对 WeGame 分享数据，仅向本机离线转换器提供游戏属性。首次请在手记目录运行 <code>node tools/setup-converter.cjs</code>。演示档案不支持转换。</p>
@@ -15,6 +15,12 @@ function pobPanel(){
    <label>PoB2 导出码或 XML<textarea name="code" rows="3" oninput="resetPobImport(this.form)" required maxlength="600000" spellcheck="false" autocomplete="off" placeholder="仅粘贴自己信任的构筑。数据只在本机计算，不保存到手记。"></textarea></label>
    <label><input class="unitSwitch" type="checkbox" onchange="choosePobUnit(this)"> 试算灵体的一种攻击或法术</label>
    <section class="unitOptions" aria-live="polite"></section>
+   <details class="trialSupports">
+    <summary>替换辅助宝石 · 可选</summary>
+    <p>选好主技能或粘贴导出码后读取。灵体请先指定变体和动作。只在本机查询，不调用 AI。</p>
+    <button type="button" class="more" id="loadSupports" onclick="loadPobSupports(this)">读取兼容辅助</button>
+    <section aria-live="polite"></section>
+   </details>
    <fieldset><legend>拟议改动</legend>
    <label><input type="checkbox" name="upgrade" checked> 主技能宝石升一级</label>
    <p>填写固定属性的净变化，减少请填负数。抗性填百分点。留空表示不变。</p>
@@ -25,7 +31,80 @@ function pobPanel(){
    <p>首次使用请在手记目录运行 <code>node tools/setup-pob.cjs</code> 安装可选引擎，需 Windows x64，下载约 428 MB。</p>
   </form></details>`
 }
+function supportSelection(form){
+ const e=form.elements,unit=form.querySelector('.unitSwitch').checked;
+ return JSON.stringify([e.group?.value,e.weaponSet?.value,unit,unit&&e.unit_id?.value,unit&&e.unit_action?.value])
+}
+function clearPobSupports(form){
+ form.supports=null;
+ form.querySelector('.trialSupports section').replaceChildren()
+}
+function checkSupportSelection(form){
+ if(form.supports&&form.supports.selection!==supportSelection(form))clearPobSupports(form)
+}
+async function loadPobSupports(button){
+ const form=button.form,e=form.elements,box=form.querySelector('.trialSupports section'),snapshot=form.snapshot;
+ if(!e.code.reportValidity()||e.group&&!e.group.reportValidity()||e.weaponSet&&!e.weaponSet.reportValidity())return;
+ const data={code:e.code.value};
+ if(snapshot)Object.assign(data,{source:{id:snapshot.id,hash:snapshot.hash},group:Number(e.group.value),weaponSet:Number(e.weaponSet.value)});
+ if(form.querySelector('.unitSwitch').checked){
+  if(!e.unit_action||!e.unit_id.reportValidity()||!e.unit_action.reportValidity())return;
+  data.minion={id:e.unit_id.value,action:e.unit_action.value}
+ }
+ const selection=supportSelection(form);
+ const stale=()=>!form.isConnected||form.snapshot!==snapshot||data.code!==e.code.value||selection!==supportSelection(form);
+ clearPobSupports(form);
+ form.querySelector('output').replaceChildren();
+ button.disabled=true;box.textContent='PoB2 正在核对辅助与所选技能…';
+ try{
+  const response=await fetch('/api/pob/supports',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body:JSON.stringify(data),signal:AbortSignal.timeout(42000)});
+  if(!response.ok)throw Error();
+  const menu=await response.json();
+  if(stale()){box.textContent='技能或构筑已变化，请重新读取。';return}
+  if(menu.error){box.textContent=menu.error;return}
+  const controls=[];
+  const state={selection,menu,controls};
+  form.supports=state;
+  box.textContent=menu.current.length?menu.options.length+' 项候选。只换已有普通辅助，新宝石按 1 级、0 品质计算，最终以引擎生效结果为准。':'这组没有已启用的辅助，暂不模拟开孔。';
+  const labels=new Map([...menu.current,...menu.options].map(x=>[x.name,x.label]));
+  state.label=id=>labels.get(id)||id;
+  const search=document.createElement('input'),status=document.createElement('small');
+  search.type='search';search.placeholder='筛选辅助名称或家族，支持中英文';search.setAttribute('aria-label',search.placeholder);
+  status.setAttribute('role','status');
+  const names=menu.options.map(x=>[x.name,x.label,x.family].join(' ').toLowerCase());
+  const filter=()=>{
+   const q=search.value.trim().toLowerCase(),hits=names.map(n=>n.includes(q));
+   for(const {select} of controls)Array.from(select.options).slice(1).forEach((opt,i)=>{opt.hidden=!hits[i]&&!opt.selected});
+   status.textContent=q?'匹配 '+hits.filter(Boolean).length+' 项，已选项仍保留。筛选仅影响手动选择。':''
+  };
+  search.oninput=event=>{event.stopPropagation();filter()};
+  search.onkeydown=event=>{if(event.key==='Enter')event.preventDefault()};
+  state.resetSearch=()=>{search.value='';filter()};
+  if(menu.current.some(g=>g.editable)&&names.length)box.append(search,status);
+  for(const gem of menu.current){
+   const label=document.createElement('label'),select=document.createElement('select');
+   label.textContent='第 '+gem.index+' 颗 · '+gem.label+(gem.quality?'　品质 '+gem.quality:'')+(gem.applied?'':'　未在所选动作中生效');
+   box.append(label);
+   if(!gem.editable){label.append('（保留）');continue}
+   select.dataset.support=gem.index;select.add(new Option('保留原辅助',''));
+   for(const x of menu.options)select.add(new Option(x.label+' · T'+x.tier+(x.family===gem.family?' · 同族':'')+(x.label!==x.name?'　'+x.name:''),x.name));
+   select.onchange=filter;label.append(select);controls.push({gem,select})
+  }
+  if(controls.length&&menu.key){
+   const label=document.createElement('label'),allow=document.createElement('input');
+   allow.type='checkbox';allow.className='allowSupports';
+   label.append(allow,' 下一次 AI 联合规划也可替换本组辅助。会发送辅助目录和所选动作，覆盖上方手动选择。');
+   box.append(label);state.allow=allow
+  }
+  state.read=()=>{
+   const list=controls.filter(c=>c.select.value).map(({gem,select})=>({index:gem.index,from:gem.name,to:select.value}));
+   return list.length?list:undefined
+  }
+ }catch{box.textContent='辅助目录加载失败，请核对本机引擎是否已更新。'}
+ finally{button.disabled=false}
+}
 function clearUnit(form){
+ clearPobSupports(form);
  form.querySelector('.unitSwitch').checked=false;
  form.querySelector('.unitOptions').replaceChildren();
  form.querySelector('output').replaceChildren()
@@ -169,6 +248,9 @@ function pobPlanningControls(form,box,menu){
  const clear=()=>{message.textContent=''};
  form.planClear=clear;form.addEventListener('input',clear);
  ask.onclick=async()=>{
+  checkSupportSelection(form);
+  if(form.querySelector('#loadSupports').disabled){message.textContent='请等待辅助目录加载。';return}
+  const supportKey=form.supports?.allow?.checked?form.supports.menu.key:undefined;
   const group=form.elements.group,weapon=form.elements.weaponSet,points=box.querySelector('.trialRoute input[type=number]');
   if(!group.reportValidity()||!weapon.reportValidity())return;
   if(!['responses','chat'].includes(aiSettingsUI.mode())){message.textContent='请先配置 AI 模型接口。';return}
@@ -181,7 +263,7 @@ function pobPlanningControls(form,box,menu){
    choice&&(form.gear!==liveState.verified||liveState.key!==key);
   if(stale()){message.textContent='角色或方案已变化，请重新生成。';return}
   const {strategy,settingsRevision,targets,answers,guide,dialog}=coachInput();
-  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked]});
+  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked],supportKey});
   const controlsBefore=Array.from(form.elements).filter(el=>!el.disabled&&el.tagName!=='FIELDSET'&&el.tagName!=='OUTPUT');
   controlsBefore.forEach(el=>el.disabled=true);form.querySelector('output').replaceChildren();
   message.textContent='正在对照已选技能、可用点数与现有符文…';
@@ -199,6 +281,12 @@ function pobPlanningControls(form,box,menu){
    edits.forEach(({x,c})=>c.select.value=x.to);
    if(edits.length)section.open=true;
    form.elements.upgrade.checked=result.upgrade;
+   if(supportKey){
+    form.supports.resetSearch();
+    form.supports.allow.checked=false;
+    for(const {gem,select} of form.supports.controls)select.value=result.supports.find(x=>x.index===gem.index)?.to||'';
+    form.querySelector('.trialSupports').open=true
+   }
    message.textContent='AI 试算方案　'+result.reason+'　需核对　'+result.tradeoff;
    ready=true
   }catch(e){message.textContent=e.name==='TimeoutError'?'接口超时，未应用建议。':e.message}
@@ -317,6 +405,9 @@ async function runPobTrial(event){
  const form=event.target,out=form.querySelector('output'),button=form.querySelector('.gold'),load=form.querySelector('button[type=button]');
  if(button.disabled)return;
  const snapshot=form.snapshot;
+ checkSupportSelection(form);
+ const loader=form.querySelector('#loadSupports');
+ if(loader.disabled){out.textContent='请等待辅助目录加载。';return}
  const stale=()=>snapshot&&(!hasSync||hash!==snapshot.hash||identity!==snapshot.id||
   form.elements.gearKey?.checked&&(form.gear!==liveState.verified||liveState.key!==liveKey()));
  if(stale()){out.textContent='导入后角色或同步状态已改变，请重新生成构筑。';return}
@@ -331,6 +422,7 @@ async function runPobTrial(event){
   }
   if(snapshot&&form.readRoute)data.passives=form.readRoute();
   if(snapshot&&form.readRunes)data.runes=form.readRunes();
+  if(form.supports)data.supports=form.supports.read();
   if(data.gearKey&&form.querySelector('.compareTiers')?.checked){
    delete data.gearKey;
    data.gearKeys=form.pendingTiers.map(x=>x.gearKey)
@@ -338,7 +430,7 @@ async function runPobTrial(event){
   return JSON.stringify(data)
  };
  const body=read();
- button.disabled=true;load.disabled=true;
+ button.disabled=true;load.disabled=true;loader.disabled=true;
  const planner=form.querySelector('#planPob');if(planner)planner.disabled=true;
  const multi=!!JSON.parse(body).gearKeys;
  out.textContent=multi?'正在逐套模拟保留现装和市集组合，核对普通怪与首领的收益…':form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
@@ -370,7 +462,14 @@ async function runPobTrial(event){
     .map(([k,t])=>t+' '+fmt(prev[k])+' → '+fmt(next[k])+(k.endsWith('Resist')?'%':''));
    if(values.length)rows.push('只看符文这一步　'+values.join('　'))
   }
-  if(r.equipped||r.passives||r.changes.runes||r.gaps?.length){
+  if(r.changes.supports){
+   const name=id=>form.supports?.label(id)||id;
+   const pos=r.steps.findIndex(s=>s.kind==='supports'),prev=r.steps[pos-1]||base,next=r.steps[pos];
+   rows.push('辅助替换 · 组内序号包含主动宝石',...r.changes.supports.map(x=>'第 '+x.index+' 颗　'+name(x.from)+' → '+name(x.to)),
+    '只看辅助这一步　剩余精魂 '+fmt(prev.freeSpirit)+' → '+fmt(next.freeSpirit));
+   if(!base.unit)rows.push('单次魔耗 '+fmt(prev.manaCost)+' → '+fmt(next.manaCost)+'　每秒魔耗 '+fmt(prev.manaRate)+' → '+fmt(next.manaRate))
+  }
+  if(r.equipped||r.passives||r.changes.runes||r.changes.supports||r.gaps?.length){
    const next=r.after.map;
    rows.push('以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
     ...['Str','Dex','Int','FireResist','ColdResist','LightningResist','ChaosResist'].map((k,i)=>
@@ -397,7 +496,7 @@ async function runPobTrial(event){
    if(m.uptime!==undefined)rows.push('该动作有效输出时间假设 '+fmt(m.uptime)+'%')
   }
   if(r.steps?.length>1){
-   const labels={equipment:'整套换装',passives:'新增天赋',runes:'调整符文',upgrade:'主技能升级',mods:'手动净变化',quantity:'调整灵体数量'};
+   const labels={equipment:'整套换装',passives:'新增天赋',runes:'调整符文',upgrade:'主技能升级',supports:'替换辅助',mods:'手动净变化',quantity:'调整灵体数量'};
    rows.push('','逐步试算 · 相对上一步的变化，出现缺口时请勿照此顺序操作');
    for(const [i,step] of r.steps.entries()){
     rows.push((i+1)+'　'+labels[step.kind]+(step.gaps.length?'（'+step.gaps.join('，')+'）':''));
@@ -435,5 +534,5 @@ async function runPobTrial(event){
    out.append(document.createElement('br'),action)
   }
  }catch{if(body===read())out.textContent='引擎未响应，请检查安装并重启手记。'}
- finally{button.disabled=false;load.disabled=!online||!hasSync;if(planner)planner.disabled=false}
+ finally{button.disabled=false;load.disabled=!online||!hasSync;loader.disabled=false;if(planner)planner.disabled=false}
 }
