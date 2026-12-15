@@ -40,7 +40,7 @@ function decode(code){
  return {xml,level}
 }
 function prepare(data){
- requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
  let {xml,level}=decode(data.code);
  const baseline=[];
  if(data.rewards!==undefined){
@@ -73,8 +73,18 @@ function prepare(data){
  }
  requireInput(data.checkRewards===undefined||typeof data.checkRewards==='boolean','请核对战役奖励设置。');
  const probe=data.checkRewards?rewardOptions(xml).filter(x=>['tribal','lightning','cold','fire'].includes(x.key)&&!data.rewards?.[x.key]).map(x=>rewards[x.key][0]):[];
- requireInput(changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
- return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n')}}
+ const m=data.minion;
+ if(m!==undefined){
+  const count=n=>Number.isInteger(n)&&n>=1&&n<=100;
+  requireInput(m&&typeof m==='object'&&!Array.isArray(m)&&Object.keys(m).every(k=>['id','action','count','nextCount','uptime'].includes(k))&&
+   typeof m.id==='string'&&/^[\w /.'-]{1,190}$/.test(m.id)&&typeof m.action==='string'&&/^[\w.'-]{1,150}$/.test(m.action),'请选择目录中的灵体变体和动作。');
+  requireInput((m.count===undefined||count(m.count))&&(m.nextCount===undefined||count(m.count)&&count(m.nextCount))&&
+   (m.uptime===undefined||Number.isFinite(m.uptime)&&m.uptime>=0&&m.uptime<=100),'灵体数量须为 1 至 100 的整数，改数量前请填现有数量。有效输出时间须为 0 至 100%。');
+  changes.minion={...m}
+ }
+ requireInput(m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
+  minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
 }
 function calibration(trials,probe,profile){
  if(!probe.length||!profile||!Array.isArray(trials)||trials.length!==3**probe.length)return null;
@@ -90,30 +100,50 @@ function calibration(trials,probe,profile){
  });
  return hints.length?{tested:trials.length,matched:near.length,hints}:null
 }
-function report(response,request,changes,profile){
+function report(response,request,changes,profile,groups){
  const r=response?.result;
+ requireInput(response?.error!=='minion','请在主技能组选择唯一启用的灵体，并核对变体及动作。');
  requireInput(response?.ok&&response.id===1&&r?.level===request.level,response?.error==='gem'?'仅支持主技能组内唯一启用、可升至下一等级的主动宝石。可取消升一级后单独测试防御。':'PoB2 无法识别这份构筑或主技能，请在对应版本打开并重新导出。');
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
  if(request.baseline?.length)requireInput(r.applied===request.baseline.length,'战役奖励未完整应用。请检查本机 PoB2 适配器版本。');
  const delta={},base=r.before?.map;
+ const m=changes.minion;
+ const source=groups?.find(g=>g.index===base?.group);
+ const reserve=source?.reserve??null;
+ const cost=Number.isFinite(r.singleCost)?r.singleCost:null;
+ const conflict=!!groups&&(reserve===null||cost!==reserve);
+ if(m){
+  requireInput(base?.skillId==='SummonSpectrePlayer'&&(!groups||source?.spectre),'当前主技能不是灵体。');
+  r.reservation={wegame:reserve,engine:cost,conflict}
+ }
  requireInput((request.group===undefined||base?.group===request.group)&&(request.weaponSet===undefined||base?.weaponSet===request.weaponSet),'引擎实际选用的技能组或武器组与指定值不同，已停止比较。');
  for(const [scene,enemy] of [['map','None'],['boss','Boss']]){
   const a=r.before?.[scene],b=r.after?.[scene];
   for(const row of [a,b]){
    requireInput(row?.enemy===enemy&&row.skillId&&row.skillId===base.skillId&&row.group===base.group&&row.weaponSet===base.weaponSet&&row.tree===base.tree&&Number.isFinite(row.pools?.Life),'试算结果不完整或主技能、武器组、天赋版本不一致。');
    if(row.skillId==='SummonSpectrePlayer')row.unsupported=true;
+   if(m){
+    const u=row.unit;
+    const count=row===a?request.minion.count:request.nextCount??request.minion.count;
+    requireInput(u&&u.id===m.id&&u.action===m.action&&u.count===count,'引擎返回的灵体变体、动作或数量不符，请重新运行安装构筑计算组件。');
+    if(!Number.isFinite(u.hitDps)||u.hitDps<=0||u.triggered!==false||u.quantity!==1)u.hitDps=null;
+    u.reason=conflict?'国服与引擎的精魂保留未对齐':!Number.isFinite(u.free)||!Number.isFinite(u.spiritCost)||cost===null?'精魂保留未知':
+     u.free<0?'引擎提示精魂不足':u.hitDps===null?'该动作暂不支持单只估算':m.count===undefined||m.uptime===undefined?'请补充数量和有效输出时间':null;
+    u.scenario=u.reason?null:require('./dps.js').scenario({dps:u.hitDps,units:u.count,uptime:m.uptime});
+    if(!u.scenario&&!u.reason)u.reason='数值超出估算范围'
+   }
    if(row.unsupported||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
   }
   const pct=(x,y)=>Number.isFinite(x)&&x>0&&Number.isFinite(y)?(y/x-1)*100:null;
   delta[scene]={dpsPct:pct(a.dps,b.dps),ehpPct:pct(a.pools.TotalEHP,b.pools.TotalEHP)}
+  if(m)Object.assign(delta[scene],{unitPct:pct(a.unit.hitDps,b.unit.hitDps),sustainedPct:pct(a.unit.scenario?.total,b.unit.scenario?.total)})
  }
  const {trials,...computed}=r;
  return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
-  limits:'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。未校验改动所需等级、属性、精魂和预算。'}
+  limits:m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留、技能需求和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。未校验改动所需等级、属性、精魂和预算。'}
 }
 let running=false;
-async function compare(data,dir=root,profile){
- const {request,changes}=prepare(data);
+async function run(request,dir){
  const exe=path.join(dir,'runtime','AtlasEngine.exe');
  requireInput(fs.existsSync(exe),'尚未安装 PoB2。请在手记目录运行 node tools/setup-pob.cjs。');
  requireInput(!running,'计算引擎正在使用中，请稍后再试。');
@@ -125,8 +155,21 @@ async function compare(data,dir=root,profile){
    child.stdin.on('error',reject);
    child.stdin.end(JSON.stringify(request)+'\n')
   });
-  return report(JSON.parse(raw),request,changes,profile)
+  return JSON.parse(raw)
  }catch(e){if(e.publicMessage)throw e;requireInput(false,'引擎超时或无法完成计算，请核对 PoB2 安装和构筑版本。')}
  finally{running=false}
 }
-module.exports={prepare,decode,compare,report,example,engine,rewardOptions,calibration};
+async function compare(data,dir=root,profile,groups){
+ const {request,changes}=prepare(data);
+ return report(await run(request,dir),request,changes,profile,groups)
+}
+let catalog;
+async function units(dir=root){
+ if(dir===root&&catalog)return catalog;
+ const res=await run({id:1,cmd:'atlas_units'},dir);
+ requireInput(res?.ok&&res.id===1&&Array.isArray(res.result)&&res.result.length&&res.result.every(u=>u.spectre&&typeof u.id==='string'&&u.name&&Array.isArray(u.actions)&&u.actions.length),'请重新运行安装构筑计算组件以更新灵体目录。');
+ const result=res.result.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+ if(dir===root)catalog=result;
+ return result
+}
+module.exports={prepare,decode,compare,report,units,example,engine,rewardOptions,calibration};

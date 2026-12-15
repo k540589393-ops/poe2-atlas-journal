@@ -11,6 +11,9 @@ echo Optional PoB2 engine and WeGame converter. Download size up to 484 MB.
 if not exist "engines\pob26\runtime\AtlasEngine.exe" (
   node tools\setup-pob.cjs "%~1"
   if errorlevel 1 goto failed
+) else (
+  node tools\setup-pob.cjs --refresh
+  if errorlevel 1 goto failed
 )
 if not exist "engines\converter029\pob2.exe" (
   node tools\setup-converter.cjs "%~1"

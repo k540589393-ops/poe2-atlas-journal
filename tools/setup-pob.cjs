@@ -12,8 +12,30 @@ const sources=[
  ['LICENSE.original',raw+'LICENSE','0fb9d4cc895fc903ff37a6ee662937e6f6d1e989eb4963ee7824b25e6a470ebe']
 ];
 const target=path.resolve(__dirname,'../engines/pob26');
+function driver(dir){
+ const code=fs.readFileSync(path.join(dir,'mcp_entry.lua.original'),'utf8');
+ const extra=fs.readFileSync(path.join(__dirname,'pob/compare.lua'),'utf8');
+ if(crypto.createHash('sha256').update(code).digest('hex')!==sources[1][2]||code.split('-- Main loop').length!==2)throw Error('MCP 入口版本不符。');
+ return code.replace('-- Main loop',()=>extra+'\n-- Main loop')
+}
+async function smoke(dir){
+ const {compare,example,units}=require('../pob.cjs');
+ const r=await compare({code:example,upgrade:true,life:100,fire:35},dir);
+ if(r.before.map.dps!==125.35||r.after.boss.maximumHit.Fire!==1024)throw Error('基准构筑结果不符。');
+ if(!(await units(dir)).some(u=>u.name==='Chaos Zealot'&&u.actions.some(a=>a.id==='VaalZealotLightningSpark')))throw Error('未找到基准灵体动作。')
+}
+async function refresh(){
+ const file=path.join(target,'src/mcp_entry.lua'),old=fs.readFileSync(file),next=driver(target);
+ if(!old.toString().includes('function handlers.atlas_compare('))throw Error('无法识别原有驱动，保留现有文件。');
+ try{
+  fs.writeFileSync(file,next);
+  await smoke(target)
+ }catch(e){fs.writeFileSync(file,old);throw e}
+ console.log('PoB2 本机适配器已更新并通过校验。')
+}
 async function setup(){
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('目前需要 Windows x64 和 64 位 Node.js。');
+ if(process.argv[2]==='--refresh')return refresh();
  if(fs.existsSync(target))throw Error('engines/pob26 已存在，请先将旧目录移走，再安装。');
  const compiler=path.join(process.env.SystemRoot,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
  if(!fs.existsSync(compiler))throw Error('找不到 .NET Framework 4.x 64 位编译器。');
@@ -36,15 +58,10 @@ async function setup(){
   }
   execFileSync(path.join(process.env.SystemRoot,'System32/tar.exe'),['-xzf','source.tar.gz','--strip-components','1','--exclude=*/src/Assets/*','--exclude=*.dds.zst','--exclude=*.png','--exclude=*.tga','--exclude=*.exe'],{cwd:stage,windowsHide:true});
   fs.unlinkSync(path.join(stage,'source.tar.gz'));
-  const code=fs.readFileSync(path.join(stage,'mcp_entry.lua.original'),'utf8');
-  const extra=fs.readFileSync(path.join(__dirname,'pob/compare.lua'),'utf8');
-  if(code.split('-- Main loop').length!==2)throw Error('MCP 入口版本不符。');
-  fs.writeFileSync(path.join(stage,'src/mcp_entry.lua'),code.replace('-- Main loop',()=>extra+'\n-- Main loop'));
+  fs.writeFileSync(path.join(stage,'src/mcp_entry.lua'),driver(stage));
   fs.writeFileSync(path.join(stage,'src/Atlas.lua'),'arg={[0]="mcp_entry.lua"}\ndofile("mcp_entry.lua")\n');
   execFileSync(compiler,['/nologo','/platform:x64','/out:runtime/AtlasEngine.exe',path.join(__dirname,'pob/LuaHost.cs')],{cwd:stage,windowsHide:true,stdio:'inherit'});
-  const {compare,example}=require('../pob.cjs');
-  const r=await compare({code:example,upgrade:true,life:100,fire:35},stage);
-  if(r.before.map.dps!==125.35||r.after.boss.maximumHit.Fire!==1024)throw Error('基准构筑结果不符。');
+  await smoke(stage);
   fs.renameSync(stage,target);
   console.log('PoB2 v0.26.0 已通过基准构筑校验。')
  }catch(err){console.error('安装未完成，临时文件位于 '+stage);throw err}

@@ -13,6 +13,8 @@ function pobPanel(){
    <p>转换将重新核对 WeGame 分享数据，仅向本机离线转换器提供游戏属性。首次请在手记目录运行 <code>node tools/setup-converter.cjs</code>。演示档案不支持转换。</p>
    <div class="pobSource" aria-live="polite"></div>
    <label>PoB2 导出码或 XML<textarea name="code" rows="3" oninput="resetPobImport(this.form)" required maxlength="600000" spellcheck="false" autocomplete="off" placeholder="仅粘贴自己信任的构筑。数据只在本机计算，不保存到手记。"></textarea></label>
+   <label><input class="unitSwitch" type="checkbox" onchange="choosePobUnit(this)"> 试算灵体的一种攻击或法术</label>
+   <section class="unitOptions" aria-live="polite"></section>
    <fieldset><legend>拟议改动</legend>
    <label><input type="checkbox" name="upgrade" checked> 主技能宝石升一级</label>
    <p>填写固定属性的净变化，减少请填负数。抗性填百分点。留空表示不变。</p>
@@ -23,7 +25,49 @@ function pobPanel(){
    <p>首次使用请在手记目录运行 <code>node tools/setup-pob.cjs</code> 安装可选引擎，需 Windows x64，下载约 428 MB。</p>
   </form></details>`
 }
+function clearUnit(form){
+ form.querySelector('.unitSwitch').checked=false;
+ form.querySelector('.unitOptions').replaceChildren();
+ form.querySelector('output').replaceChildren()
+}
+async function choosePobUnit(toggle){
+ const form=toggle.form,box=form.querySelector('.unitOptions');
+ if(!toggle.checked){clearUnit(form);return}
+ const status=document.createElement('p');
+ status.textContent='正在读取本机 PoB2 灵体目录…';box.replaceChildren(status);
+ try{
+  const res=await fetch('/api/pob/units',{headers:{'X-Journal':'1'},signal:AbortSignal.timeout(39000)});
+  const {units,error}=await res.json();
+  if(!status.isConnected)return;
+  if(error||!units?.length){toggle.checked=false;status.textContent=error||'目录不可用。';return}
+  box.innerHTML=`<fieldset><legend>灵体动作假设</legend>
+   <p>同名灵体的技能可能不同。目录仅列出 PoB2 能识别的动作。无法确定时取消勾选，仍可对比防御。</p>
+   <label>筛选目录<input type="search" placeholder="英文名、动作或混沌狂热者"></label>
+   <label>变体<select name="unit_id" required></select></label>
+   <label>动作<select name="unit_action" required></select></label>
+   <div><label>现有数量<input type="number" min="1" max="100" name="unit_count" placeholder="未知"></label>
+   <label>改后数量<input type="number" min="1" max="100" name="unit_nextCount" placeholder="不变"></label>
+   <label>有效输出时间 %<input type="number" min="0" max="100" step="any" name="unit_uptime" placeholder="未知"></label></div>
+   <p>填实战中每只灵体用这个动作输出的时间占比。缺少数量或时间时只估单只，保留按 1 只或填写的数量模拟。</p>
+  </fieldset>`;
+  const search=box.querySelector('input'),unit=form.elements.unit_id,action=form.elements.unit_action;
+  if(form.elements.group?.selectedOptions[0]?.text.includes('混沌狂热者'))search.value='混沌狂热者';
+  const actions=()=>{
+   action.replaceChildren(new Option('请选择要比较的动作',''));
+   for(const a of units.find(u=>u.id===unit.value)?.actions||[])action.add(new Option(a.name+' · '+a.id,a.id))
+  };
+  const filter=()=>{
+   const q=search.value.trim().replace('混沌狂热者','Chaos Zealot').toLowerCase();
+   const choices=units.filter(u=>[u.name,u.id,...u.actions.flatMap(a=>[a.name,a.id])].some(x=>x?.toLowerCase().includes(q)));
+   unit.replaceChildren(new Option('请选择变体（'+choices.length+' 个候选）',''));
+   for(const u of choices)unit.add(new Option(u.name+' · '+u.actions.map(a=>a.name).join(' / ')+' · '+u.id.split('/').slice(-2).join('/'),u.id));
+   actions()
+  };
+  unit.onchange=actions;search.oninput=filter;filter()
+ }catch{if(status.isConnected){toggle.checked=false;status.textContent='未能加载目录，请检查计算组件。'}}
+}
 function resetPobImport(form){
+ clearUnit(form);
  form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
 }
 async function importPobProfile(button){
@@ -55,10 +99,10 @@ async function importPobProfile(button){
    for(const [name,value] of options)el.add(new Option(name,String(value)));
    label.append(el);parent.append(label);return el
   }
-  select('group','主技能组',[['请选择用于比较的技能',''],...r.groups.filter(g=>g.enabled&&g.name).map(g=>[g.index+' · '+g.name+'（'+g.gems+' 颗）',g.index])]);
+  select('group','主技能组',[['请选择用于比较的技能',''],...r.groups.filter(g=>g.enabled&&g.name).map(g=>[g.index+' · '+g.name+'（'+g.gems+' 颗）',g.index])]).onchange=()=>clearUnit(form);
   select('weaponSet','武器组',r.swap?[['请选择实际使用的武器组',''],['第一组',1],['第二组',2]]:[['第一组',1]]);
   const note=document.createElement('p');
-  note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'灵体的具体变体和数量未确认，仅比较防御。':'')+'请核对光环和战役奖励。';
+  note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'指定灵体变体和动作后可单独试算其命中伤害。':'')+'请核对光环和战役奖励。';
   box.append(note);
   if(r.rewards.length){
    const detail=document.createElement('details'),heading=document.createElement('summary');
@@ -90,11 +134,13 @@ async function runPobTrial(event){
  const snapshot=form.snapshot;
  const stale=()=>snapshot&&(!hasSync||hash!==snapshot.hash||identity!==snapshot.id);
  if(stale()){out.textContent='导入后角色或同步状态已改变，请重新生成构筑。';return}
+ if(form.querySelector('.unitSwitch').checked&&!form.elements.unit_id){out.textContent='请等灵体目录加载完成。';return}
  const read=()=>{
   const data={};
   if(snapshot){data.source={hash:snapshot.hash,id:snapshot.id};data.checkRewards=true}
   for(const [k,v] of new FormData(form)){
    if(k.startsWith('reward_')){if(v)(data.rewards??={})[k.slice(7)]=Number(v)}
+   else if(k.startsWith('unit_')){if(v)(data.minion??={})[k.slice(5)]=['unit_id','unit_action'].includes(k)?v:Number(v)}
    else data[k]=k==='code'?v:k==='upgrade'?true:Number(v)
   }
   return JSON.stringify(data)
@@ -119,18 +165,30 @@ async function runPobTrial(event){
    rows.push('第四章奖励核对　'+tested+' 种假设中，'+matched+' 种与可见面板相符（生命容差 1）。建议核对 '+hints.join('、')+'。这只是推测，未自动勾选。')
   }
   if(snapshot){
-   rows[0]=rows[0].replace('Spectre: {0}',form.elements.group.selectedOptions[0].text);
+   if(base.skillId==='SummonSpectrePlayer')rows[0]=rows[0].replace(base.skill,()=>form.elements.group.selectedOptions[0].text);
    rows.push('基准核对　WeGame / PoB2（引擎差值）',pobGaps(base,snapshot),'这里比较生效抗性。差异未核对前，请只参考相对变化。')
+  }
+  if(base.unit){
+   const u=base.unit,v=r.after.map.unit,s=r.reservation,m=r.changes.minion;
+   rows.push('灵体假设　'+u.name+' · '+u.actionName+'　'+u.id,
+    '有效宝石等级 '+fmt(u.gemLevel)+' → '+fmt(v.gemLevel)+'　灵体等级 '+fmt(u.level)+' → '+fmt(v.level),
+    'PoB2 模拟 '+u.count+' → '+v.count+' 只'+(m.count===undefined?'（数量未知，仅模拟一只）':'')+'　此组保留 '+fmt(u.spiritCost)+' → '+fmt(v.spiritCost)+'　剩余精魂 '+fmt(u.free)+' → '+fmt(v.free));
+   if(snapshot)rows.push('WeGame 保留字段 '+fmt(s.wegame)+' / PoB2 单只模拟 '+fmt(s.engine)+(s.conflict?'。无法核对保留口径，不建议据此增召。':'。数值一致仍需在游戏内确认。'));
+   if(m.uptime!==undefined)rows.push('该动作有效输出时间假设 '+fmt(m.uptime)+'%')
   }
   for(const [scene,label] of [['map','普通怪'],['boss','标准首领']]){
    const a=r.before[scene],b=r.after[scene],d=r.delta[scene];
-   rows.push(label+'　主技能 DPS　'+fmt(a.dps)+' → '+fmt(b.dps)+pct(d.dpsPct),
-    '有效生命 EHP　'+fmt(a.pools.TotalEHP)+' → '+fmt(b.pools.TotalEHP)+pct(d.ehpPct),
+   if(a.unit){
+    const estimate=u=>u.reason||fmt(u.scenario?.total);
+    rows.push(label+'　单只命中 DPS　'+fmt(a.unit.hitDps)+' → '+fmt(b.unit.hitDps)+pct(d.unitPct),
+     '整组动作估算　'+estimate(a.unit)+(a.unit.reason&&a.unit.reason===b.unit.reason?'':' → '+estimate(b.unit)+pct(d.sustainedPct)))
+   }else rows.push(label+'　主技能 DPS　'+fmt(a.dps)+' → '+fmt(b.dps)+pct(d.dpsPct));
+   rows.push('有效生命 EHP　'+fmt(a.pools.TotalEHP)+' → '+fmt(b.pools.TotalEHP)+pct(d.ehpPct),
     '可承受单次伤害　'+Object.entries({Physical:'物理',Fire:'火',Cold:'冰',Lightning:'电',Chaos:'混沌'}).map(([k,n])=>n+' '+fmt(a.maximumHit?.[k])+' → '+fmt(b.maximumHit?.[k])).join('　'))
   }
   rows.push('生命 '+fmt(base.pools.Life)+' → '+fmt(r.after.map.pools.Life)+'　能量护盾 '+fmt(base.pools.EnergyShield)+' → '+fmt(r.after.map.pools.EnergyShield));
   if(r.hasCustomMods)rows.push('原构筑含自定义修正，已保留。');
-  if(base.unsupported)rows.push('召唤、触发等特殊输出只比较防御。');
+  if(base.unsupported&&!base.unit)rows.push('未指定灵体动作的召唤、触发等特殊输出只比较防御。');
   rows.push(r.limits,r.engine);out.textContent=rows.join('\n')
   if(snapshot&&r.evidenceKey){
    linkedPob=null;

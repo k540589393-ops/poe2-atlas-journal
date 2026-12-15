@@ -36,6 +36,12 @@
 
 手记负责从五项公开角色数据中提取游戏字段，去除身份信息，在临时目录调用离线导入命令。另做中文灵体通用宝石和蓝玉咒符别名适配。灵体名称不能唯一确定怪物变体，不默认选择第一条。战役选项直接由本机 PoB2 的 QuestRewards.lua 应用，未确认选择仅作为对照假设。[验收记录](../ROADMAP.md)中区分真实导入、示例与尚未验证项。
 
+## 灵体动作与数量
+
+沿用上文已核对许可的 PoB2 v0.26.0 和 MCP 驱动。使用固定版本的 [Spectres.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data/Spectres.lua)、CalcActiveSkill、CalcOffence 和 CalcDefence。只显示引擎有技能数据的动作，用变体及动作 ID 双重核对实际输出。复用手记已有的单来源有效输出时间计算。未引入第三方代码或新许可。
+
+以[混沌狂热者](https://poe2db.tw/cn/Chaos_Zealot)为例，中文名可以缩小搜索范围，不能确认变体或实战技能循环。Windows x64 上验证了同名筛选、切换数量和保留冲突。当前覆盖限于一个灵体组的一个指定动作，未标定国服实伤。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

@@ -1,4 +1,63 @@
 -- Inserted before the pinned MCP driver's main loop at local setup time.
+-- Only present skills backed by actual skill data. PoB otherwise substitutes
+-- a basic attack when a monster's abilities are not yet implemented.
+local function actionList(monster)
+ local list={}
+ for _,id in ipairs(monster.skillList or {}) do
+  local effect=data.skills[id]
+  if effect then table.insert(list,{id=id,name=effect.name}) end
+ end
+ return list
+end
+function handlers.atlas_units()
+ local units={}
+ for id,m in pairs(data.minions) do
+  local actions=actionList(m)
+  if #actions>0 and not m.hostile and data.spectres[id] then
+   table.insert(units,{id=id,name=m.name,actions=actions,
+     spectre=data.spectres[id]~=nil,reservation=num(m.spectreReservation)})
+  end
+ end
+ return units
+end
+local function bindUnit(spec)
+ local sg=resolve_group({})
+ if not sg or not sg.enabled then return false end
+ local gem,actionIndex
+ for _,g in ipairs(sg.gemList or {}) do
+  local eff=safeget(g,"gemData","grantedEffect")
+  if g.enabled and eff and eff.minionList then
+   if gem then return false end
+   gem=g
+  end
+ end
+ local m=data.minions[spec.id]
+ if not gem or not m or m.hostile then return false end
+ local eff=gem.gemData.grantedEffect
+ if eff.id=="SummonSpectrePlayer" then
+  if not data.spectres[spec.id] then return false end
+  for _,group in ipairs(build.skillsTab.socketGroupList) do
+   for _,g in ipairs(group.gemList or {}) do
+    if g~=gem and g.enabled and group.enabled and safeget(g,"gemData","grantedEffect","id")==eff.id
+       and not g.skillMinion then return false end
+   end
+  end
+  if not isValueInArray(build.spectreList,spec.id) then table.insert(build.spectreList,spec.id) end
+ else return false end
+ for i,skill in ipairs(actionList(m)) do
+  if skill.id==spec.action then actionIndex=i break end
+ end
+ if not actionIndex then return false end
+ gem.skillMinion=spec.id
+ gem.skillMinionCalcs=spec.id
+ gem.skillMinionSkill=actionIndex
+ gem.skillMinionSkillCalcs=actionIndex
+ gem.count=spec.count
+ if sg.groupCount then sg.groupCount=spec.count end
+ reprocess_and_recalc(sg)
+ return true
+end
+
 -- Both scenarios use the same build, equipment, loadout and buffs.
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
@@ -22,6 +81,7 @@ function handlers.atlas_compare(req)
    end
   end
  end
+ if req.minion and not bindUnit(req.minion) then return nil,"minion" end
  local function snapshot(enemy)
   input.enemyIsBoss = enemy
   local control = cfg.varControls.enemyIsBoss
@@ -56,6 +116,23 @@ function handlers.atlas_compare(req)
    unsupported=unsupported and true or false,
    tree=safeget(build,"spec","treeVersion"), weaponSet=safeget(build,"calcsTab","mainEnv","weaponSet")
   }
+  if req.minion then
+   local a=skill.minion
+   local activeAction=safeget(a,"mainSkill","activeEffect","grantedEffect")
+   local mo=output.Minion
+   if not a or a.type~=req.minion.id or not activeAction or activeAction.id~=req.minion.action or not mo then
+    error("minion mismatch")
+   end
+   local unitFlags=a.mainSkill.skillFlags or {}
+   local count=sg.groupCount or skill.activeEffect.srcInstance.count or 1
+   result.unit={id=a.type,name=a.minionData.name,action=activeAction.id,actionName=activeAction.name,
+    level=num(a.level),gemLevel=num(skill.activeEffect.level),count=num(count),
+    spiritCost=num(skill.skillData.SpiritReservedBase),free=num(output.SpiritUnreserved),
+    reserved=num(output.SpiritReserved),hitDps=num(mo.TotalDPS),hit=num(mo.AverageHit),
+    speed=num(mo.HitSpeed or mo.Speed),hitChance=num(mo.HitChance),
+    quantity=num(mo.QuantityMultiplier) or 1,triggered=unitFlags.triggered and true or false}
+   result.unsupported=true
+  end
   if not unsupported then result.dps=stats.offense.CombinedDPS end
   return result
  end
@@ -92,6 +169,14 @@ function handlers.atlas_compare(req)
   end
   visit(1,"")
  end
+ local singleCost
+ if req.minion then
+  if req.minion.count~=1 then
+   if not bindUnit({id=req.minion.id,action=req.minion.action,count=1}) then return nil,"minion" end
+  end
+  singleCost=snapshot("None").unit.spiritCost
+  if req.minion.count~=1 and not bindUnit(req.minion) then return nil,"minion" end
+ end
  local before=both()
  local upgrade
  if req.upgrade then
@@ -112,7 +197,10 @@ function handlers.atlas_compare(req)
   upgrade={from=old,to=old+1}
  end
  if req.mods ~= "" then input.customMods=mods.."\n"..req.mods end
+ if req.minion and req.nextCount and req.nextCount~=req.minion.count then
+  if not bindUnit({id=req.minion.id,action=req.minion.action,count=req.nextCount}) then return nil,"minion" end
+ end
  local after=both()
- return {before=before,after=after,trials=trials,level=baseline.level,className=baseline.className,
+ return {before=before,after=after,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
   ascendancy=baseline.ascendancy, applied=applied, upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
 end

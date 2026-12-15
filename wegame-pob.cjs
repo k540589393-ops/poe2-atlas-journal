@@ -58,11 +58,17 @@ function validateOutput(data,source){
  const {xml,level}=decode(data.xml);
  check(level===source.role.level&&/<Spec\b[^>]*\btreeVersion="1_0"/.test(xml),'转换后的等级或天赋版本与 WeGame 不一致，已停止。');
  const groups=[],spectres=source.skills.map(s=>s.baseType).filter(n=>/^灵体[：:]\s*\S/.test(n));
+ const props=source.skills.find(s=>s.baseType===spectres[0])?.properties;
+ const matches=Array.isArray(props)?props.filter(p=>p?.type===104&&p.name==='保留'):[];
+ const value=matches.length===1&&matches[0].values?.length===1&&matches[0].values[0]?.[0];
+ const reserve=typeof value==='string'&&/^(\d{1,5})\s*(?:\[Spirit\|精魂\]|精魂)$/.exec(value)?.[1];
  for(const m of xml.matchAll(/<Skill\s([^>]*?)>([\s\S]*?)<\/Skill>/g)){
   const name=m[2].match(/<Gem\s[^>]*\bnameSpec="([^"]+)"/)?.[1];
   const spectre=/\bskillId="SummonSpectrePlayer"/.test(m[2]);
   groups.push({index:groups.length+1,name:spectre?(spectres.length===1?spectres[0]:'灵体（变体未确认）'):name?.slice(0,100)||'',enabled:/\benabled="true"/.test(m[1]),spectre,gems:[...m[2].matchAll(/<Gem\s/g)].length})
  }
+ const converted=groups.filter(g=>g.spectre);
+ if(reserve&&spectres.length===1&&converted.length===1)converted[0].reserve=Number(reserve);
  check(groups.some(g=>g.name&&g.enabled),'转换后没有可用的技能组。请在 PoB2 手动核对。');
  const counts={gear:[...xml.matchAll(/<Slot\s[^>]*\bitemId="\d+"/g)].length,groups:groups.length,tree:new Set((xml.match(/<Spec\s[^>]*\bnodes="([\d,]*)"/)?.[1]||'').split(',').filter(Boolean)).size};
  const warnings=Array.isArray(data.warnings)?data.warnings.filter(x=>typeof x==='string'&&!/https?:\/\/|[a-z\d_-]{45,}/i.test(x)).slice(0,30).map(x=>x.slice(0,260)):[];
@@ -112,11 +118,13 @@ async function fromCard(card,hash,read,digest,run=convert){
 function evidence(result,profile,group){
  const base=result.before.map;
  const snapshot=row=>({主技能理论DPS:row.dps,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
+  ...(row.unit?{灵体动作假设:{名称:row.unit.name,动作:row.unit.actionName,单只命中DPS:row.unit.hitDps,整组动作估算:row.unit.scenario?.total??null,未估算原因:row.unit.reason,模拟整组保留:row.unit.spiritCost,模拟剩余精魂:row.unit.free}}:{}),
   属性与生效抗性:row.sheet,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
  const scenarios=k=>({改前:snapshot(result.before[k]),改后:snapshot(result.after[k]),变化百分比:result.delta[k]});
  return {来源:result.engine,转换器:converter,等级:result.level,技能组:base.group,武器组:base.weaponSet,
   技能:group?.spectre?group.name:base.skill,伤害已覆盖:base.dps!=null,已选战役假设:result.baseline,
   未应用的待核对奖励:result.calibration?.hints||[],改动:result.changes,宝石等级:result.upgrade||null,
+  ...(base.unit?{灵体保留核对:result.reservation}:{}),
   引擎减去国服面板:{生命:base.pools.Life-profile.life,护盾:base.pools.EnergyShield-profile.es,魔力:base.pools.Mana-profile.mana},
   普通怪:scenarios('map'),标准首领:scenarios('boss'),限制:result.limits}
 }

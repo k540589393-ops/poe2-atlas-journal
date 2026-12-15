@@ -76,7 +76,7 @@ const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.6.0-alpha.1');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.6.0-alpha.2');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
@@ -98,6 +98,12 @@ const server=http.createServer(async(req,res)=>{
    return json(result)
   }catch(e){return json({error:e.publicMessage||'读取 WeGame 角色或珠宝失败，请确认分享可用，再同步角色。'})}
  }
+ if(u==='/api/pob/units'){
+  if(req.method!=='GET')return reject(405);
+  if(req.headers['x-journal']!=='1')return reject(403);
+  try{return json({units:await require('./pob.cjs').units()})}
+  catch(e){return json({error:e.publicMessage||'引擎目录暂不可用。'})}
+ }
  if(u==='/api/pob/compare'){
   if(req.method!=='POST')return reject(405);
   if(req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
@@ -108,7 +114,7 @@ const server=http.createServer(async(req,res)=>{
    const card=source?profiles.get(source.id):null;
    const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
    if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
-   const result=await require('./pob.cjs').compare(args,undefined,card?.archive.profile);
+   const result=await require('./pob.cjs').compare(args,undefined,card?.archive.profile,card?.pobGroups);
    if(source){
     if(!current())return json({error:'角色已变化，结果已丢弃。'});
     const data=require('./wegame-pob.cjs').evidence(result,card.archive.profile,card.pobGroups.find(g=>g.index===result.before.map.group));
