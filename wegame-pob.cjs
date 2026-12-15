@@ -125,6 +125,7 @@ function evidence(result,profile,group){
   技能:group?.spectre?group.name:base.skill,伤害已覆盖:base.dps!=null,已选战役假设:result.baseline,
   未应用的待核对奖励:result.calibration?.hints||[],改动:result.changes,宝石等级:result.upgrade||null,
   ...(base.unit?{灵体保留核对:result.reservation}:{}),
+  ...(result.tiers?{各档对照:result.tiers}:{}),
   ...(result.equipped?{换装前缺口:result.beforeGaps,换装后缺口:result.steps?.[0]?.gaps??result.gaps,换装后引擎属性要求:result.steps?.[0]?.requirements??result.after.map.requirements}:{}),
   引擎减去国服面板:{生命:base.pools.Life-profile.life,护盾:base.pools.EnergyShield-profile.es,魔力:base.pools.Mana-profile.mana},
   ...(result.steps?.length?{逐步试算:result.steps,引擎减去国服属性与生效抗性:result.panelDifferences,模拟剩余精魂:result.after.map.freeSpirit,改动前缺口:result.beforeGaps,改动后缺口:result.gaps,天赋点结算:result.passives}:{}),
@@ -134,6 +135,7 @@ function checkedEvidence(card,key){
  if(!key)return null;
  const item=card.lastPob;
  check(item&&key===item.key&&card.archive.hash===item.hash&&!card.failed,'PoB2 试算已失效，请重新计算或移除它后再分析。');
+ for(const ticket of item.tickets||[])require('./pob-gear.cjs').recall(card,ticket);
  return item.data
 }
 module.exports={bundle,converterInput,validateOutput,ready,convert,converter,fromCard,evidence,checkedEvidence};

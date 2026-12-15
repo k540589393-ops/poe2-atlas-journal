@@ -161,7 +161,14 @@ async function importPobProfile(button){
    toggle.type='checkbox';toggle.name='gearKey';toggle.value=choice.gearKey;toggle.checked=true;
    label.append(toggle,' 试穿市集组合 · '+coinText(choice.paid));
    note.textContent=choice.items.map(x=>slots[x.slot]+'「'+(x.name||x.base)+'」').join('、')+'。只看换装收益时请保留其他改动为空。报价可能变化，购买前回市集刷新。';
-   box.append(label,note)
+   box.append(label,note);
+   if(form.pendingTiers?.length){
+    const line=document.createElement('label'),multi=document.createElement('input');
+    multi.type='checkbox';multi.className='compareTiers';multi.checked=form.pendingTiers.length>1;
+    toggle.onchange=()=>{multi.disabled=!toggle.checked};
+    line.append(multi,' 同时比较保留现装与 '+form.pendingTiers.length+' 套市集方案。各套使用相同加点、技能及手动改动。');
+    box.append(line)
+   }
   }
   function select(key,title,options,parent=box){
    const label=document.createElement('label'),el=document.createElement('select');
@@ -199,6 +206,36 @@ function pobGaps(row,snapshot){
   ...['Fire','Cold','Lightning','Chaos'].map((k,i)=>[['火抗','冰抗','电抗','混抗'][i],snapshot.res[i],row.sheet?.[k+'Resist']])];
  return entries.map(([k,w,e])=>k+' '+w+' / '+(Number.isFinite(e)?e+'（'+(e>w?'+':'')+(e-w)+'）':'未知')).join('　')
 }
+function renderPobTiers(form,tiers,fmt,pct){
+ const box=document.createElement('section'),heading=document.createElement('strong'),note=document.createElement('p'),cards=document.createElement('div');
+ box.className='pobTiers';
+ heading.textContent='各档对照 · 相同加点和技能';
+ note.textContent='保留现装也应用下方选择的改动。各档百分比只比较换装的额外收益。价格仅计本次市集装备，不含其他投入。';
+ box.append(heading,note,cards);
+ for(const row of tiers.rows){
+  const card=document.createElement('article');
+  cards.append(card);
+  const add=(text,tag='p')=>{const el=document.createElement(tag);el.textContent=text;card.append(el)};
+  const option=form.pendingTiers[row.index-1];
+  add((row.index?row.index+' · ':'')+row.tier+(row.index===tiers.selected?'　下方详解':''),'strong');
+  add(row.index?coinText(row.paid):'无需购买装备','b');
+  if(option)add(option.items.map(x=>slots[x.slot]+' · '+(x.name||x.base)).join(' / '),'small');
+  if(row.error){card.className='tierGap';add('未计算　'+row.error);continue}
+  if(row.gaps.length){card.className='tierGap';add('仅理论值　'+row.gaps.join('，'))}
+  else if(row.intermediate.length)add('中途有缺口，请先核对顺序。');
+  for(const [key,name] of [['boss','首领'],['map','普通怪']]){
+   const x=row[key],change=row.index?x.fromRetained:{};
+   const damage='hitDps' in x?'单只命中 DPS '+fmt(x.hitDps)+pct(change.unitPct):'DPS '+fmt(x.dps)+pct(change.dpsPct);
+   add(name+'　'+damage+'\nEHP '+fmt(x.ehp)+pct(change.ehpPct))
+  }
+  add('生命 '+fmt(row.life)+'　护盾 '+fmt(row.es)+'　剩余精魂 '+fmt(row.freeSpirit),'small');
+  add('火 / 冰 / 电 / 混　'+['Fire','Cold','Lightning','Chaos'].map(k=>fmt(row.sheet[k+'Resist'])).join(' / ')+' %','small');
+ }
+ const tip=document.createElement('p');
+ tip.textContent='详情对应当前所选方案。若转换失败，顺延至可计算的一套。回到市集可切换方案、查看官方搜索并刷新库存。';
+ box.append(tip);
+ return box
+}
 async function runPobTrial(event){
  event.preventDefault();
  const form=event.target,out=form.querySelector('output'),button=form.querySelector('.gold'),load=form.querySelector('button[type=button]');
@@ -217,13 +254,18 @@ async function runPobTrial(event){
    else data[k]=k==='code'||k==='gearKey'?v:k==='upgrade'?true:Number(v)
   }
   if(snapshot&&form.readRoute)data.passives=form.readRoute();
+  if(data.gearKey&&form.querySelector('.compareTiers')?.checked){
+   delete data.gearKey;
+   data.gearKeys=form.pendingTiers.map(x=>x.gearKey)
+  }
   return JSON.stringify(data)
  };
  const body=read();
  button.disabled=true;load.disabled=true;
- out.textContent=form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
+ const multi=!!JSON.parse(body).gearKeys;
+ out.textContent=multi?'正在逐套模拟保留现装和市集组合，核对普通怪与首领的收益…':form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
  try{
-  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(72000)});
+  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(multi?260000:72000)});
   if(!res.ok)throw Error();
   const r=await res.json();
   if(!form.isConnected||body!==read())return;
@@ -293,13 +335,14 @@ async function runPobTrial(event){
   if(r.hasCustomMods)rows.push('原构筑含自定义修正，已保留。');
   if(base.unsupported&&!base.unit)rows.push('未指定灵体动作的召唤、触发等特殊输出只比较防御。');
   rows.push(r.limits,r.engine);out.textContent=rows.join('\n')
+  if(r.tiers)out.prepend(renderPobTiers(form,r.tiers,fmt,pct));
   if(snapshot&&r.evidenceKey){
    linkedPob=null;
    const action=document.createElement('button');
    action.type='button';action.className='more';action.textContent='附到 AI 顾问 · 手动提交时发送试算摘要';
    action.onclick=()=>{
     if(stale()||body!==read()){out.textContent='输入已变化，请重新计算。';return}
-    linkedPob={id:identity,hash,key:r.evidenceKey};
+    linkedPob={id:identity,hash,key:r.evidenceKey,quoted:!!(r.equipped||r.tiers)};
     location.hash='coach'
    };
    out.append(document.createElement('br'),action)

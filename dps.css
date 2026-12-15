@@ -46,3 +46,13 @@
 #pobTrial .trialRoute label[hidden]{display:none}
 #pobTrial .trialRoute select{min-width:0}
 #trialTalent{margin:8px}
+.planTabs button[aria-pressed=true]{color:#ffdfa0;border-color:#b7975c;background:#302719}
+.pobTiers{margin:12px 0 20px}
+.pobTiers>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,222px),1fr));gap:10px}
+.pobTiers article{padding:14px;border:1px solid #47535c;border-radius:9px;background:#111a21;min-width:0}
+.pobTiers article:first-child{border-color:#9e8050}
+.pobTiers article b,.pobTiers article small{display:block;margin-top:6px}
+.pobTiers article small{color:#b8c7d0}
+.pobTiers article p{margin:9px 0;line-height:1.6;color:#f3f0e8}
+.pobTiers .tierGap{border-color:#b5694e}
+.pobTiers .tierGap p:first-of-type{color:#ffaf92}

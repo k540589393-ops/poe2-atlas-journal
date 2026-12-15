@@ -76,7 +76,7 @@ const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.6.0-alpha.5');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.6.0-alpha.6');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
@@ -110,18 +110,21 @@ const server=http.createServer(async(req,res)=>{
   try{
    let body='';req.setEncoding('utf8');
    for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
-   const {source,gearKey,...args}=JSON.parse(body);
+   const {source,gearKey,gearKeys,...args}=JSON.parse(body);
    const card=source?profiles.get(source.id):null;
    const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
    if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
    if(gearKey!==undefined&&(!source||typeof gearKey!=='string'||!gearKey))return json({error:'市集换装需要从当前 WeGame 角色生成构筑。'});
+   if(gearKeys!==undefined&&(!source||gearKey!==undefined))return json({error:'多套对比需要同一份 WeGame 构筑和本轮联查结果。'});
    const gear=gearKey?require('./pob-gear.cjs').recall(card,gearKey):null;
-   const result=await require('./pob.cjs').compare(args,undefined,card?.archive.profile,card?.pobGroups,gear);
+   const result=gearKeys!==undefined?await require('./pob-tiers.cjs').compare(card,gearKeys,args,current):
+    await require('./pob.cjs').compare(args,undefined,card?.archive.profile,card?.pobGroups,gear);
    if(source){
     if(gear)require('./pob-gear.cjs').recall(card,gearKey);
     if(!current())return json({error:'角色已变化，结果已丢弃。'});
     const data=require('./wegame-pob.cjs').evidence(result,card.archive.profile,card.pobGroups.find(g=>g.index===result.before.map.group));
-    card.lastPob={data,hash:source.hash,key:digest([source.hash,data])};
+    const tickets=gearKeys||(gearKey?[gearKey]:[]);
+    card.lastPob={data,hash:source.hash,tickets,key:digest([source.hash,tickets,data])};
     result.evidenceKey=card.lastPob.key
    }
    return json(result)

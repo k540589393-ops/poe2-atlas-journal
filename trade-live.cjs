@@ -17,9 +17,10 @@ const fields=['totalEle','fire','ice','light','chaos','str','int','dex','es','mo
 const obj=properties=>({type:'object',properties,additionalProperties:false,required:Object.keys(properties)});
 const text={type:'string'},array=items=>({type:'array',items});
 const searchSchema=obj({why:text,searches:array(obj({slot:text,key:{type:'string',enum:fields},min:{type:'integer'}}))});
-const combination={decision:text,risks:text,choices:array(obj({id:{type:'integer'},why:text}))};
+const tiers=['低预算','性价比','长期'];
+const combination={tier:{type:'string',enum:tiers},decision:text,risks:text,choices:array(obj({id:{type:'integer'},why:text}))};
 const choiceSchema=obj({...combination,alternatives:array(obj(combination))});
-const fallback='在 alternatives 中按优先级最多给两套完整替代组合，以便首选下架时复核。优先选择不同挂单，每套独立遵守同一预算和属性要求，无可靠替代则填空数组。不要把只替换一件的差异清单当成整套。';
+const fallback='按低预算、性价比、长期三个目标各找一套不同的完整组合。低预算解决最急的缺口，同币种优先更省，不能把不同币种直接比价。性价比兼顾核心收益、代价和副作用。长期优先保留机制、成长空间与后续换装余量。tier 填目标，最符合玩家需求的放首选，其余按优先级放 alternatives，最多两套。每套独立遵守同一预算和属性要求，说明取舍、缺口与需核实的条件。无可靠候选的档位省略，不要为了凑数重复或推荐无效提升。没有替代时填空数组。不要把只替换一件的差异清单当成整套。';
 const clean=(v,n=140)=>typeof v==='string'?v.replace(/\[([^|\]]+\|)?([^\]]+)\]/g,'$2').replace(/https?:\/\/\S+|[<>\u0000-\u001f]/g,' ').trim().slice(0,n):'';
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
 function check(ok,msg){if(!ok)throw Object.assign(new Error(msg),{publicMessage:msg})}
@@ -148,7 +149,7 @@ function checkedOptions(ctx,queries,pool,reply){
  let rejected;
  const valid=[];
  const signature=items=>items.map(x=>x.listing).sort().join('|');
- const seen=new Set();
+ const seen=new Set(),assigned=new Set();
  for(const [i,raw] of [reply,...options].entries()){
   try{
    check(plain(raw)&&Array.isArray(raw.choices)&&raw.choices.every(plain),'AI 未返回有效的组合判断。');
@@ -159,13 +160,22 @@ function checkedOptions(ctx,queries,pool,reply){
    if(!option.items.length||seen.has(key))continue;
    seen.add(key);
    if(rejected)option.decision='首选未通过核验。'+rejected.publicMessage+' 改用已核验的备选。'+option.decision;
-   valid.push({...option,count:pool.length})
+   const tier=tiers.includes(raw.tier)&&!assigned.has(raw.tier)?raw.tier:'备选';
+   assigned.add(tier);
+   valid.push({...option,tier,count:pool.length})
   }catch(e){
    if(!e.publicMessage)throw e;
    if(i===0)rejected=e
   }
  }
  if(!valid.length)throw rejected;
+ // Don't present an option as cheaper if another verified basket spends
+ // strictly less without increasing spend in any of the three currencies.
+ const low=valid.find(x=>x.tier==='低预算');
+ if(low&&valid.some(x=>currencies.every(k=>(x.paid[k]||0)<=(low.paid[k]||0))&&currencies.some(k=>(x.paid[k]||0)<(low.paid[k]||0)))){
+  low.tier='备选';
+  low.risks='另有组合在各币种均未多花且至少一项更省，已取消低预算标记。'+low.risks
+ }
  const [result,...alternatives]=valid;
  return {...result,alternatives}
 }

@@ -24,6 +24,20 @@ test('首选无法维持技能或超支时独立核验整套备选，明确不�
  assert.deepEqual(skip.items,[]);assert.deepEqual(skip.alternatives,[])
 });
 const rows=(q,lost=[])=>q.map(({listing,queryId})=>({listing,queryId,available:!lost.includes(listing)}));
+test('按档位复核时同一报价只取一次，缺货去掉整套，重复标签不补造档位',async()=>{
+ const result=await setup([{tier:'低预算',...pair(1,3)},{tier:'长期',...pair(1,4)}],{tier:'性价比',...pair(0,3)});
+ const calls=[];
+ const ok=await confirmStock(result,q=>{calls.push(...q.map(x=>x.listing));return rows(q)},true);
+ assert.deepEqual(ok.confirmed.map(x=>x.tier),['性价比','低预算','长期']);
+ assert.equal(calls.length,4);assert.equal(new Set(calls).size,4);
+ const sale=await confirmStock(result,q=>rows(q,['itemid10']),true);
+ assert.deepEqual(sale.confirmed.map(x=>x.tier),['长期']);assert.equal(sale.option.tier,'长期');
+ const changed=await confirmStock(result,q=>rows(q,['itemid11']),true);
+ assert.equal(changed.option,result);assert.equal(changed.confirmed.length,2);
+ await assert.rejects(confirmStock(result,(q,i)=>{if(i)throw Error('限流');return rows(q)},true),/限流/);
+ const dup=await setup([{tier:'长期',...pair(1,3)},{tier:'未知',...pair(1,4)}],{tier:'长期',...pair(0,3)});
+ assert.deepEqual(dup.alternatives.map(x=>x.tier),['备选','备选'])
+});
 test('每套独立验算预算、挂单和保留技能门槛，拒绝伪造、超支、无效与重复替代',async()=>{
  for(const alt of [[pair(2,3),pair(2,4)],[pair(0,5),pair(0,89)],[pair(3,0),pair(1,1)],[null,{choices:[null]}]]){
   const result=await setup(alt);assert.equal(result.alternatives.length,0);

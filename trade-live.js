@@ -14,7 +14,7 @@ function livePanel(){
  return `<section class="panel content liveTrade"><div class="head"><h2>${icon('market')} 国服市集 · 多件联查</h2><button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button></div>
  <div class="liveStrip"><span>${cleanText(league())}</span><span>${onlineAPI?'AI 接口已选择':'需配置 AI API'}</span><span>${bridge?document.documentElement.dataset.atlasGear==='1'?'扩展已连接 · 支持试穿':'试穿需更新扩展至 1.3.0':'未检测到市集扩展'}</span>${external('https://poe.game.qq.com/trade2/search/poe2/'+encodeURIComponent(league()),'打开官方市集')}</div>
  ${main?weaponPanel(main,policy):''}
- <p>AI 先分配各部位要补的属性，再按官方挂单选整套。输入各币种的整套上限，留空或填 0 就不查该币种，三种通货不折算。</p>
+ <p>AI 按低预算、性价比、长期三个目标，从本轮官方挂单里挑选不同组合。每档都遵守同一套预算，合适的候选不足时会少于三档。各币种上限独立计算，留空或填 0 就不查该币种。</p>
  <form id="liveForm"><fieldset ${f.busy?'disabled':''}><div class="wallet">
  <label>同时更换<select name="quantity"><option value="2">两件</option><option value="3" ${f.count===3?'selected':''}>三件</option></select></label>
  ${Object.keys(coinNames).map(k=>`<label>${coinNames[k]} · ${coinUnits[k]}<input name="${k}" type="number" step="1" min="0" max="99999" placeholder="不查" value="${f.wallet?.[k]??(k==='exalted'?policy.budget??saved.price??10:'')}"></label>`).join('')}</div>
@@ -136,6 +136,15 @@ function initLivePanel(){
  bindWeapon();
  const form=$('#liveForm');if(!form)return;
  const f=liveState;
+ function showTiers(pick){
+  const {realm,records}=f.stock;
+  f.verified=pick;
+  const others=f.confirmed.filter(o=>o.gearKey&&o!==pick);
+  const gear=pick.gearKey?'<button type="button" class="gold" id="compareBasket">'+(others.length?'用 PoB2 对比 '+(others.length+1)+' 套与现装':'用 PoB2 试穿整套')+'</button>':'<small>'+cleanText(pick.gearError||'缺少试算资料，请更新手记与市集扩展。')+'</small>';
+  const choices=f.confirmed.map((o,i)=>`<button type="button" class="more" data-plan="${i}" aria-pressed="${o===pick}">${i+1} · ${cleanText(o.tier||'备选')}　${cleanText(coinText(o.paid))}</button>`).join('');
+  f.result='<div class="buyrow planTabs">'+choices+'</div>'+showCombination(pick,realm)+
+   '<div class="buyrow"><button type="button" id="recheckStock" class="more">刷新各档库存和原价 · 不调用 AI</button>'+gear+'</div>'+records
+ }
  function read(){
   const data=Object.fromEntries(new FormData(form));
   f.request=data.request;f.relax=!!data.relax;f.evidence=!!data.evidence;f.count=Number(data.quantity);
@@ -144,25 +153,30 @@ function initLivePanel(){
  form.oninput=()=>{read();f.key='';f.result='';f.status='';f.stock=null;$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
  async function recheck(status,verify){
   const {result,realm,records}=f.stock;
-  f.verified=null;
+  if(linkedPob?.quoted)linkedPob=null;
+  f.verified=null;f.confirmed=[];
   f.result=records;
-  const {option,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
-   status(i?'原挂单已变化，正在复核替代组合…':'正在复核所选挂单的库存和原价…');
+  const {option,confirmed,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
+   status('正在复核第 '+(i+1)+' 套的库存、属性和原价…');
    const rows=await officialQuery({id:crypto.randomUUID(),league:realm,queries});verify();
    return rows
-  }).catch(err=>{
+  },true).catch(err=>{
    f.result='<button type="button" id="recheckStock" class="more">重试库存复核 · 不调用 AI</button>'+records;
    throw err
   });
   const affected=changed.map(x=>slots[x]).join('、');
   if(!option)throw Error(affected+'挂单属性、价格或库存已变，没有通过复核的替代组合。请重新联查或查看官方搜索记录。');
-  const msg=changed.length?'已切换至备用方案。原组合的'+affected+'挂单属性、价格或库存已变。':'';
-  f.verified=option;
-  const gear=option.gearKey?'<button type="button" class="gold" id="compareBasket">用 PoB2 试穿整套</button>':'<small>'+cleanText(option.gearError||'缺少试算资料，请更新手记与市集扩展。')+'</small>';
-  f.result='<div class="buyrow"><button type="button" id="recheckStock" class="more">刷新库存和原价 · 不调用 AI</button>'+gear+'</div>'+showCombination({...option,decision:msg+option.decision},realm)+records;
-  status('国服市集查询完成　'+stamp(Date.now(),true)+'　已复核库存、原价及物品属性，购买前请再次确认。')
+  f.confirmed=confirmed;
+  showTiers(option);
+  const msg=(option!==result?'已切换至备用方案。':'')+(changed.length?affected+'有挂单发生变化，相关方案已移除。':'');
+  status('国服市集查询完成　'+stamp(Date.now(),true)+'　'+confirmed.length+' 套通过库存、原价及物品属性复核。'+msg+'购买前请再次确认。')
  }
  $('#liveOutput').onclick=async e=>{
+  if(e.target.hasAttribute('data-plan')&&!f.busy&&f.stock&&f.key===liveKey()){
+   const choice=f.confirmed[Number(e.target.dataset.plan)];
+   if(choice){showTiers(choice);$('#liveOutput').innerHTML=f.result}
+   return
+  }
   if(e.target.id==='compareBasket'&&!f.busy&&f.stock&&f.key===liveKey()&&f.verified?.gearKey){
    const choice=f.verified;
    window.addEventListener('hashchange',()=>{
@@ -171,6 +185,7 @@ function initLivePanel(){
     panel.open=true;
     const form=panel.querySelector('form');
     form.pendingGear=choice;
+    form.pendingTiers=[choice,...f.confirmed.filter(o=>o.gearKey&&o!==choice)];
     panel.scrollIntoView({block:'start'});
     importPobProfile(form.querySelector('button[type=button]'))
    },{once:true});
@@ -189,6 +204,7 @@ function initLivePanel(){
  };
  form.onsubmit=async e=>{
   e.preventDefault();if(f.busy)return;
+  if(linkedPob?.quoted)linkedPob=null;
   read();f.key=liveKey();f.busy=true;f.result='';f.stock=null;
   function status(t){
    f.status=t;

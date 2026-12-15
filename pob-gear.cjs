@@ -48,7 +48,8 @@ function remember(card,result,hash){
    const items=option.items.map(fromOffer);
    validate(items);
    const key=crypto.randomUUID();
-   entries.set(key,{items,hash,paid:{...option.paid},time:Date.now()});
+   const tier=['低预算','性价比','长期'].includes(option.tier)?option.tier:'备选';
+   entries.set(key,{items,hash,tier,paid:{...option.paid},time:Date.now()});
    option.gearKey=key
   }catch(e){
    if(!e.publicMessage)throw e;

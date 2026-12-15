@@ -126,21 +126,30 @@ const marketCore=(()=>{
   return {key,min,official,current,aps,reason}
  }
  // Respect model order. A failed network request cannot prove that a listing was sold.
- async function confirmStock(result,check){
-  const lost=new Set(),slots=new Set();
+ async function confirmStock(result,check,all=false){
+  const lost=new Set(),slots=new Set(),confirmed=[],seen=new Set();
+  const key=q=>JSON.stringify([q.listing,q.queryId,q.currency,q.price,q.fingerprint]);
   for(const [i,option] of [result,...(result.alternatives||[]).slice(0,2)].entries()){
    if(option.items.some(x=>lost.has(x.listing)))continue;
-   const queries=option.items.map(({listing,queryId,currency,price,fingerprint})=>({recheck:true,listing,queryId,currency,price,fingerprint}));
-   const rows=await check(queries,i);
+   const queries=option.items.filter(x=>!all||!seen.has(key(x))).map(({listing,queryId,currency,price,fingerprint})=>({recheck:true,listing,queryId,currency,price,fingerprint}));
+   const rows=queries.length?await check(queries,i):[];
    if(!Array.isArray(rows)||rows.length!==queries.length)throw Error('库存复核响应不完整，已停止。');
    let ok=true;
-   for(const {listing,queryId,slot,fingerprint} of option.items){
+   for(const item of option.items){
+    if(all&&seen.has(key(item)))continue;
+    const {listing,queryId,slot,fingerprint}=item;
     const row=rows.find(x=>x?.listing===listing&&x.queryId===queryId);
     if(typeof row?.available!=='boolean')throw Error('市集未能确认库存，请重新查询。');
     if(fingerprint&&!row.checked)throw Error('无法确认装备属性，请重新加载市集扩展并刷新官方页面。');
     if(!row.available){lost.add(listing);slots.add(slot);ok=false}
+    else seen.add(key(item))
    }
-   if(ok)return {option,changed:[...slots]}
+   if(ok&&!all)return {option,changed:[...slots]};
+   if(ok)confirmed.push(option)
+  }
+  if(all){
+   const valid=confirmed.filter(o=>!o.items.some(x=>lost.has(x.listing)));
+   return {option:valid[0]||null,confirmed:valid,changed:[...slots]}
   }
   return {option:null,changed:[...slots]}
  }
