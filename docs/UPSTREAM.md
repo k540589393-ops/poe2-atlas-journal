@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 市集类别、武器秒伤、交易查询和词缀合并 | [Exiled Exchange 2 · dc2a099b](https://github.com/Kvan7/Exiled-Exchange-2/blob/dc2a099b925dd3812540d1cf4188a3da0a8f68ea/renderer/src/web/price-check/trade/pathofexile-trade.ts) · [MIT 声明](../EE2-NOTICE.txt) | 生成器从锁定版本读取武器类别与秒伤条件，按国服名称、装备字段及词缀 ID 生成项目数据。浏览器扩展适配腾讯登录页和国服三币种查询。 |
 | 物品文本复制 | [poe-trade2text · 6a056199](https://github.com/intGus/poe-trade2text/tree/6a056199da7aba7bf85b55e020bf83acf6dac7e3) · [MIT 声明](../trade-export/LICENSE.txt) | 保留手动复制辅助功能，自动联查使用官方返回的物品结构。 |
-| 宝石与天赋资料 | [Path of Building Community · v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) · [许可说明](../POB-NOTICE.txt) | 当前复用宝石与天赋资料。导入 WeGame 数据、中文名称和国服版本匹配由手记处理。尚未接入完整伤害引擎。 |
+| 宝石与天赋资料 | [Path of Building Community · v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) · [许可说明](../POB-NOTICE.txt) | 当前复用宝石与天赋资料。导入 WeGame 数据、中文名称和国服版本匹配由手记处理。独立 PoB2 计算入口见下文。 |
 
 ### 国服验证
 
@@ -20,12 +20,12 @@
 
 单件报价与整套复核共用现有扩展和国服搜索、取回挂单的接口。单件查价工具没有覆盖整套的独立币种预算、装备需求和替代组合，手记只补充这些校验。每次刷新都查询当前数据，不缓存库存结论。国服网页样本与模拟扩展响应的验证范围见[验收记录](../ROADMAP.md#验收记录)。
 
-## 已评估，尚未集成
+## 可选引擎与候选项目
 
 | 用途 | 候选 | 当前取舍 |
 | --- | --- | --- |
-| v1.6 计算引擎 | [PoB2 HeadlessWrapper · 3d6df1a6](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/HeadlessWrapper.lua) · [许可](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/LICENSE.md) | 首选现有引擎提供计算。已确认上游提供构筑 XML 和角色 JSON 入口。下一步核对 WeGame 与引擎字段、游戏版本、依赖许可和可重复运行的基准构筑。 |
-| v1.6 至 v1.8 计算服务与优化 | [FabricioCasali/path-of-building-2-mcp · 3432c48c](https://github.com/FabricioCasali/path-of-building-2-mcp/tree/3432c48c65cbd9351207c18a7d4d674da6478882) · [MIT](https://github.com/FabricioCasali/path-of-building-2-mcp/blob/3432c48c65cbd9351207c18a7d4d674da6478882/LICENSE) | 已读 Python 引擎适配、Lua 入口、装备模拟和辅助及符文优化模块。优先验证作为服务提供 MCP 工具的可行性。上游依赖 Docker 和 LuaJIT，需核对 Windows 部署、触发技能与召唤物输出。 |
+| v1.6 计算引擎 | [PoB2 HeadlessWrapper · 3d6df1a6](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/HeadlessWrapper.lua) · [许可](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/LICENSE.md) | 通过 [安装器](../tools/setup-pob.cjs) 获取 v0.26.0，校验源包并保留许可和运行库。复用 XML 导入、1_0 天赋树、清图和首领的伤害及防御计算。未打包上游二进制，国服词缀和 WeGame 自动转换待验。 |
+| v1.6 至 v1.8 计算服务与优化 | [FabricioCasali/path-of-building-2-mcp · 3432c48c](https://github.com/FabricioCasali/path-of-building-2-mcp/tree/3432c48c65cbd9351207c18a7d4d674da6478882) · [MIT](https://github.com/FabricioCasali/path-of-building-2-mcp/blob/3432c48c65cbd9351207c18a7d4d674da6478882/LICENSE) | 安装时读取上游 MIT 许可与 Lua 驱动，保留原件。复用 import_build、calc_stats、get_defenses 和 set_gem。原接口没有同一构筑的双场景对比，在其主循环前加入本项目的 compare.lua。Windows 不依赖 Docker，使用 PoB2 随附的 LuaJIT 与自编译的最小宿主。试算范围与误差见[使用说明](POB.md)。 |
 | 候选 MCP 接口 | [zgrummons/pob2-mcp · 6442b0b3](https://github.com/zgrummons/pob2-mcp/tree/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec) · [GPL-3.0](https://github.com/zgrummons/pob2-mcp/blob/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec/LICENSE) | 备选独立服务。需检查接口、运行依赖和分发条件，目前没有复制或打包其代码。 |
 
 ## 以后新增记录

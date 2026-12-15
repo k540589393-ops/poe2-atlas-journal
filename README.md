@@ -133,6 +133,8 @@
 
 ## 属性与 DPS 试算
 
+**主分支试验功能**　可选安装 [PoB2 计算引擎](docs/POB.md)，使用 PoB2 导出码比较升一级、生命和抗性净变化对清图与标准首领的影响。该入口不读取 WeGame 角色，候选版下载包暂未包含。
+
 - 在 **市集 → 天赋补属性** 中，每个过路属性点按 5 点算。上面的戒指换好后，再投 1 个智慧点，智慧就能从 113 增至 118，超过 116 的门槛。改点时原属性填负数、新属性填正数，核对警告后点「应用到筛选和 AI 分析」。请在游戏中确认天赋路线、可用点数及装备和技能需求。
 - 打开 **技能搭配 → DPS 试算**，手动录入每个单位的 DPS，或平均每次命中伤害与每秒有效命中次数。持续 DPS 等于单个单位的 DPS 乘以单位数和有效输出时间比例。整队合计填 1 个单位，已计停手时间填 100%。点「复制当前值并比较」，在相同目标和增益下改候选值。仅比较所选来源，角色数据变化后请重新核对。
 
@@ -179,12 +181,12 @@
 
 ## 在其他 AI 客户端使用 MCP
 
-支持本机 stdio 的 MCP 客户端可通过 `node mcp.cjs` 调用五个只读工具，分别用于整理构筑数据、查询宝石、比较持续 DPS、生成国服市集链接和计算天赋路线。新增的 `passive_route` 可查询通往目标节点的路径及所需点数。默认可用示例或传入数据，读取指定本机档案需在启动时显式授权。工具本身不调用模型，客户端及其模型可能收到计算结果。接入方法和可见数据见 [MCP 使用说明](docs/MCP.md)。
+支持本机 stdio 的 MCP 客户端可通过 `node mcp.cjs` 调用六个只读工具，分别用于整理构筑数据、查询宝石、比较持续 DPS、运行 PoB2 试算、生成国服市集链接和计算天赋路线。新增的 `passive_route` 可查询通往目标节点的路径及所需点数。默认可用示例或传入数据，读取指定本机档案需在启动时显式授权。工具本身不调用模型，客户端及其模型可能收到计算结果。接入方法和可见数据见 [MCP 使用说明](docs/MCP.md)。
 
 ## 数据与项目说明
 
 服务仅监听 `127.0.0.1`。接口设置、角色分享标识、历史和分析缓存保存在 `profiles/`，问卷、导入攻略、分析结果与试算记录保存在浏览器本机存储。分享给朋友时请发送原始压缩包或仓库链接。反馈问题时请遮盖角色名、分享码和登录信息。
 
-运行 `node --test test/*.test.cjs` 可离线测试示例与输入筛选。`node update-gems.cjs` 从固定的 [PoB Community v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) 数据生成宝石摘要，见 [来源声明](POB-NOTICE.txt)。装备比较和交易筛选参考 [PoBR](https://github.com/ackness/pobr) 与 [Exiled Exchange 2](https://github.com/kvan7/Exiled-Exchange-2)。本项目不执行完整 PoB 模拟。
+运行 `node --test test/*.test.cjs` 可离线测试示例与输入筛选。`node update-gems.cjs` 从固定的 [PoB Community v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) 数据生成宝石摘要，见 [来源声明](POB-NOTICE.txt)。装备比较和交易筛选参考 [PoBR](https://github.com/ackness/pobr) 与 [Exiled Exchange 2](https://github.com/kvan7/Exiled-Exchange-2)。WeGame 默认流程不执行完整 PoB 模拟。
 
 非官方玩家项目，与游戏开发商、发行商及 WeGame 无隶属关系。游戏数据、交易接口和赛季规则可能随版本变化。赛季章节附有资料链接，包括 [1.0 版本说明](https://pathofexile2.com/news/683) 和 [流亡 2 编年史](https://poe2db.tw/cn/Conquerors_of_Wraeclast_league)。

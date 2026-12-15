@@ -33,13 +33,14 @@
 
 启动参数固定一个档案，工具不提供列举或切换档案的接口。MCP 不连接游戏、WeGame 或 AI 接口。角色名、分享码、历史记录及图片地址不进入计算结果。**客户端及它使用的模型可能收到你的职业、装备、技能、已点天赋和自填内容，也可能按其配置计费。** 不要在备注、攻略或工具参数中输入账号、分享链接、密钥等信息。只向可信客户端授权。
 
-## 五个工具
+## 六个工具
 
 | 工具 | 输入要点 | 结果与限制 |
 | --- | --- | --- |
 | `build_context` | `profile` 必填，可附 `strategy`、`targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
 | `passive_route` | 用 `query` 查关键词或 `targetId` 指定天赋。计算路径需要已同步的 `profile: "local"` 或手填职业和节点 | 返回候选及新增节点路径。候选超过一个时先选定目标。没有已点数据或同步失败时不规划加点。 |
 | `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。已收录机制时，facts.parts 给出每段词条，values.damagePct 是表列攻击倍率。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
+| `pob_compare` | 玩家提供的 PoB2 压缩 `code`，最多 8 万字符，另选 `upgrade` 或填写 `life`、`fire`、`cold`、`light`、`chaos` 净变化 | 需[安装可选引擎](POB.md)。返回普通怪与标准首领的主技能 DPS、有效生命、最大承伤及限制。导出码会经过所选客户端，建议先从构筑中移除私人笔记。 |
 | `compare_dps` | `mode` 为 `dps` 或 `hit`，填写 `current`，可附 `candidate` | 计算同类伤害来源的峰值和持续 DPS、变化量、变化百分比及追平原输出需要的有效时间占比。不会从装备猜出实际伤害。 |
 | `trade_search` | `{"slot":"Gloves","values":{"ice":30,"es":120},"price":3,"lvl":62,"league":"瓦尔克拉斯征服者"}` | 生成国服市集网址。`price` 是单件价格上限，`currency` 可选 `exalted`、`chaos`、`divine`，默认崇高石，`lvl` 是需求等级上限。副手默认法器，可传 `kind` 指定箭袋、盾牌或轻盾。不验证库存与成交价。 |
 

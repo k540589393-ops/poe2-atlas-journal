@@ -30,3 +30,10 @@
  #dpsTrial :is(label,legend){font-size:13px}
  #dpsTrial .dpsInputs label{display:flex;flex-direction:column;justify-content:end}
 }
+#pobTrial{margin:0 0 18px;overflow-wrap:anywhere;color:#c6d2d9;line-height:1.75;font-size:14px}
+#pobTrial summary{color:var(--gold);cursor:pointer;padding:16px 20px;font-size:15px}
+#pobTrial form{padding:0 20px 14px}
+#pobTrial fieldset{margin:12px 0;padding:12px;min-width:0;border:1px solid var(--edge);border-radius:8px}
+#pobTrial fieldset div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100px,100%),1fr));gap:10px}
+#pobTrial textarea,#pobTrial input[type=number]{display:block;margin-top:6px;padding:9px;width:100%;min-width:0;background:#0e1216;color:#f3ede3;border:1px solid #414d59;border-radius:6px}
+#pobTrial output{display:block;white-space:pre-line;margin-top:14px;line-height:1.9;color:#efdbac;font-variant-numeric:tabular-nums}

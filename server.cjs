@@ -71,7 +71,7 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Atlas-Version','1.5.0-rc.1');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -81,6 +81,15 @@ const server=http.createServer(async(req,res)=>{
  if(req.headers.host!==host+':'+port||(req.headers.origin&&req.headers.origin!==origin))return reject(403);
  const u=req.url==='/index.html?demo=1'?'/':/^\/\?(?:bd=[a-f0-9]{20}|demo=1)$/.test(req.url)?'/':req.url;
  const json=data=>{res.setHeader('Content-Type','application/json;charset=utf-8');res.end(JSON.stringify(data))};
+ if(u==='/api/pob/compare'){
+  if(req.method!=='POST')return reject(405);
+  if(req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  try{
+   let body='';req.setEncoding('utf8');
+   for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
+   return json(await require('./pob.cjs').compare(JSON.parse(body)))
+  }catch(e){return json({error:e.publicMessage||'试算请求格式错误。'})}
+ }
  if(['/api/ai-settings','/api/ai-settings/test','/api/poe2db'].includes(u)){
   if(req.headers['x-journal']!=='1')return reject(403);
   if(req.method==='GET'){

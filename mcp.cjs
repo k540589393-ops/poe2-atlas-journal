@@ -35,7 +35,10 @@ const trial=obj({dps:num(1e12,0,'number'),hit:num(1e12,0,'number'),rate:num(1000
 const scenario={mode:choice('dps','hit'),current:trial,candidate:trial};
 const stats=obj({...each(Object.keys(lookup.dataPoB.stat),num(999)),es:num(3000)},[]);
 const leagues=['瓦尔克拉斯征服者','瓦尔克拉斯征服者（专家）','永久','永久（专家）'];
+const pobCode={...text(80000,8),pattern:'^[A-Za-z0-9_+/=-]+$'};
 const tools=[
+ {name:'pob_compare',description:'用已安装的 PoB2 引擎试算普通怪与标准首领。仅接受玩家提供的 PoB2 压缩导出码，升级单一主动宝石或增减固定生命及抗性。不能当作国服实测或召唤总伤。',
+  inputSchema:obj({code:pobCode,upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
  {name:'build_context',description:'准备任意职业的面板、属性缺口、装备替换净收益和技能证据，供当前 AI 分析。demo 为示例，local 需要启动授权。points 为假设投入或退回的属性点数。不会请求模型。',
   inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,answers,strategy,road:text(100),lesson:text(100),
    guide:obj({title:text(100),text:text(8000,1)},['text']),
@@ -84,6 +87,11 @@ function validate(v,s,key){
  }else if(s.type==='string'&&typeof v==='string'){
   if(s.enum){if(s.enum.includes(v))return v}
   else if(v.trim().length>=s.minLength&&v.length<=s.maxLength){
+   if(s===pobCode){
+    if(!new RegExp(s.pattern).test(v))throw new Invalid('请使用 PoB2 压缩导出码。');
+    try{require('./pob.cjs').decode(v)}catch{throw new Invalid('PoB2 导出码无法验证。')}
+    return v
+   }
    if(/(?:https?:\/\/|#?\/share\/|[a-z\d_-]{40,}|(?:sk-|rk-|pk-|sess-|gh[pousr]_|github_pat_|AIza)[\w-]{6,}|Bearer\s+\S+|(?:api[_ -]?key|token|cookie|password|secret|share_code|密钥|令牌|密码|分享码)\s*[:=：]|[\x00-\x08\x0b\x0c\x0e-\x1f])/i.test(v))
     throw new Invalid('请移除链接、凭据和异常文本。');
    return v.trim()
@@ -172,6 +180,8 @@ const handlers={build_context:buildContext,gem_lookup:gemLookup,compare_dps:comp
 function execute(tool,args,id){
  try{
   if(!tool)throw new Invalid('未知工具。');
+  if(tool.name==='pob_compare')return require('./pob.cjs').compare(validate(args,tool.inputSchema,tool.name))
+   .catch(e=>({error:e.publicMessage||'PoB2 计算未完成。'}));
   return handlers[tool.name](validate(args,tool.inputSchema,tool.name),id)
  }catch(e){return {error:e instanceof Invalid?e.message:'计算失败，请确认输入和本地资料版本。'}}
 }
@@ -185,7 +195,7 @@ const prefix='io.modelcontextprotocol/';
 function rpcError(id,code,message,data){return {jsonrpc:'2.0',id,error:{code,message,...(data?{data}:{})}}}
 function session(profileId){
  let phase='new';
- return request=>{
+ return async request=>{
   if(!plain(request)||request.jsonrpc!=='2.0'||typeof request.method!=='string')return rpcError(null,-32600,'Invalid Request');
   const {method,id,params={}}=request;
   if(!Object.hasOwn(request,'id')){
@@ -219,7 +229,7 @@ function session(profileId){
   if(method!=='tools/call')return rpcError(id,-32601,'Method not found');
   const tool=tools.find(t=>t.name===params.name);
   if(!tool||('arguments' in params&&!plain(params.arguments)))return invalid();
-  const result=execute(tool,params.arguments||{},profileId);
+  const result=await execute(tool,params.arguments||{},profileId);
   return success(result.error?{isError:true,content:[{type:'text',text:result.error}]}:
    {content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result})
  }
@@ -234,7 +244,7 @@ async function serve(profileId){
   if(oversize)response=rpcError(null,-32600,'Request exceeds 96 KiB');
   else{
    const input=line.toString('utf8',0,used).trim();
-   if(input)try{response=dispatch(JSON.parse(input))}
+   if(input)try{response=await dispatch(JSON.parse(input))}
    catch(e){response=e instanceof SyntaxError?rpcError(null,-32700,'Parse error'):rpcError(null,-32603,'Internal error')}
   }
   used=0;oversize=false;

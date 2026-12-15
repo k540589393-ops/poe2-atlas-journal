@@ -1,4 +1,5 @@
 /profiles/
+/engines/
 /archive.json*
 .env*
 *.log
