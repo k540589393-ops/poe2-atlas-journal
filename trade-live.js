@@ -100,11 +100,14 @@ function initLivePanel(){
  form.oninput=()=>{read();f.key='';f.result='';f.status='';f.stock=null;$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
  async function recheck(status,verify){
   const {result,realm,records}=f.stock;
-  f.result='<button type="button" id="recheckStock" class="more">重试库存复核 · 不调用 AI</button>'+records;
+  f.result=records;
   const {option,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
    status(i?'原挂单已变化，正在复核替代组合…':'正在复核所选挂单的库存和原价…');
    const rows=await officialQuery({id:crypto.randomUUID(),league:realm,queries});verify();
    return rows
+  }).catch(err=>{
+   f.result='<button type="button" id="recheckStock" class="more">重试库存复核 · 不调用 AI</button>'+records;
+   throw err
   });
   const affected=changed.map(x=>slots[x]).join('、');
   if(!option)throw Error(affected+'挂单已变价或下架，没有通过复核的替代组合。请重新联查或查看官方搜索记录。');
