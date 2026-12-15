@@ -1,6 +1,7 @@
 'use strict';
 if(['http://127.0.0.1:18643','http://127.0.0.1:18642'].includes(location.origin)){
  document.documentElement.setAttribute('data-atlas-cn','1');
+ document.documentElement.setAttribute('data-atlas-stock','1');
  window.addEventListener('message',async e=>{
   if(e.source!==window||e.origin!==location.origin||e.data?.type!=='atlas-query-cn'||typeof e.data.id!=='string')return;
   const {id,queries,league}=e.data;

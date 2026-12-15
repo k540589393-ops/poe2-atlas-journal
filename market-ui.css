@@ -20,4 +20,6 @@
 .quoteGrid h3{margin:2px 0 8px;font-size:17px;color:#fff}
 .quoteGrid article a{display:inline-block;margin-top:12px}
 #singleCoin{width:auto;height:36px;padding:5px}
+.liveTrade label.liveOption{display:flex;align-items:flex-start;gap:8px;margin:9px 0;font-size:13px;color:#d1cbc1}
+.liveTrade .liveOption input{flex:none;width:16px;height:16px;margin:2px 0;accent-color:var(--gold)}
 @media(max-width:740px){.liveTrade .wallet{grid-template-columns:1fr 1fr;gap:8px}.liveStrip a{margin-left:0}.liveTrade .head,.numbers{flex-wrap:wrap;gap:8px}.liveTrade .head{height:auto}.liveTrade .gold{width:100%}}

@@ -2,11 +2,13 @@
 const coinNames={exalted:'崇高石',chaos:'混沌石',divine:'神圣石'};
 const coinUnits={exalted:'E',chaos:'C',divine:'D'};
 const coinText=obj=>Object.entries(obj).filter(([,n])=>n>0).map(([k,n])=>n+' '+coinNames[k]).join(' ＋ ');
-let liveState={busy:false,status:'',wallet:null,count:2,request:'',result:'',key:''};
-const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,pointCounts(),saved.interview]);
+let liveState={busy:false,status:'',wallet:null,count:2,request:'',relax:true,evidence:true,result:'',key:''};
+const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,pointCounts(),saved.interview,saved.dialog,guideInput(),dpsAdvice()]);
 function livePanel(){
  const f=liveState,valid=f.key===liveKey(),policy=marketPolicy();
- const kept=marketGear().filter(g=>!g.empty&&(marketBlock(g)||protect(g)||itemValues(g).minion||itemValues(g).spirit));
+ const {kept,allowed,group}=marketCore.liveGear(P,{vocation,marketGear,protect,itemValues},saved.strategy?.locked||[]);
+ const main=allowed.find(g=>['Weapon','Weapon2'].includes(g.slot));
+ const weaponHint=main?'可查主手 '+cleanText(main.kind)+'。':group==='auto'?'主武器组未确认，暂不查主手。':'主手受保护或类别不明，暂不查主手。';
  const onlineAPI=['responses','chat'].includes(aiSettingsUI.mode());
  const bridge=document.documentElement.dataset.atlasCn==='1';
  return `<section class="panel content liveTrade"><div class="head"><h2>${icon('market')} 国服市集 · 多件联查</h2><button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button></div>
@@ -16,7 +18,9 @@ function livePanel(){
  <label>同时更换<select name="quantity"><option value="2">两件</option><option value="3" ${f.count===3?'selected':''}>三件</option></select></label>
  ${Object.keys(coinNames).map(k=>`<label>${coinNames[k]} · ${coinUnits[k]}<input name="${k}" type="number" step="1" min="0" max="99999" placeholder="不查" value="${f.wallet?.[k]??(k==='exalted'?policy.budget??saved.price??10:'')}"></label>`).join('')}</div>
  <label>换装目标<input name="request" maxlength="120" placeholder="例如 保留两枚输出戒指，优先补电抗和智慧，鞋子至少 25 移速" value="${cleanText(f.request)}"></label>
- <small>崇高石另受单件 ${saved.price||10} E${policy.budget!=null?'、总额 '+policy.budget+' E':''} 限制。${kept.length?'本轮保护 '+kept.map(g=>slots[g.slot]).join('、')+'。':''}</small>
+ <label class="liveOption"><input type="checkbox" name="relax" ${f.relax?'checked':''}>缺货时仅降低该部位的起搜数值，自动重查一次。预算、装备类别和等级限制保持不变。</label>
+ <label class="liveOption"><input type="checkbox" name="evidence" ${f.evidence?'checked':''}>向所选模型提供已导入的攻略正文、近期问答与有效 DPS 试算（如有）。</label>
+ <small>${weaponHint}崇高石另受单件 ${saved.price||10} E${policy.budget!=null?'、总额 '+policy.budget+' E':''} 限制。${kept.length?'本轮保护 '+kept.map(g=>slots[g.slot]).join('、')+'。':''}</small>
  <div class="liveFooter"><button class="gold" ${!online||policy.budget===0?'disabled':''}>${f.busy?'正在联查…':'查询在售并让 AI 组装'}</button><small>最多调用两次所选 AI API，发送脱敏构筑、目标与候选属性和原价。只读查询，不购买。</small></div>
  </fieldset></form>
  <details ${(!bridge||!onlineAPI)&&!f.busy?'open':''}><summary>首次使用与数据范围</summary><p>在 Chrome 或 Edge 的扩展管理中开启开发者模式，选择「加载已解压的扩展程序」，选手记目录下的 trade-export 文件夹。刷新本页，在同一浏览器打开并登录国服市集。扩展通过官方页面发起查询，不向手记或 AI 提交登录凭据。</p><p>在「AI 接口设置」选择 Responses 或 Chat Completions。每个部位按每种启用的币种读取最多 8 个低价候选。结果只代表此次样本，购买前请回到市集核对属性、价格和库存。</p></details>
@@ -60,7 +64,7 @@ function initLivePanel(){
  const f=liveState;
  function read(){
   const data=Object.fromEntries(new FormData(form));
-  f.request=data.request;f.count=Number(data.quantity);
+  f.request=data.request;f.relax=!!data.relax;f.evidence=!!data.evidence;f.count=Number(data.quantity);
   f.wallet=Object.fromEntries(Object.keys(coinNames).map(k=>[k,data[k]||'']))
  }
  form.oninput=()=>{read();f.key='';f.result='';f.status='';$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
@@ -76,6 +80,7 @@ function initLivePanel(){
    if(!hasSync)throw Error('请先立即同步角色。');
    if(!['responses','chat'].includes(aiSettingsUI.mode()))throw Error('请先在 AI 接口设置中选择 Responses 或 Chat Completions。');
    if(document.documentElement.dataset.atlasCn!=='1')throw Error('未检测到扩展，请按上方说明加载 trade-export 后刷新。');
+   if(document.documentElement.dataset.atlasStock!=='1')throw Error('请重新加载 1.1.0 或更新的市集扩展，刷新手记和国服市集页后再试。');
    const wallet=Object.fromEntries(Object.entries(f.wallet).map(([k,v])=>[k,Number(v)]));
    if(!Object.values(wallet).some(Boolean))throw Error('请至少填写一种通货的预算。');
    form.querySelector('fieldset').disabled=true;
@@ -83,14 +88,30 @@ function initLivePanel(){
    await officialQuery({id:crypto.randomUUID(),queries:[],league:league()});verify();
    status('1 / 3　AI 正在按角色和预算拆分条件…');
    const info=coachInput();
-   const plan=await livePost({phase:'plan',hash,settingsRevision:aiSettingsRevision(),strategy:info.strategy,answers:{...info.answers,备注:f.request||info.answers?.备注},points:info.points,targets:info.targets,count:f.count,wallet,league:league()});
+   const evidence=f.evidence?{guide:info.guide,dialog:info.dialog,dps:info.dps}:{};
+   const plan=await livePost({phase:'plan',hash,settingsRevision:aiSettingsRevision(),strategy:info.strategy,answers:{...info.answers,备注:[f.request,info.answers?.备注].filter(Boolean).join('。')},points:info.points,targets:info.targets,count:f.count,wallet,league:league(),relax:f.relax,...evidence});
    verify();status('2 / 3　'+plan.why+'　正在查国服官方市集，共 '+plan.queries.length+' 组筛选。');
-   const batches=await officialQuery(plan);verify();
-   f.result='<details><summary>官方搜索记录</summary>'+plan.queries.map((q,i)=>'<p>'+slots[q.slot]+'　'+(q.key==='totalEle'?'总元素抗性':tradeNames[q.key])+' ≥ '+q.min+'　≤ '+q.price+' '+coinNames[q.currency]+'　·　'+Number(batches[i].total)+' 条　'+stockLink(plan.league,batches[i].queryId)+'</p>').join('')+'</details>';
-   status('3 / 3　正在按实际在售词缀与原价比较方案…');
-   const result=await livePost({phase:'choose',id:plan.id,batches,hash,settingsRevision:aiSettingsRevision()});
-   verify();f.result=showCombination(result,plan.league)+f.result;
-   status('国服市集查询完成　'+stamp(Date.now(),true))
+   async function run(batchPlan,round){
+    const batches=await officialQuery(batchPlan);verify();
+    f.result+='<details><summary>'+round+'</summary>'+batchPlan.queries.map((q,i)=>'<p>'+slots[q.slot]+'　'+(q.key==='totalEle'?'总元素抗性':marketCore.weaponLabels[q.key]||tradeNames[q.key])+' ≥ '+q.min+'　≤ '+q.price+' '+coinNames[q.currency]+'　·　'+Number(batches[i].total)+' 条　'+stockLink(batchPlan.league,batches[i].queryId)+'</p>').join('')+'</details>';
+    status('3 / 3　正在按实际在售词缀与原价比较方案…');
+    const result=await livePost({phase:'choose',id:batchPlan.id,batches,hash,settingsRevision:aiSettingsRevision()});
+    verify();return result
+   }
+   let result=await run(plan,'官方搜索记录');
+   if(result.retry){
+    status('部分部位没有挂单，保持预算和类别，放宽起搜值重查…');
+    result=await run(result.retry,'放宽后的搜索记录')
+   }
+   if(result.items?.length){
+    status('正在复核所选挂单的库存和原价…');
+    const queries=result.items.map(({listing,queryId,currency,price})=>({recheck:true,listing,queryId,currency,price}));
+    const rows=await officialQuery({id:crypto.randomUUID(),league:plan.league,queries});verify();
+    const lost=result.items.filter(({listing,queryId})=>!rows.some(x=>x.listing===listing&&x.queryId===queryId&&x.available===true));
+    if(lost.length)throw Error(lost.map(x=>slots[x.slot]).join('、')+'挂单已变价、下架或无法复核，本轮组合已撤回。请重新联查或查看官方搜索记录。')
+   }
+   f.result=showCombination(result,plan.league)+f.result;
+   status('国服市集查询完成　'+stamp(Date.now(),true)+(result.items?.length?'　已复核库存及原价，购买前请再次确认。':''))
   }catch(err){status(err.name==='TimeoutError'?'API 超时，未生成采购建议。':err.message)}
   finally{f.busy=false;if($('#liveForm')){$('#liveForm').querySelector('fieldset').disabled=false;$('#liveForm .gold').textContent='查询在售并让 AI 组装'}}
  }

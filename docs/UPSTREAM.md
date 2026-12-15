@@ -1,0 +1,29 @@
+# 上游项目复用记录
+
+每项新能力优先寻找成熟实现。记录所用版本、许可证、适配原因和测试结果。优先通过现成接口接入。已有工具能算出的数值，由工具提供给 AI。
+
+## 已采用
+
+| 用途 | 来源 | 复用方式与边界 |
+| --- | --- | --- |
+| 市集类别、武器秒伤、交易查询和词缀合并 | [Exiled Exchange 2 · dc2a099b](https://github.com/Kvan7/Exiled-Exchange-2/blob/dc2a099b925dd3812540d1cf4188a3da0a8f68ea/renderer/src/web/price-check/trade/pathofexile-trade.ts) · [MIT 声明](../EE2-NOTICE.txt) | 生成器从锁定版本读取武器类别与秒伤条件，按国服名称、装备字段及词缀 ID 生成项目数据。浏览器扩展适配腾讯登录页和国服三币种查询。 |
+| 物品文本复制 | [poe-trade2text · 6a056199](https://github.com/intGus/poe-trade2text/tree/6a056199da7aba7bf85b55e020bf83acf6dac7e3) · [MIT 声明](../trade-export/LICENSE.txt) | 保留手动复制辅助功能，自动联查使用官方返回的物品结构。 |
+| 宝石与天赋资料 | [Path of Building Community · v0.25.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data) · [许可说明](../POB-NOTICE.txt) | 当前复用宝石与天赋资料。导入 WeGame 数据、中文名称和国服版本匹配由手记处理。尚未接入完整伤害引擎。 |
+
+### 国服验证
+
+在项目目录运行 `node tools/sync-trade-fields.cjs --check`。脚本只读取上游源码文本和国服[筛选目录](https://poe.game.qq.com/api/trade2/data/filters)、[词缀目录](https://poe.game.qq.com/api/trade2/data/stats)，无需登录或发送角色资料。直接读取 GitHub 源码失败时使用已安装的 GitHub CLI。若发现变动，核对匹配关系后使用 `--write` 重新生成并查看差异。目录对应关系无法确认时停止生成。玩家运行手记时无需执行此脚本。
+
+2026-12-15 验证了 17 类主武器的分类标识、3 种武器秒伤字段和 4 条输出词缀。目录中存在该字段，仍需通过国服实际在售物品核对该类物品能否出现该词缀。多件换装的锁定部位、技能需求、预算和二次缺货检查针对玩家的整套组合，单件查价工具无法代替这些验证。
+
+## 已评估，尚未集成
+
+| 用途 | 候选 | 当前取舍 |
+| --- | --- | --- |
+| v1.6 计算引擎 | [PoB2 HeadlessWrapper · 3d6df1a6](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/HeadlessWrapper.lua) · [许可](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/LICENSE.md) | 首选现有引擎提供计算。已确认上游提供构筑 XML 和角色 JSON 入口。下一步核对 WeGame 与引擎字段、游戏版本、依赖许可和可重复运行的基准构筑。 |
+| v1.6 至 v1.8 计算服务与优化 | [FabricioCasali/path-of-building-2-mcp · 3432c48c](https://github.com/FabricioCasali/path-of-building-2-mcp/tree/3432c48c65cbd9351207c18a7d4d674da6478882) · [MIT](https://github.com/FabricioCasali/path-of-building-2-mcp/blob/3432c48c65cbd9351207c18a7d4d674da6478882/LICENSE) | 已读 Python 引擎适配、Lua 入口、装备模拟和辅助及符文优化模块。优先验证作为服务提供 MCP 工具的可行性。上游依赖 Docker 和 LuaJIT，需核对 Windows 部署、触发技能与召唤物输出。 |
+| 候选 MCP 接口 | [zgrummons/pob2-mcp · 6442b0b3](https://github.com/zgrummons/pob2-mcp/tree/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec) · [GPL-3.0](https://github.com/zgrummons/pob2-mcp/blob/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec/LICENSE) | 备选独立服务。需检查接口、运行依赖和分发条件，目前没有复制或打包其代码。 |
+
+## 以后新增记录
+
+填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

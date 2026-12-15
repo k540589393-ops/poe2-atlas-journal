@@ -26,13 +26,23 @@
   if(!leagues.includes(league)||!Array.isArray(queries)||!queries.length||queries.length>9)throw Error('区服或查询数量无效。');
   if(next-Date.now()>5000)throw Error('市集限流冷却中，请稍后再试。');
   const batches=[];
+  if(queries.some(q=>q?.recheck)){
+   if(queries.length>3||queries.some(q=>q?.recheck!==true||!/^[\w-]{1,128}$/.test(q.queryId||'')||!/^[\w-]{6,160}$/.test(q.listing||'')||!allowed.includes(q.currency)||!Number.isFinite(q.price)||q.price<=0))throw Error('复核参数错误。');
+   for(const {listing,queryId,currency,price} of queries){
+    const rows=await request('fetch/'+listing+'?query='+queryId);
+    const row=rows.result.find(x=>x?.id===listing&&x.item),offer=row?.listing?.price;
+    batches.push({listing,queryId,available:!!offer&&offer.currency===currency&&Number(offer.amount)===price})
+   }
+   return {batches}
+  }
   for(const {query,currency,price} of queries){
    const filter=query?.filters?.trade_filters?.filters?.price;
    if(query?.status?.option!=='securable'||!allowed.includes(currency)||filter?.option!==currency||filter.max!==price||!Number.isInteger(price)||price<1||JSON.stringify(query).length>2500)throw Error('市集查询校验失败。');
    const data=await request('search/poe2/'+encodeURIComponent(league),query);
    if(!/^[\w-]{1,128}$/.test(data.id||''))throw Error('官方搜索没有返回有效编号。');
    const ids=data.result.filter(id=>typeof id==='string'&&/^[\w-]{6,160}$/.test(id)).slice(0,8);
-   const batch={queryId:data.id,total:Number(data.total)||0,items:[]};
+   if(!ids.length&&(data.result.length||data.total!==0))throw Error('无法确认市集是否缺货，请核对登录状态与返回格式。');
+   const batch={queryId:data.id,total:Number(data.total)||ids.length,items:[]};
    batches.push(batch);
    if(!ids.length)continue;
    const rows=await request('fetch/'+ids.join(',')+'?query='+data.id);
