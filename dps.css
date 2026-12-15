@@ -37,3 +37,6 @@
 #pobTrial fieldset div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100px,100%),1fr));gap:10px}
 #pobTrial textarea,#pobTrial input[type=number]{display:block;margin-top:6px;padding:9px;width:100%;min-width:0;background:#0e1216;color:#f3ede3;border:1px solid #414d59;border-radius:6px}
 #pobTrial output{display:block;white-space:pre-line;margin-top:14px;line-height:1.9;color:#efdbac;font-variant-numeric:tabular-nums}
+#pobTrial .pobSource:not(:empty){background:#11181f;border-left:2px solid #b69a6b;padding:10px 16px;margin-bottom:14px}
+#pobTrial select{display:block;max-width:100%;width:100%;padding:8px;background:#0e1216;color:#f3ede3;border:1px solid #414d59;border-radius:6px;margin:5px 0 10px}
+#pobTrial .pobSource summary{padding:6px 0}

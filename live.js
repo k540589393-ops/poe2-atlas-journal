@@ -291,7 +291,7 @@ function coachInput(){
  for(const k of ['int','str','dex','es','life','chaos'])if(saved[k]!=null)targets[k]=saved[k];
  const b=routeState();
  const g=guideInput();
- return {strategy:saved.strategy||{},hash,dialog:saved.dialog||[],guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
+ return {pobKey:typeof currentPobKey==='function'?currentPobKey():undefined,strategy:saved.strategy||{},hash,dialog:saved.dialog||[],guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
 }
 function activeAdvice(){
  const a=saved.analysis;
@@ -302,6 +302,7 @@ function coachLink(){
  return `<a href="#coach" class="coachLink">${icon('coach')} ${coachPending?'AI 正在分析':a?'AI 方案 · 查看完整分析':coachError?'本地规则 · AI 暂不可用':saved.analysis?'本地规则 · 构筑或目标已变化':'导入攻略 · 让 AI 分析下一步'} ${icon('next')}</a>`
 }
 function scheduleCoach(){
+ if(typeof currentPobKey==='function'&&currentPobKey())return;
  if(olderService||typeof buildDraft==='undefined'||buildDraft||!saved.strategy)return;
  if(saved.autoRevision!==aiSettingsRevision()||saved.lastAIHash===hash||!saved.autoCoach||!saved.interview||activeAdvice()||coachPending||document.hidden||coachDraft||!hasSync)return;
  const key=JSON.stringify(coachInput());if(coachTried===key)return;
@@ -391,6 +392,7 @@ function coach(){
  <button class="gold" type="submit" ${!online||olderService?'disabled':''}>${coachPending?'AI 正在分析…':olderService?'需重启本机服务':demo?'导入真实构筑后可用':report?'更新分析':'生成提升计划'}</button>
  </fieldset></form>
  <div class="report" id="coachReport">
+ ${typeof currentPobKey==='function'&&currentPobKey()?'<p>已附加本次 PoB2 试算。手动提交时会发送技能、面板、改动与场景结果，不包含导出码。<button type="button" class="more" onclick="linkedPob=null;paintCoach()">移除试算</button></p>':''}
  ${olderService?'<p class="aiError" role="status">'+serviceNotice+'</p>':''}
  <div id="skillEvidence"></div>
  ${coachError?`<p class="aiError" role="alert">${cleanText(coachError)}</p>`:''}

@@ -1,11 +1,18 @@
 'use strict';
+let linkedPob=null;
+function currentPobKey(){
+ return linkedPob&&linkedPob.id===identity&&linkedPob.hash===hash?linkedPob.key:undefined
+}
 function pobPanel(){
  const fields=[['life','生命',2000],['fire','火抗',150],['cold','冰抗',150],['light','电抗',150],['chaos','混抗',150]];
  return `<details id="pobTrial" class="panel">
   <summary><strong>PoB2 构筑对比</strong>　普通怪与标准首领 · 试验功能</summary>
   <form onsubmit="runPobTrial(event)" oninput="this.querySelector('output').replaceChildren()">
-   <p>此项单独使用 PoB2 v0.26.0。请在 PoB2 选好主技能、武器组和常驻增益，再导出构筑。这里不会读取或覆盖当前 WeGame 角色。</p>
-   <label>PoB2 导出码或 XML<textarea name="code" rows="3" required maxlength="600000" spellcheck="false" autocomplete="off" placeholder="仅粘贴自己信任的构筑。数据只在本机计算，不保存到手记。"></textarea></label>
+   <p>使用 PoB2 v0.26.0 比较同一构筑的两种配置。可转换当前同步的角色，或粘贴自己的 PoB2 导出码。不会覆盖角色或自动发送给 AI。</p>
+   <button type="button" class="more" onclick="importPobProfile(this)" ${online&&hasSync?'':'disabled'}>从当前 WeGame 角色生成</button>
+   <p>转换将重新核对 WeGame 分享数据，仅向本机离线转换器提供游戏属性。首次请在手记目录运行 <code>node tools/setup-converter.cjs</code>。演示档案不支持转换。</p>
+   <div class="pobSource" aria-live="polite"></div>
+   <label>PoB2 导出码或 XML<textarea name="code" rows="3" oninput="resetPobImport(this.form)" required maxlength="600000" spellcheck="false" autocomplete="off" placeholder="仅粘贴自己信任的构筑。数据只在本机计算，不保存到手记。"></textarea></label>
    <fieldset><legend>拟议改动</legend>
    <label><input type="checkbox" name="upgrade" checked> 主技能宝石升一级</label>
    <p>填写固定属性的净变化，减少请填负数。抗性填百分点。留空表示不变。</p>
@@ -16,24 +23,105 @@ function pobPanel(){
    <p>首次使用请在手记目录运行 <code>node tools/setup-pob.cjs</code> 安装可选引擎，需 Windows x64，下载约 428 MB。</p>
   </form></details>`
 }
+function resetPobImport(form){
+ form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
+}
+async function importPobProfile(button){
+ const form=button.form,box=form.querySelector('.pobSource'),code=form.elements.code;
+ const start=hash,id=identity;
+ if(button.disabled||!online||!hasSync)return;
+ if(code.value&&!confirm('生成成功后将替换这里的 PoB2 导出码，继续吗？'))return;
+ button.disabled=true;code.readOnly=true;form.querySelector('.gold').disabled=true;
+ const status=document.createElement('p');status.textContent='正在核对 WeGame 角色与珠宝，并在本机转换…';box.prepend(status);
+ try{
+  const res=await fetch('/api/pob/wegame/'+id,{method:'POST',headers:{'X-Journal':'1','Content-Type':'application/json'},body:JSON.stringify({hash:start}),signal:AbortSignal.timeout(60000)});
+  if(!res.ok)throw Error();
+  const r=await res.json();
+  if(!form.isConnected)return;
+  if(r.error){status.textContent=r.error;return}
+  if(!hasSync||id!==identity||start!==hash||r.hash!==hash){status.textContent='角色状态已变化，请重新同步。';return}
+  resetPobImport(form);
+  linkedPob=null;
+  form.snapshot={id,hash:start,life:P.life,es:P.es,mana:P.mana,str:P.str,dex:P.dex,int:P.int,spirit:P.spirit,res:[...P.res]};
+  code.value=r.code;
+  form.elements.upgrade.checked=false;
+  const {counts:c,actual:a}=r;
+  const info=document.createElement('p');
+  info.textContent=r.level+' 级 · '+r.converter+'　装备 '+c.gear+'/'+a.gear+'　技能组 '+c.groups+'/'+a.groups+'　宝石 '+c.gems+'/'+a.gems+'　天赋 '+c.tree+' ＋ 任务 '+(c.quest??'未知')+' / '+a.tree;
+  box.append(info);
+  function select(key,title,options,parent=box){
+   const label=document.createElement('label'),el=document.createElement('select');
+   label.textContent=title;el.name=key;el.required=true;
+   for(const [name,value] of options)el.add(new Option(name,String(value)));
+   label.append(el);parent.append(label);return el
+  }
+  select('group','主技能组',[['请选择用于比较的技能',''],...r.groups.filter(g=>g.enabled&&g.name).map(g=>[g.index+' · '+g.name+'（'+g.gems+' 颗）',g.index])]);
+  select('weaponSet','武器组',r.swap?[['请选择实际使用的武器组',''],['第一组',1],['第二组',2]]:[['第一组',1]]);
+  const note=document.createElement('p');
+  note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'灵体的具体变体和数量未确认，仅比较防御。':'')+'请核对光环和战役奖励。';
+  box.append(note);
+  if(r.rewards.length){
+   const detail=document.createElement('details'),heading=document.createElement('summary');
+   heading.textContent='核对战役奖励 · 只填写已确认的选择';detail.append(heading);
+   for(const reward of r.rewards){
+    select('reward_'+reward.key,reward.label,[['未知或未完成',''],...reward.options.map((o,i)=>[o,i+1])],detail).required=false
+   }
+   box.append(detail)
+  }
+  if(r.warnings.length){
+   const detail=document.createElement('details'),heading=document.createElement('summary');
+   heading.textContent='转换提示（'+r.warnings.length+'）';detail.append(heading);
+   for(const warning of r.warnings){const p=document.createElement('p');p.textContent=warning;detail.append(p)}
+   box.append(detail)
+  }
+ }catch{status.textContent='转换请求未完成，请检查本机服务和可选转换器。'}
+ finally{button.disabled=false;code.readOnly=false;form.querySelector('.gold').disabled=false}
+}
+function pobGaps(row,snapshot){
+ const p=row.pools,entries=[['生命',snapshot.life,p.Life],['护盾',snapshot.es,p.EnergyShield],['魔力',snapshot.mana,p.Mana],
+  ...['Str','Dex','Int','Spirit'].map((k,i)=>[['力量','敏捷','智慧','精魂'][i],snapshot[k.toLowerCase()],row.sheet?.[k]]),
+  ...['Fire','Cold','Lightning','Chaos'].map((k,i)=>[['火抗','冰抗','电抗','混抗'][i],snapshot.res[i],row.sheet?.[k+'Resist']])];
+ return entries.map(([k,w,e])=>k+' '+w+' / '+(Number.isFinite(e)?e+'（'+(e>w?'+':'')+(e-w)+'）':'未知')).join('　')
+}
 async function runPobTrial(event){
  event.preventDefault();
- const form=event.target,out=form.querySelector('output'),button=form.querySelector('button');
+ const form=event.target,out=form.querySelector('output'),button=form.querySelector('.gold'),load=form.querySelector('button[type=button]');
  if(button.disabled)return;
- const read=()=>JSON.stringify(Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,k==='code'?v:k==='upgrade'?true:Number(v)])));
+ const snapshot=form.snapshot;
+ const stale=()=>snapshot&&(!hasSync||hash!==snapshot.hash||identity!==snapshot.id);
+ if(stale()){out.textContent='导入后角色或同步状态已改变，请重新生成构筑。';return}
+ const read=()=>{
+  const data={};
+  if(snapshot){data.source={hash:snapshot.hash,id:snapshot.id};data.checkRewards=true}
+  for(const [k,v] of new FormData(form)){
+   if(k.startsWith('reward_')){if(v)(data.rewards??={})[k.slice(7)]=Number(v)}
+   else data[k]=k==='code'?v:k==='upgrade'?true:Number(v)
+  }
+  return JSON.stringify(data)
+ };
  const body=read();
- button.disabled=true;
+ button.disabled=true;load.disabled=true;
  out.textContent='PoB2 正在用相同装备和增益比较两个场景…';
  try{
   const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(42000)});
   if(!res.ok)throw Error();
   const r=await res.json();
   if(!form.isConnected||body!==read())return;
+  if(stale()){out.textContent='角色已变化，结果已丢弃。';return}
   if(r.error){out.textContent=r.error;return}
   const base=r.before.map,fmt=n=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:2}):'未覆盖';
   const pct=n=>Number.isFinite(n)?'（'+(n>0?'+':'')+fmt(n)+'%）':'';
   const rows=[(r.example?'内置测试样本 · ':'')+r.level+' 级 '+r.className+' · '+base.skill+' · 武器组 '+base.weaponSet+' · 天赋 '+(base.tree||'未知'),
    r.upgrade?'主动宝石 '+r.upgrade.from+' → '+r.upgrade.to+' 级':'宝石等级不变'];
+  if(r.baseline?.length)rows.push('两套均计入的战役奖励　'+r.baseline.join('、'));
+  if(r.calibration){
+   const {tested,matched,hints}=r.calibration;
+   rows.push('第四章奖励核对　'+tested+' 种假设中，'+matched+' 种与可见面板相符（生命容差 1）。建议核对 '+hints.join('、')+'。这只是推测，未自动勾选。')
+  }
+  if(snapshot){
+   rows[0]=rows[0].replace('Spectre: {0}',form.elements.group.selectedOptions[0].text);
+   rows.push('基准核对　WeGame / PoB2（引擎差值）',pobGaps(base,snapshot),'这里比较生效抗性。差异未核对前，请只参考相对变化。')
+  }
   for(const [scene,label] of [['map','普通怪'],['boss','标准首领']]){
    const a=r.before[scene],b=r.after[scene],d=r.delta[scene];
    rows.push(label+'　主技能 DPS　'+fmt(a.dps)+' → '+fmt(b.dps)+pct(d.dpsPct),
@@ -44,6 +132,17 @@ async function runPobTrial(event){
   if(r.hasCustomMods)rows.push('原构筑含自定义修正，已保留。');
   if(base.unsupported)rows.push('召唤、触发等特殊输出只比较防御。');
   rows.push(r.limits,r.engine);out.textContent=rows.join('\n')
+  if(snapshot&&r.evidenceKey){
+   linkedPob=null;
+   const action=document.createElement('button');
+   action.type='button';action.className='more';action.textContent='附到 AI 顾问 · 手动提交时发送试算摘要';
+   action.onclick=()=>{
+    if(stale()||body!==read()){out.textContent='输入已变化，请重新计算。';return}
+    linkedPob={id:identity,hash,key:r.evidenceKey};
+    location.hash='coach'
+   };
+   out.append(document.createElement('br'),action)
+  }
  }catch{if(body===read())out.textContent='引擎未响应，请检查安装并重启手记。'}
- finally{button.disabled=false}
+ finally{button.disabled=false;load.disabled=!online||!hasSync}
 }

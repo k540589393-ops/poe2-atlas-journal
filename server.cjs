@@ -15,15 +15,17 @@ async function fetchProfile(ep,id,code){
  const data=await res.json();if(data.result?.error_code!=0)throw Error('Unavailable share');
  return data;
 }
-async function read(code,expected){
+async function read(code,expected,forEngine=false){
  const {role}=await fetchProfile('GetRoleInfo',null,code);
  if(!role?.role_id||!role.name||(expected&&str(role.name)!==expected)||!(+role.level>0))throw Error('Unknown character');
- const [a,{equipments:gear},{skills},talents]=await Promise.all([...['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)),
-  require('./wegame-talents.cjs').readTalents(fetchProfile,role,code)]);
+ const tree=fetchProfile('GetTalentTree',role.role_id,code).catch(()=>null);
+ const [a,{equipments:gear},{skills},talents,jewels]=await Promise.all([...['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)),
+  require('./wegame-talents.cjs').readTalents(()=>tree,role,code),forEngine?fetchProfile('GetJewels',role.role_id,code):null]);
  const p={talents,hero:str(role.name),role:str(role.class_name),league:str(gear?.[0]?.league||skills?.[0]?.league),level:+role.level,life:+a.life,es:+a.energy_shield,mana:+a.mana,spirit:+a.spirit,str:+a.strength,dex:+a.dexterity,int:+a.intelligence,res:['fire','cold','lightning','chaos'].map(x=>+a[x+'_resistance']),def:[a.estimated_physical_damage_reduction,a.estimated_evasion_chance,a.block_chance].map(Number)};
  if(!p.life||!Array.isArray(gear)||!Array.isArray(skills)||![p.level,p.life,p.es,p.mana,p.spirit,p.str,p.dex,p.int,...p.res,...p.def].every(Number.isFinite))throw Error('Incomplete profile');
  p.gear=gear.map(g=>({slot:str(g.inventoryId),kind:str(g.properties?.[0]?.name),name:str(g.name||g.typeLine),base:str(g.typeLine),req:fmt(g.requirements),props:fmt(g.properties),mods:Object.keys(g).sort().filter(k=>k.endsWith('Mods')).flatMap(k=>g[k].map(m=>str(m.description||m))).filter(m=>!m.includes('羁绊')),runes:g.socketedItems?.map(s=>str(s.typeLine))||[],src:img(g.icon)})).sort((a,b)=>(a.slot+a.name).localeCompare(b.slot+b.name));
  p.skills=skills.map(g=>({name:str(g.baseType),level:str(g.properties?.find(o=>o.name==='等级')?.values?.[0]?.[0]),req:fmt(g.requirements),count:g.sockets?.length||0,supports:g.socketedItems?.map(s=>str(s.baseType))||[],src:img(g.gemSkill||g.icon)})).sort((a,b)=>a.name.localeCompare(b.name));
+ if(forEngine)return {profile:p,source:require('./wegame-pob.cjs').bundle(role,gear,skills,(await tree)?.talent_tree,jewels.jewel_data)};
  return p;
 }
 const storeDir=path.join(dir,'profiles');
@@ -74,20 +76,46 @@ const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.5.0-rc.1');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.6.0-alpha.1');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
  if(req.headers.host!==host+':'+port||(req.headers.origin&&req.headers.origin!==origin))return reject(403);
  const u=req.url==='/index.html?demo=1'?'/':/^\/\?(?:bd=[a-f0-9]{20}|demo=1)$/.test(req.url)?'/':req.url;
  const json=data=>{res.setHeader('Content-Type','application/json;charset=utf-8');res.end(JSON.stringify(data))};
+ const fromWeGame=u.match(/^\/api\/pob\/wegame\/(main|[a-f0-9]{20})$/);
+ if(fromWeGame){
+  if(req.method!=='POST')return reject(405);
+  if(req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  const card=profiles.get(fromWeGame[1]);if(!card)return reject(404);
+  try{
+   let body='';for await(const chunk of req){body+=chunk;if(body.length>256)return reject(413)}
+   const input=JSON.parse(body);
+   const result=await require('./wegame-pob.cjs').fromCard(card,input.hash,read,digest);
+   card.importedCode=digest([result.code,result.hash]);
+   card.pobGroups=result.groups;
+   card.lastPob=null;
+   return json(result)
+  }catch(e){return json({error:e.publicMessage||'读取 WeGame 角色或珠宝失败，请确认分享可用，再同步角色。'})}
+ }
  if(u==='/api/pob/compare'){
   if(req.method!=='POST')return reject(405);
   if(req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
   try{
    let body='';req.setEncoding('utf8');
    for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
-   return json(await require('./pob.cjs').compare(JSON.parse(body)))
+   const {source,...args}=JSON.parse(body);
+   const card=source?profiles.get(source.id):null;
+   const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
+   if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
+   const result=await require('./pob.cjs').compare(args,undefined,card?.archive.profile);
+   if(source){
+    if(!current())return json({error:'角色已变化，结果已丢弃。'});
+    const data=require('./wegame-pob.cjs').evidence(result,card.archive.profile,card.pobGroups.find(g=>g.index===result.before.map.group));
+    card.lastPob={data,hash:source.hash,key:digest([source.hash,data])};
+    result.evidenceKey=card.lastPob.key
+   }
+   return json(result)
   }catch(e){return json({error:e.publicMessage||'试算请求格式错误。'})}
  }
  if(['/api/ai-settings','/api/ai-settings/test','/api/poe2db'].includes(u)){
@@ -132,8 +160,9 @@ const server=http.createServer(async(req,res)=>{
    const settings=aiConfig.getSettings();
    if((input.settingsRevision||settings.source==='local')&&input.settingsRevision!==settings.revision)return json({error:'AI 接口设置已改变，请刷新页面核对。'});
    if(input.hash!==card.archive.hash)return json({error:'角色资料已更新，请同步后再试。'});
-   return json(await require('./ai.cjs').advise(card.archive,input,storeDir))
-  }catch(e){return json({error:'分析请求未完成，请检查本机服务。'})}
+   const proof=require('./wegame-pob.cjs').checkedEvidence(card,input.pobKey);
+   return json(await require('./ai.cjs').advise(card.archive,input,storeDir,proof))
+  }catch(e){return json({error:e.publicMessage||'分析请求未完成，请检查本机服务。'})}
  }
  if(u==='/profiles'&&req.method==='POST'){
   if(req.headers.origin!==origin||req.headers['x-journal']!=='1')return reject(403);

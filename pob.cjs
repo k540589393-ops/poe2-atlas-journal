@@ -4,6 +4,22 @@ const {inflateSync}=require('node:zlib');
 const root=path.join(__dirname,'engines','pob26');
 const example='<PathOfBuilding2><Build level="81" targetVersion="0_1" mainSocketGroup="1"/><Skills><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" level="17" quality="0" enabled="true"/></Skill></Skills></PathOfBuilding2>';
 const engine='Path of Building 2 v0.26.0 · 3d6df1a6 / MCP 3432c48c';
+// Display labels follow the option order in the pinned PoB2 QuestRewards.lua.
+// The engine applies the actual upstream option, never text supplied by a client.
+const rewards={
+ tribal:['Tribal Medicine','第四章 · 部族医术','全局护甲、闪避和能量护盾提高 30%','护甲抵御元素、偏斜与护盾充能提前'],
+ lightning:["Tawhoa's Test",'第四章 · 敏捷或电抗','敏捷 +5','闪电抗性 +5%'],
+ cold:["Tasalio's Test",'第四章 · 智慧或冰抗','智慧 +5','冰霜抗性 +5%'],
+ fire:["Ngamahu's Test",'第四章 · 力量或火抗','力量 +5','火焰抗性 +5%'],
+ pillars:['Seven Pillars','七柱奖励','所有元素抗性 +5%','移动速度提高 3%','全局防御提高 15%','存在范围提高 20%','冷却回复速度提高 12%','所有属性 +5','经验获取提高 5%，同时降低多项属性'],
+ venom:['Venom Draught','第三章 · 毒液','晕眩门槛提高 25%','元素异常门槛提高 30%','魔力再生提高 25%'],
+ charm:['Medallion','第二章 · 遗物','咒符充能获取提高 30%','咒符效果持续时间提高 30%'],
+ flask:['Goddess of Justice','第四章 · 药剂','生命药剂回复提高 30%','魔力药剂回复提高 30%']
+};
+function rewardOptions(xml){
+ const inputs=[...xml.matchAll(/<Input\s+name="quest([^"]+)"\s+string=""\s*\/>/g)].map(x=>x[1].replaceAll('&apos;',"'"));
+ return Object.entries(rewards).filter(([,v])=>inputs.some(k=>k.endsWith(v[0]))).map(([key,[,label,...options]])=>({key,label,options}))
+}
 const fields={life:['to maximum Life',2000],fire:['% to Fire Resistance',150],cold:['% to Cold Resistance',150],light:['% to Lightning Resistance',150],chaos:['% to Chaos Resistance',150]};
 function requireInput(ok,message){
  if(!ok)throw Object.assign(Error(message),{publicMessage:message})
@@ -24,8 +40,28 @@ function decode(code){
  return {xml,level}
 }
 function prepare(data){
- requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
- const {xml,level}=decode(data.code);
+ requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ let {xml,level}=decode(data.code);
+ const baseline=[];
+ if(data.rewards!==undefined){
+  requireInput(data.rewards&&typeof data.rewards==='object'&&!Array.isArray(data.rewards),'请核对战役奖励。');
+  const available=rewardOptions(xml);
+  for(const [key,index] of Object.entries(data.rewards)){
+   const reward=available.find(x=>x.key===key);
+   requireInput(reward&&Number.isInteger(index)&&index>0&&index<=reward.options.length,'战役奖励已指定或不在该构筑的可选项中。');
+   baseline.push({name:rewards[key][0],index,label:reward.options[index-1]})
+  }
+ }
+ if(data.group!==undefined){
+  requireInput(Number.isInteger(data.group)&&data.group>0&&data.group<=100,'请选择有效的主技能组。');
+  const group=Array.from(xml.matchAll(/<Skill\s([^>]*)>/g))[data.group-1];
+  requireInput(group&&/\benabled="true"/.test(group[1])&&/<Build\s[^>]*\bmainSocketGroup="\d+"/.test(xml)&&!xml.includes('mainSkillIndex="')&&(xml.match(/<SkillSet\s/g)||[]).length<=1,'此构筑不支持切换至该技能组，请在 PoB2 中选择。');
+  xml=xml.replace(/(<Build\s[^>]*\bmainSocketGroup=")\d+"/,(_,a)=>a+data.group+'"')
+ }
+ if(data.weaponSet!==undefined){
+  requireInput([1,2].includes(data.weaponSet)&&/<Items\s[^>]*\bweaponSet="/.test(xml)&&(xml.match(/<ItemSet\s/g)||[]).length===1,'无法确定该构筑的武器组。');
+  xml=xml.replace(/<(Items|ItemSet)\s[^>]*>/g,tag=>tag.replace(/\bweaponSet="\d+"/,'weaponSet="'+data.weaponSet+'"').replace(/\buseSecondWeaponSet="\w+"/,'useSecondWeaponSet="'+(data.weaponSet===2)+'"'))
+ }
  requireInput(data.upgrade===undefined||typeof data.upgrade==='boolean','请确认是否升级技能。');
  const mods=[],changes={upgrade:!!data.upgrade};
  for(const [k,[text,max]] of Object.entries(fields)){
@@ -35,28 +71,48 @@ function prepare(data){
   changes[k]=n;
   mods.push((n>0?'+':'')+n+(text.startsWith('%')?'':' ')+text)
  }
- requireInput(changes.upgrade||mods.length,'请至少选择一项改动。');
- return {changes,request:{id:1,cmd:'atlas_compare',level,xml,upgrade:changes.upgrade,mods:mods.join('\n')}}
+ requireInput(data.checkRewards===undefined||typeof data.checkRewards==='boolean','请核对战役奖励设置。');
+ const probe=data.checkRewards?rewardOptions(xml).filter(x=>['tribal','lightning','cold','fire'].includes(x.key)&&!data.rewards?.[x.key]).map(x=>rewards[x.key][0]):[];
+ requireInput(changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n')}}
 }
-function report(response,request,changes){
+function calibration(trials,probe,profile){
+ if(!probe.length||!profile||!Array.isArray(trials)||trials.length!==3**probe.length)return null;
+ const {life:Life,es:EnergyShield,mana:Mana,str:Str,dex:Dex,int:Int,spirit:Spirit,res}=profile;
+ const target={Life,EnergyShield,Mana,Str,Dex,Int,Spirit,FireResist:res?.[0],ColdResist:res?.[1],LightningResist:res?.[2],ChaosResist:res?.[3]};
+ const near=trials.filter(x=>typeof x.choice==='string'&&x.choice.length===probe.length&&/^[012]+$/.test(x.choice)&&Object.entries(target).every(([k,n])=>Number.isFinite(n)&&Number.isFinite(x.sheet?.[k])&&Math.abs(n-x.sheet[k])<=(k==='Life'?1:0)));
+ if(!near.length||near.some(t=>/^0+$/.test(t.choice)))return null;
+ const hints=[];
+ probe.forEach((name,i)=>{
+  const v=Number(near[0].choice[i]);
+  const entry=Object.values(rewards).find(a=>a[0]===name);
+  if(v&&entry&&near.every(x=>Number(x.choice[i])===v))hints.push(entry[v+1])
+ });
+ return hints.length?{tested:trials.length,matched:near.length,hints}:null
+}
+function report(response,request,changes,profile){
  const r=response?.result;
  requireInput(response?.ok&&response.id===1&&r?.level===request.level,response?.error==='gem'?'仅支持主技能组内唯一启用、可升至下一等级的主动宝石。可取消升一级后单独测试防御。':'PoB2 无法识别这份构筑或主技能，请在对应版本打开并重新导出。');
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
+ if(request.baseline?.length)requireInput(r.applied===request.baseline.length,'战役奖励未完整应用。请检查本机 PoB2 适配器版本。');
  const delta={},base=r.before?.map;
+ requireInput((request.group===undefined||base?.group===request.group)&&(request.weaponSet===undefined||base?.weaponSet===request.weaponSet),'引擎实际选用的技能组或武器组与指定值不同，已停止比较。');
  for(const [scene,enemy] of [['map','None'],['boss','Boss']]){
   const a=r.before?.[scene],b=r.after?.[scene];
   for(const row of [a,b]){
    requireInput(row?.enemy===enemy&&row.skillId&&row.skillId===base.skillId&&row.group===base.group&&row.weaponSet===base.weaponSet&&row.tree===base.tree&&Number.isFinite(row.pools?.Life),'试算结果不完整或主技能、武器组、天赋版本不一致。');
+   if(row.skillId==='SummonSpectrePlayer')row.unsupported=true;
    if(row.unsupported||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
   }
   const pct=(x,y)=>Number.isFinite(x)&&x>0&&Number.isFinite(y)?(y/x-1)*100:null;
   delta[scene]={dpsPct:pct(a.dps,b.dps),ehpPct:pct(a.pools.TotalEHP,b.pools.TotalEHP)}
  }
- return {engine,changes,delta,...r,example:request.xml===example,
+ const {trials,...computed}=r;
+ return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
   limits:'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。未校验改动所需等级、属性、精魂和预算。'}
 }
 let running=false;
-async function compare(data,dir=root){
+async function compare(data,dir=root,profile){
  const {request,changes}=prepare(data);
  const exe=path.join(dir,'runtime','AtlasEngine.exe');
  requireInput(fs.existsSync(exe),'尚未安装 PoB2。请在手记目录运行 node tools/setup-pob.cjs。');
@@ -69,8 +125,8 @@ async function compare(data,dir=root){
    child.stdin.on('error',reject);
    child.stdin.end(JSON.stringify(request)+'\n')
   });
-  return report(JSON.parse(raw),request,changes)
+  return report(JSON.parse(raw),request,changes,profile)
  }catch(e){if(e.publicMessage)throw e;requireInput(false,'引擎超时或无法完成计算，请核对 PoB2 安装和构筑版本。')}
  finally{running=false}
 }
-module.exports={prepare,decode,compare,report,example,engine};
+module.exports={prepare,decode,compare,report,example,engine,rewardOptions,calibration};

@@ -23,7 +23,7 @@ test('stdio 完成初始化、发现和调用。通知无输出，结构化结�
  assert.equal(a[0].result.protocolVersion,init.params.protocolVersion);
  assert.deepEqual(a[1].result.tools,tools);
  assert.deepEqual(tools.map(t=>t.name),['pob_compare','build_context','gem_lookup','compare_dps','trade_search','passive_route']);
- assert.equal(a[0].result.serverInfo.version,'1.5.0-rc.1');
+ assert.equal(a[0].result.serverInfo.version,'1.6.0-alpha.1');
  const r=a[2].result,b=r.structuredContent;
  assert.deepEqual(JSON.parse(r.content[0].text),b);
  assert.equal(b.缺口.light,29);

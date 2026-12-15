@@ -194,12 +194,13 @@ function finalize(raw,data){
  return {...report,question:q,impact:q?report.impact:''}
 }
 let active,last=0;
-async function advise(archive,input,dir){
+async function advise(archive,input,dir,pob=null){
  const {getSettings,runAPI}=require('./ai-settings.cjs');
  const {mode,revision,warning}=getSettings();
  if(warning||input.settingsRevision!=null&&input.settingsRevision!==revision)return {error:warning||'AI 接口设置已变化，请刷新后重新生成。'};
  const provider=mode==='codex'?'Codex':mode==='responses'?'Responses API':'Chat Completions';
  const data=payload(archive.profile,input);
+ if(pob)data.PoB2对照=pob;
  const selected=chooseSkill(archive.profile.skills,{主技能:data.PoE2DB.selectedSkill||'未指定'});
  const target=data.目标技能;
  await Promise.all([
@@ -207,7 +208,8 @@ async function advise(archive,input,dir){
   target&&!target.facts?resolveSkill(target).then(x=>{target.facts=x}):null
  ]);
  if(getSettings().revision!==revision)return {error:'AI 接口设置已变化，请重新分析。'};
- const prompt=instructions+planner.instructions+'\n资料如下\n'+JSON.stringify(data);
+ const evidenceRule=pob?'\nPoB2对照是独立的理论试验。先核对技能和武器组是否与目标相同，再解释改动、基准偏差、适用范围和实战复测。以国服面板为准。不可把角色属性差值当成伤害增幅，不得把主技能理论值当作实战或召唤队伍总伤。未覆盖、null 或试算组不符时禁止引用伤害数值。未应用的奖励仅是推测。没有花费证据时不要推断价格。':'';
+ const prompt=instructions+planner.instructions+evidenceRule+'\n资料如下\n'+JSON.stringify(data);
  const key=crypto.createHash('sha256').update(JSON.stringify([provider,revision,schema,prompt])).digest('hex');
  const file=path.join(dir,'ai-'+key+'.json');
  if(fs.existsSync(file)&&!input.force){

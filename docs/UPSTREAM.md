@@ -28,6 +28,14 @@
 | v1.6 至 v1.8 计算服务与优化 | [FabricioCasali/path-of-building-2-mcp · 3432c48c](https://github.com/FabricioCasali/path-of-building-2-mcp/tree/3432c48c65cbd9351207c18a7d4d674da6478882) · [MIT](https://github.com/FabricioCasali/path-of-building-2-mcp/blob/3432c48c65cbd9351207c18a7d4d674da6478882/LICENSE) | 安装时读取上游 MIT 许可与 Lua 驱动，保留原件。复用 import_build、calc_stats、get_defenses 和 set_gem。原接口没有同一构筑的双场景对比，在其主循环前加入本项目的 compare.lua。Windows 不依赖 Docker，使用 PoB2 随附的 LuaJIT 与自编译的最小宿主。试算范围与误差见[使用说明](POB.md)。 |
 | 候选 MCP 接口 | [zgrummons/pob2-mcp · 6442b0b3](https://github.com/zgrummons/pob2-mcp/tree/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec) · [GPL-3.0](https://github.com/zgrummons/pob2-mcp/blob/6442b0b3b5a5d7a30c9a26934d01e30b30a9a8ec/LICENSE) | 备选独立服务。需检查接口、运行依赖和分发条件，目前没有复制或打包其代码。 |
 
+## 国服构筑转换
+
+[Path-of-Agents/pob4agents · poe2-v0.2.9](https://github.com/Path-of-Agents/pob4agents/releases/tag/poe2-v0.2.9)（[ba17394e](https://github.com/Path-of-Agents/pob4agents/tree/ba17394e4c60ff1a72ec7310a36246505b88abc7/poe2)，GPL-3.0-only）有独立 Windows 导入命令、国服 1.0 天赋和中文词缀数据。另评估了 [poe2brain](https://github.com/lifan-builds/poe2brain/tree/eee66234f9612e633a6f2bc368f3f1afdf0e7498) 与 [WebPoB](https://github.com/zhnpeng/WebPoB/tree/b867af61e53bed8e88e904d428e1b6f6ff9fbd8c)。前者需单独 Python 环境，后者输出其内部数据结构。选用独立 CLI 的本地 JSON 导入和 XML 输出，在 Windows 下直接复用其翻译、宝石绑定、珠宝及任务映射。
+
+[安装器](../tools/setup-converter.cjs) 校验官方发行包、同版 PoB2 游戏数据和 [PobTools-zh](https://github.com/Hsiung-Shao/PobTools-zh) v1.8.17 中文包。独立安装目录保留上游 LICENSE 和 ATTRIBUTION.md。手记 ZIP 不含这些上游程序和词典。Based on poe2brain by lifan-builds (https://github.com/lifan-builds/poe2brain)
+
+手记负责从五项公开角色数据中提取游戏字段，去除身份信息，在临时目录调用离线导入命令。另做中文灵体通用宝石和蓝玉咒符别名适配。灵体名称不能唯一确定怪物变体，不默认选择第一条。战役选项直接由本机 PoB2 的 QuestRewards.lua 应用，未确认选择仅作为对照假设。[验收记录](../ROADMAP.md)中区分真实导入、示例与尚未验证项。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

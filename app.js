@@ -257,6 +257,8 @@ async function boot(){
 }
 function info(){show(`<h2>数据与更新</h2>${dbHeader()}<button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button><p>WeGame　${status}</p><p>最近读取　${stamp(state.checked,true)}<br>最近检测到变化　${stamp(state.changed,true)}</p><p>${online?'页面可见时，每 15 秒检查一次角色等级、面板、装备、技能和天赋。数据变化后，下一步、技能和市集会自动重算。角色需求与攻略规则在本机计算。分享源可能有延迟。读取失败会保留上次成功的数据。':'当前是示例模式。退出示例并通过本机服务导入自己的构筑即可同步。'}</p><p>异界路线根据 1.0 任务表和开荒攻略整理，来源见异界页。进度由你标记，各构筑分开保存在当前浏览器。</p>${online?'<button class="gold" onclick="modal.close();sync(true)">立即同步</button>':''}<div class="sources">${external("https://github.com/k540589393-ops/poe2-atlas-journal","项目与下载")}</div>`)}
 function badge(){
+ const convert=$('#pobTrial button[type=button]');
+ if(convert&&!convert.form.querySelector('.gold').disabled)convert.disabled=!online||!hasSync;
  const btn=$('#syncNow');
  if(btn){btn.disabled=busy;btn.textContent=busy?'同步中…':'立即同步'}
  count();const el=$('#info');el.className=busy?'waiting':hasSync?'good':'';el.innerHTML=`<i></i><span>${busy?'正在同步':status}</span>${icon('history')}`}
