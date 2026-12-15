@@ -40,7 +40,7 @@ function decode(code){
  requireInput(level>=1&&level<=100&&/\stargetVersion="0_1"/.test(build)&&/<Skills[\s>]/.test(xml)&&/<Gem\s/.test(xml),'构筑版本或等级不兼容，或缺少技能组。');
  return {xml,level}
 }
-function prepare(data,hasGear=false){
+function prepare(data,hasGear=false,snapshot=false){
  requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion','passives','runes','supports'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
  let {xml,level}=decode(data.code);
  const baseline=[];
@@ -89,7 +89,7 @@ function prepare(data,hasGear=false){
  if(runes)changes.runes=structuredClone(data.runes);
  const supports=data.supports===undefined?undefined:require('./pob-supports.cjs').plan(data.supports);
  if(supports)changes.supports=supports;
- requireInput(supports||runes||passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ requireInput(snapshot||supports||runes||passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
  return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
   passives,runes,supports,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
 }
@@ -126,6 +126,8 @@ function report(response,request,changes,profile,groups){
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
  if(request.baseline?.length)requireInput(r.applied===request.baseline.length,'战役奖励未完整应用。请检查本机 PoB2 适配器版本。');
  const delta={},base=r.before?.map,staged=steps.stages(request,r);
+ const selected=(request.xml?.match(/<Skill\s[^>]*>[\s\S]*?<\/Skill>/g)||[])[base?.group-1]||'';
+ const metaGroup=/<Gem\s[^>]*(?:skillId="MetaCastOn|gemId="Metadata\/Items\/Gems\/SkillGemCastOn|nameSpec="Cast on )/.test(selected);
  const m=changes.minion;
  const source=groups?.find(g=>g.index===base?.group);
  const reserve=source?.reserve??null;
@@ -151,6 +153,8 @@ function report(response,request,changes,profile,groups){
     u.scenario=u.reason?null:require('./dps.js').scenario({dps:u.hitDps,units:u.count,uptime:m.uptime});
     if(!u.scenario&&!u.reason)u.reason='数值超出估算范围'
    }
+   // A meta gem can hide the triggered flag on a selected socketed spell.
+   if(metaGroup){row.unsupported=true;row.triggerUnverified=true}
    if(row.unsupported||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
   }
   delta[scene]=steps.difference(a,b)
@@ -226,4 +230,10 @@ async function supportMenu(data,dir=root){
  request.supportMenu=true;
  return require('./pob-supports.cjs').format(await run(request,dir),request)
 }
-module.exports={supportMenu,prepare,decode,compare,report,units,example,engine,rewardOptions,calibration};
+async function resourceSnapshot(data){
+ const {request,changes}=prepare(data,false,true);
+ const r=report(await run(request,root),request,changes);
+ const {skillId,freeSpirit,manaCost,manaRate,payable,pools,sheet,requirements}=r.before.map;
+ return {skillId,freeSpirit,manaCost,manaRate,payable,mana:pools.Mana,life:pools.Life,es:pools.EnergyShield,sheet,requirements,gaps:steps.deficits(r.before.map)}
+}
+module.exports={resourceSnapshot,supportMenu,prepare,decode,compare,report,units,example,engine,rewardOptions,calibration};

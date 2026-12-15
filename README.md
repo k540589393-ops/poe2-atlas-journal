@@ -1,12 +1,12 @@
 # 矿泉水的《流放之路异界手记》
 
-**v1.6.0-alpha.9 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
+**v1.6.0-alpha.10 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
 **[下载 Windows 稳定版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest/download/poe2-atlas-journal-windows.zip)**　·　[发行说明](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest)　·　[反馈问题](https://github.com/k540589393-ops/poe2-atlas-journal/issues)
 
-**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.9/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。新增市集面板补查、模型列表、用量记录与多轮验算。
+**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.10/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。新增[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
 
-[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.9) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
+[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.10) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
 
 [试用 Windows 市集候选版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.5.0-rc.1) · 含动态报价、整套库存复核与备用组合。真实挂单的自动替代尚待验证。
 

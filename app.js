@@ -333,7 +333,7 @@ function gear(){
 }
 function skills(){const order=['灵体：混沌狂热者','元素要害','苦痛奉献','寒霜爆','魔侍祭司','召唤炽焰猎犬','恶魔术士','纪律'];
  return heading('skills','当前智慧 '+P.int+'　·　力量 '+P.str+'　·　敏捷 '+P.dex+'　·　精魂上限 '+P.spirit)+
- `${dbHeader()}${dpsPanel()}${pobPanel()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
+ `${witchPanel()}${dbHeader()}${dpsPanel()}${pobPanel()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
  const hint=hintFor(g);
  return `<section class="panel content"><div class="skillHead">${pic(g,true)}<h2>${g.name}</h2><em>Lv. ${g.level}</em></div>
  <div class="gems">${g.supports.map(x=>`<span>${dbGemLink(x,true)}</span>`).join('')}${'<span class="empty">空槽</span>'.repeat(Math.max(0,g.count-g.supports.length))}</div><small>需求　${g.req}</small>${hint?'<p>'+hint+'</p>':''}${dbSkill(g)}</section>`}).join('')}</div>
@@ -350,6 +350,7 @@ function render(refresh=false){
   app.innerHTML='<section class="panel content"><h2>构筑模块尚未载入</h2><p>'+serviceNotice+'</p>'+more('home','返回总览')+'</section>';return
  }
  app.innerHTML=({home:()=>hero()+'<div class="grid">'+mapPanel()+tasks()+'</div>'+resistance(),coach,talents:()=>talentPage(),atlas,season,gear,market,skills,history:logPage})[key]();
+ if(key==='skills')initWitch();
  if(key==='coach')initCoach();
  if(key==='talents')initTalents();
  count();

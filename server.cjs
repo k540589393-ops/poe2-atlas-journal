@@ -73,7 +73,7 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/witch-ui.js','/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Atlas-Version',require('./version.json').version);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -105,6 +105,33 @@ const server=http.createServer(async(req,res)=>{
   if(req.headers['x-journal']!=='1')return reject(403);
   try{return json({units:await require('./pob.cjs').units()})}
   catch(e){return json({error:e.publicMessage||'引擎目录暂不可用。'})}
+ }
+ const witchRoute=u.match(/^\/api\/pob\/witch\/(main|[a-f0-9]{20})$/);
+ if(witchRoute){
+  if(req.headers['x-journal']!=='1')return reject(403);
+  const card=profiles.get(witchRoute[1]);if(!card)return reject(404);
+  const lab=require('./witch-lab.cjs'),log=lab.journal(storeDir,card.id);
+  try{
+   const list=()=>log.list(card.archive.hash);
+   if(req.method==='GET')return json({reports:list()});
+   if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+   let body='';req.setEncoding('utf8');
+   for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
+   const input=JSON.parse(body);
+   if(input.op==='sample'){
+    log.sample(input.id,input.rowId,input.duration,input.casts,input.triggers);
+   }else if(input.op==='timing'){
+    log.record(input.id,input.rowId,input.boss,input.baseline,input.trial);
+   }else{
+    if(input.op!=='study')return reject(400);
+    const active=()=>!res.destroyed&&profiles.get(card.id)===card&&input.settingsRevision===aiConfig.getSettings().revision;
+    const previous=list().filter(r=>r.current&&(input.kind==='trigger'?r.kind==='trigger':r.group===input.group)&&r.weaponSet===input.weaponSet&&r.unit?.action===input.minion?.action&&r.unit?.id===input.minion?.id);
+    const report=await lab.study(card,input,digest,{active,previous});
+    if(!active()||card.archive.hash!==input.hash)return json({error:'角色或接口已经变化，结果已丢弃。'});
+    log.add({...report,provider:aiConfig.getSettings().mode},input.hash)
+   }
+   return json({reports:list()})
+  }catch(e){return json({error:e.publicMessage||'研究未完成。请核对 AI 接口、计算组件和本地记录。'})}
  }
  const suggest=u.match(/^\/api\/pob\/plan\/(main|[a-f0-9]{20})$/);
  if(suggest){

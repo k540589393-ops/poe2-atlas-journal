@@ -118,10 +118,10 @@ function cliEnvironment(){
  }
  return env
 }
-async function runCodex(prompt){
+async function runCodex(prompt,outputSchema=schema){
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'journal-')),schemaFile=path.join(cwd,'answer.json');
  try{
- fs.writeFileSync(schemaFile,JSON.stringify(schema));
+ fs.writeFileSync(schemaFile,JSON.stringify(outputSchema));
  const args=['exec','--ignore-user-config','--disable','shell_tool','--disable','apps','--disable','multi_agent','--sandbox','read-only','--skip-git-repo-check','--ephemeral','--output-schema',schemaFile,'--color','never','-'];
  return await new Promise((resolve,reject)=>{
   const proc=cp.execFile(exe(),args,{windowsHide:true,cwd,env:cliEnvironment(),timeout:145000,maxBuffer:2000000,encoding:'utf8'},(error,stdout,stderr)=>{
@@ -229,4 +229,4 @@ async function advise(archive,input,dir,pob=null){
  })();
  active={key,job};try{return await job}finally{active=null}
 }
-module.exports={advise,payload,validate,finalize};
+module.exports={advise,payload,validate,finalize,runCodex};
