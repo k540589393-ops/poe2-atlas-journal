@@ -22,6 +22,8 @@ async function smoke(dir){
  const {compare,example,units}=require('../pob.cjs');
  const r=await compare({code:example,upgrade:true,life:100,fire:35},dir);
  if(r.before.map.dps!==125.35||r.after.boss.maximumHit.Fire!==1024)throw Error('基准构筑结果不符。');
+ const trial=await compare({code:example,passives:{nodes:[{id:56651},{id:38143,attribute:'dex'}],available:2},upgrade:true},dir);
+ if(trial.steps[0]?.sheet.Dex!==20||trial.steps[1]?.kind!=='upgrade'||trial.passives.left!==0)throw Error('天赋路线校验失败。');
  if(!(await units(dir)).some(u=>u.name==='Chaos Zealot'&&u.actions.some(a=>a.id==='VaalZealotLightningSpark')))throw Error('未找到基准灵体动作。')
 }
 async function refresh(){

@@ -16,7 +16,7 @@ test('PoB2 不把无法识别的输出写成零，不跨武器组计算增幅，
  const {request,changes}=prepare({code,fire:1});
  const row={skillId:'SparkPlayer',group:1,weaponSet:1,tree:'1_0',pools:{Life:500},unsupported:true,dps:41};
  const side=()=>({map:{...row,enemy:'None'},boss:{...row,enemy:'Boss'}});
- const raw={id:1,ok:true,result:{level:81,before:side(),after:side()}};
+ const raw={id:1,ok:true,result:{level:81,before:side(),after:{...side(),kind:'mods'}}};
  const out=report(raw,request,changes);
  assert.equal(out.delta.map.dpsPct,null);assert.equal(out.before.boss.dps,null);
  assert.ok(!JSON.stringify(out).includes('PathOfBuilding2'));

@@ -68,8 +68,68 @@ async function choosePobUnit(toggle){
 }
 function resetPobImport(form){
  clearUnit(form);
+ form.readRoute=null;
  form.gear=null;
  form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
+}
+function pobRouteControls(form,box){
+ const tree=buildKit.summary(P,'auto'),initial=form.pendingNode;
+ if(!tree.ids.length||tree.stale)return;
+ const settings=buildKit.strategy(P,saved.strategy);
+ const details=document.createElement('details');
+ details.className='trialRoute';
+ details.innerHTML=`<summary>加入天赋路线 · 可选</summary>
+  <p>从两套武器共用的节点出发，只新增普通天赋。不会洗点或改动武器专精。</p>
+  <label>搜索节点<input type="search" maxlength="70" placeholder="名称、效果或编号"></label>
+  <label>目标天赋<select class="routeTarget"></select></label>
+  <section></section>
+  <label hidden>可用普通天赋点<input type="number" min="0" max="150" required disabled placeholder="填写游戏中剩余点数"></label>`;
+ const [search,budget]=details.querySelectorAll('input'),target=details.querySelector('select'),preview=details.querySelector('section');
+ const nearby=buildKit.candidates(P,tree,settings,settings.target||saved.interview?.主技能||'');
+ budget.value=(initial?initial.points:settings.available)??'';
+ let nodes=[];
+ function previewRoute(){
+  nodes=[];preview.replaceChildren();target.setCustomValidity('');
+  budget.disabled=true;budget.parentElement.hidden=true;
+  if(!target.value)return;
+  const r=buildKit.route(P,tree.ids,Number(target.value));
+  if(!r.ok||!r.points||r.points>30){
+   preview.textContent=!r.ok?r.reason:!r.points?'已连通，请换一个目标。':'单次最多新增 30 点，请选更近的节点。';
+   target.setCustomValidity(preview.textContent);return
+  }
+  budget.disabled=false;budget.min=r.points;budget.parentElement.hidden=false;
+  const list=document.createElement('ol');
+  preview.append('从 '+r.from.name+' 出发，新增 '+r.points+' 点。',list);
+  for(const n of r.path){
+   const item=document.createElement('li'),label=document.createElement('label');
+   label.textContent=n.name+' #'+n.id;
+   item.append(label);list.append(item);
+   let choice;
+   if(n.attribute){
+    choice=document.createElement('select');choice.required=true;choice.dataset.attr=n.id;
+    for(const [value,text] of [['','选择属性'],['str','力量'],['dex','敏捷'],['int','智慧']])choice.add(new Option(text,value));
+    label.append(choice)
+   }else if(n.stats?.length)item.append('　'+n.stats.join(' · '));
+   nodes.push({id:n.id,choice})
+  }
+ }
+ function results(){
+  const query=search.value.trim(),options=query?passiveCore.search(query,40,P.role):nearby;
+  target.replaceChildren(new Option('不改天赋',''));
+  for(const n of options)target.add(new Option(n.name+' #'+n.id+(n.points?' · '+n.points+' 点':''),n.id));
+  previewRoute();
+  if(!options.length)preview.textContent='未找到匹配项，可输入其他名称或节点编号。'
+ }
+ search.oninput=results;target.onchange=previewRoute;
+ if(initial){details.open=true;search.value=initial.id}
+ results();
+ if(initial){
+  target.value=initial.id;
+  if(target.value)previewRoute();
+  else preview.textContent='未能带入目标，请重新选择。'
+ }
+ form.readRoute=()=>target.value?{available:Number(budget.value),nodes:nodes.map(({id,choice})=>choice?{id,attribute:choice.value}:{id})}:undefined;
+ box.append(details)
 }
 async function importPobProfile(button){
  const form=button.form,box=form.querySelector('.pobSource'),code=form.elements.code;
@@ -100,7 +160,7 @@ async function importPobProfile(button){
    const label=document.createElement('label'),toggle=document.createElement('input'),note=document.createElement('p');
    toggle.type='checkbox';toggle.name='gearKey';toggle.value=choice.gearKey;toggle.checked=true;
    label.append(toggle,' 试穿市集组合 · '+coinText(choice.paid));
-   note.textContent=choice.items.map(x=>slots[x.slot]+'「'+(x.name||x.base)+'」').join('、')+'。试算使用当前实际天赋。只看换装收益时请保留其他改动为空。报价可能变化，购买前回市集刷新。';
+   note.textContent=choice.items.map(x=>slots[x.slot]+'「'+(x.name||x.base)+'」').join('、')+'。只看换装收益时请保留其他改动为空。报价可能变化，购买前回市集刷新。';
    box.append(label,note)
   }
   function select(key,title,options,parent=box){
@@ -114,6 +174,8 @@ async function importPobProfile(button){
   const note=document.createElement('p');
   note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'指定灵体变体和动作后可单独试算其命中伤害。':'')+'请核对光环和战役奖励。';
   box.append(note);
+  pobRouteControls(form,box);
+  form.pendingNode=null;
   if(r.rewards.length){
    const detail=document.createElement('details'),heading=document.createElement('summary');
    heading.textContent='核对战役奖励 · 只填写已确认的选择';detail.append(heading);
@@ -154,6 +216,7 @@ async function runPobTrial(event){
    else if(k.startsWith('unit_')){if(v)(data.minion??={})[k.slice(5)]=['unit_id','unit_action'].includes(k)?v:Number(v)}
    else data[k]=k==='code'||k==='gearKey'?v:k==='upgrade'?true:Number(v)
   }
+  if(snapshot&&form.readRoute)data.passives=form.readRoute();
   return JSON.stringify(data)
  };
  const body=read();
@@ -171,17 +234,22 @@ async function runPobTrial(event){
   const rows=[(r.example?'内置测试样本 · ':'')+r.level+' 级 '+r.className+' · '+base.skill+' · 武器组 '+base.weaponSet+' · 天赋 '+(base.tree||'未知'),
    r.upgrade?'主动宝石 '+r.upgrade.from+' → '+r.upgrade.to+' 级':'宝石等级不变'];
   if(r.baseline?.length)rows.push('两套均计入的战役奖励　'+r.baseline.join('、'));
-  if(r.equipped){
+  if(r.equipped)rows.push('已试穿 '+r.equipped+' 件　'+coinText(r.changes.paid)+'（联查时）',
+    r.changes.equipment.map(x=>slots[x.slot]+'「'+x.base+'」'+x.count+' 条词缀').join('　'));
+  if(r.passives){
+   const a=r.passives,attrs={Strength:'力量',Dexterity:'敏捷',Intelligence:'智慧'};
+   rows.push('新增普通天赋 '+a.nodes.length+' 点，余 '+a.left+' 点',
+    a.nodes.map(n=>(passiveCore.lookup(n.id,P.role)?.name||n.name)+' #'+n.id+(n.attribute?'（'+attrs[n.attribute]+'）':'')).join(' → '))
+  }
+  if(r.equipped||r.passives||r.gaps?.length){
    const next=r.after.map;
-   rows.push('已试穿 '+r.equipped+' 件　'+coinText(r.changes.paid)+'（联查时）',
-    r.changes.equipment.map(x=>slots[x.slot]+'「'+x.base+'」'+x.count+' 条词缀').join('　'),
-    '以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
+   rows.push('以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
     ...['Str','Dex','Int','FireResist','ColdResist','LightningResist','ChaosResist'].map((k,i)=>
      ['力量','敏捷','智慧','火抗','冰抗','电抗','混抗'][i]+'　'+fmt(base.sheet[k])+(i>=3?'%':'')+' → '+fmt(next.sheet[k])+(i<3?'　引擎需求 '+fmt(next.requirements?.[k]):'%')+
      (r.panelDifferences[k]?'（国服原面板 '+fmt(base.sheet[k]-r.panelDifferences[k])+(i>=3?'%':'')+'）':'')),
     '剩余精魂　'+fmt(base.freeSpirit)+' → '+fmt(next.freeSpirit));
    if(r.beforeGaps?.length)rows.push('引擎基准已有缺口　'+r.beforeGaps.join('，')+'。请先核对战役奖励和装备转换。');
-   if(r.gaps?.length)rows.push('换装后不满足需求　'+r.gaps.join('，')+'。以下结果仅为理论试算，先解决缺口再考虑购买。')
+   if(r.gaps?.length)rows.push('改动后不满足需求　'+r.gaps.join('，')+'。以下结果仅为理论试算，先解决缺口再考虑购买。')
   }
   if(r.calibration){
    const {tested,matched,hints}=r.calibration;
@@ -198,6 +266,18 @@ async function runPobTrial(event){
     'PoB2 模拟 '+u.count+' → '+v.count+' 只'+(m.count===undefined?'（数量未知，仅模拟一只）':'')+'　此组保留 '+fmt(u.spiritCost)+' → '+fmt(v.spiritCost)+'　剩余精魂 '+fmt(u.free)+' → '+fmt(v.free));
    if(snapshot)rows.push('WeGame 保留字段 '+fmt(s.wegame)+' / PoB2 单只模拟 '+fmt(s.engine)+(s.conflict?'。无法核对保留口径，不建议据此增召。':'。数值一致仍需在游戏内确认。'));
    if(m.uptime!==undefined)rows.push('该动作有效输出时间假设 '+fmt(m.uptime)+'%')
+  }
+  if(r.steps?.length>1){
+   const labels={equipment:'整套换装',passives:'新增天赋',upgrade:'主技能升级',mods:'手动净变化',quantity:'调整灵体数量'};
+   rows.push('','逐步试算 · 相对上一步的变化，出现缺口时请勿照此顺序操作');
+   for(const [i,step] of r.steps.entries()){
+    rows.push((i+1)+'　'+labels[step.kind]+(step.gaps.length?'（'+step.gaps.join('，')+'）':''));
+    for(const [key,title] of [['map','普通怪'],['boss','首领']]){
+     const s=step[key],value=base.unit?'单只命中 DPS '+fmt(s.hitDps)+pct(s.unitPct)+(s.total!=null?'　整组估算 '+fmt(s.total)+pct(s.sustainedPct):''):'DPS '+fmt(s.dps)+pct(s.dpsPct);
+     rows.push(title+'　'+value+'　EHP '+fmt(s.ehp)+pct(s.ehpPct))
+    }
+   }
+   rows.push('','整套变化 · 相对原构筑')
   }
   for(const [scene,label] of [['map','普通怪'],['boss','标准首领']]){
    const a=r.before[scene],b=r.after[scene],d=r.delta[scene];

@@ -82,6 +82,28 @@ function initTalents(){
   <small>${e(r.reason)}　仅计算连接点数，升华、额外解锁和洗点需在游戏内核实。</small>
   ${r.ok&&r.points&&summary.ids.length?'<button id="useTalent" class="gold">带入 AI 顾问评估</button>':''}`;
   if($('#resetPrior'))$('#resetPrior').onclick=()=>{t.before=[];compute();results()};
+  if($('#useTalent')&&!beforeCost&&r.points<=30&&online&&hasSync){
+   const normal=buildKit.route(P,buildKit.summary(P,'auto').ids,n.id);
+   if(normal.ok&&normal.path.map(x=>x.id).join()===r.path.map(x=>x.id).join()){
+    const trial=document.createElement('button');
+    trial.id='trialTalent';trial.className='more';trial.textContent='用 PoB2 试算';
+    $('#useTalent').after(trial);
+    trial.onclick=()=>{
+     if(!$('#talentPoints').reportValidity())return;
+     const pending={id:n.id,points:t.points},source=identity,stamp=hash;
+     window.addEventListener('hashchange',()=>{
+      const panel=$('#pobTrial');
+      if(!panel||identity!==source||hash!==stamp)return;
+      panel.open=true;
+      const form=panel.querySelector('form');
+      form.pendingNode=pending;
+      panel.scrollIntoView({block:'start'});
+      importPobProfile(form.querySelector('button[type=button]'))
+     },{once:true});
+     location.hash='skills'
+    }
+   }
+  }
   if($('#useTalent'))$('#useTalent').onclick=()=>{
    if(!$('#talentPoints').reportValidity())return;
    buildDraft={...buildSelection(),goalNode:n.id,weaponSet:t.set,available:t.points};pauseBuild();talentView=null;location.hash='coach'

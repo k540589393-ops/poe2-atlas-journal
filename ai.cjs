@@ -208,7 +208,7 @@ async function advise(archive,input,dir,pob=null){
   target&&!target.facts?resolveSkill(target).then(x=>{target.facts=x}):null
  ]);
  if(getSettings().revision!==revision)return {error:'AI 接口设置已变化，请重新分析。'};
- const evidenceRule=pob?'\nPoB2对照是独立的理论试验。先核对技能和武器组是否与目标相同，再解释改动、基准偏差、适用范围和实战复测。以国服面板为准。不可把角色属性差值当成伤害增幅，不得把主技能理论值当作实战或召唤队伍总伤。未覆盖、null 或试算组不符时禁止引用对应伤害数值。灵体动作假设独立于主技能，必须注明变体、动作与假设。整组动作估算缺失时禁止自行乘算或增召，精魂保留口径冲突时说明差异。未应用的奖励仅是推测。试穿结果先检查换装前后缺口、引擎与国服面板差值和改动清单。有缺口的配置不得直接推荐购买，多项同时变化不能归因于单件。各币种分别列出，价格只代表联查快照，不承诺在售。没有花费证据时不要推断价格。':'';
+ const evidenceRule=pob?'\nPoB2对照是独立的理论试验。先核对技能和武器组是否与目标相同，再解释改动、基准偏差、适用范围和实战复测。以国服面板为准。不可把角色属性差值当成伤害增幅，不得把主技能理论值当作实战或召唤队伍总伤。未覆盖、null 或试算组不符时禁止引用对应伤害数值。灵体动作假设独立于主技能，必须注明变体、动作与假设。整组动作估算缺失时禁止自行乘算或增召，精魂保留口径冲突时说明差异。未应用的奖励仅是推测。试穿结果先检查换装前后缺口、引擎与国服面板差值和改动清单。有缺口的配置不得直接推荐购买，多项同时变化不能归因于单件。逐步试算的百分比相对上一步，整体变化相对原构筑，不可相加。天赋路线按节点编号及力敏智选择给出，不重复计入假设点数。列明中间缺口，若某一步不满足要求，不建议照此顺序实装。各币种分别列出，价格只代表联查快照，不承诺在售。没有花费证据时不要推断价格。':'';
  const prompt=instructions+planner.instructions+evidenceRule+'\n资料如下\n'+JSON.stringify(data);
  const key=crypto.createHash('sha256').update(JSON.stringify([provider,revision,schema,prompt])).digest('hex');
  const file=path.join(dir,'ai-'+key+'.json');

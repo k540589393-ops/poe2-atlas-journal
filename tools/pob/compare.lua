@@ -97,6 +97,52 @@ local function applyEquipment(req)
  return #req.equipment
 end
 
+-- Only spend ordinary points, one adjacent node at a time. In particular,
+-- don't let PoB silently promote a weapon-set branch to a global path.
+local function applyPassives(plan)
+ local spec=build.spec
+ if not spec or spec.treeVersion~="1_0" then return nil,"treeVersion" end
+ local previous={}
+ for id,n in pairs(spec.allocNodes) do previous[id]=n.allocMode or 0 end
+ local used=spec:CountAllocNodes()
+ local mode,index=spec.allocMode,spec.attributeIndex
+ spec.allocMode=0
+ spec:BuildAllDependsAndPaths()
+ local accepted={}
+ for i,step in ipairs(plan.nodes) do
+  local n=spec.nodes[step.id]
+  local err="path"..i
+  if not n or n.alloc or not n.path or n.ascendancyName or n.isGrantedPassive or n.isFreeAllocate
+   or n.isMultipleChoiceOption or n.isMultipleChoiceVariant or n.isMultipleChoice or n.variantRequirement
+   or (n.type~="Normal" and n.type~="Notable" and n.type~="Keystone" and n.type~="Socket") then return nil,err end
+  local path=spec:GetEffectiveAllocationPath(n)
+  if not path or #path~=1 or path[1]~=n then return nil,err end
+  local adjacent=false
+  for _,other in ipairs(n.linked) do
+   if other.alloc and not other.ascendancyName and (other.allocMode or 0)==0 and not other.isGrantedPassive then adjacent=true end
+  end
+  if not adjacent then return nil,err end
+  if n.isAttribute then
+   spec.attributeIndex=spec:GetAttributeIndexForNodeId(step.id,step.attribute)
+   if spec.attributeIndex==0 then return nil,"attr"..i end
+  elseif step.attribute then return nil,"attr"..i end
+  spec:AllocNode(n)
+  if not spec.allocNodes[step.id] or n.allocMode~=0 or spec:CountAllocNodes()~=used+i then return nil,err end
+  if n.isAttribute and safeget(spec.hashOverrides,step.id,"dn")~=step.attribute then return nil,"attr"..i end
+  table.insert(accepted,{id=step.id,attribute=step.attribute,name=n.dn})
+ end
+ spec.allocMode,spec.attributeIndex=mode,index
+ build.buildFlag=true
+ recalc()
+ for id,old in pairs(previous) do
+  if not spec.allocNodes[id] or (spec.allocNodes[id].allocMode or 0)~=old then return nil,"promoted" end
+ end
+ for _,step in ipairs(accepted) do
+  if not spec.allocNodes[step.id] then return nil,"promoted" end
+ end
+ return {nodes=accepted,usedBefore=used,usedAfter=spec:CountAllocNodes()}
+end
+
 -- Both scenarios use the same character, active loadout and configuration.
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
@@ -219,11 +265,25 @@ function handlers.atlas_compare(req)
   if req.minion.count~=1 and not bindUnit(req.minion) then return nil,"minion" end
  end
  local before=both()
+ local checkpoints={}
+ local function record(kind)
+  local step=both()
+  step.kind=kind
+  table.insert(checkpoints,step)
+ end
  local equipped
  if req.equipment then
   local err
   equipped,err=applyEquipment(req)
   if not equipped then return nil,err end
+  record("equipment")
+ end
+ local passives
+ if req.passives then
+  local err
+  passives,err=applyPassives(req.passives)
+  if not passives then return nil,err end
+  record("passives")
  end
  local upgrade
  if req.upgrade then
@@ -242,12 +302,14 @@ function handlers.atlas_compare(req)
   local change=handlers.set_gem({group=gi,gemIndex=chosen,level=old+1})
   if not change or change.gem.level ~= old+1 then return nil,"gem" end
   upgrade={from=old,to=old+1}
+  record("upgrade")
  end
- if req.mods ~= "" then input.customMods=mods.."\n"..req.mods end
+ if req.mods ~= "" then input.customMods=mods.."\n"..req.mods record("mods") end
  if req.minion and req.nextCount and req.nextCount~=req.minion.count then
   if not bindUnit({id=req.minion.id,action=req.minion.action,count=req.nextCount}) then return nil,"minion" end
+  record("quantity")
  end
- local after=both()
- return {before=before,after=after,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
+ local after=table.remove(checkpoints) or both()
+ return {before=before,after=after,checkpoints=checkpoints,passives=passives,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
   ascendancy=baseline.ascendancy, applied=applied, upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
 end

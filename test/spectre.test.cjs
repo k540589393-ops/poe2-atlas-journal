@@ -27,7 +27,7 @@ function trial(fields={},override={},reserve=40){
  const row=(enemy,count)=>({enemy,group:1,skillId:'SummonSpectrePlayer',weaponSet:1,pools:{Life:500},dps:9999,
   unit:{id,action,count,free:500-40*count,spiritCost:40*count,hitDps:120,quantity:1,triggered:false,...override}});
  const side=n=>({map:row('None',n),boss:row('Boss',n)});
- const raw={ok:true,id:1,result:{level:81,singleCost:40,before:side(fields.count??1),after:side(fields.nextCount??fields.count??1)}};
+ const raw={ok:true,id:1,result:{level:81,singleCost:40,before:side(fields.count??1),after:{...side(fields.nextCount??fields.count??1),kind:'quantity'}}};
  return p.report(raw,request,changes,null,[{index:1,spectre:true,reserve}])
 }
 test('灵体只估算选中动作，计入覆盖率一次，保持角色总伤未知',()=>{

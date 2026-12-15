@@ -1,6 +1,7 @@
 'use strict';
 const path=require('node:path'),fs=require('node:fs'),{execFile}=require('node:child_process');
 const {inflateSync}=require('node:zlib');
+const steps=require('./pob-steps.cjs');
 const root=path.join(__dirname,'engines','pob26');
 const example='<PathOfBuilding2><Build level="81" targetVersion="0_1" mainSocketGroup="1"/><Skills><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" level="17" quality="0" enabled="true"/></Skill></Skills></PathOfBuilding2>';
 const engine='Path of Building 2 v0.26.0 · 3d6df1a6 / MCP 3432c48c';
@@ -40,7 +41,7 @@ function decode(code){
  return {xml,level}
 }
 function prepare(data,hasGear=false){
- requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion','passives'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
  let {xml,level}=decode(data.code);
  const baseline=[];
  if(data.rewards!==undefined){
@@ -82,9 +83,11 @@ function prepare(data,hasGear=false){
    (m.uptime===undefined||Number.isFinite(m.uptime)&&m.uptime>=0&&m.uptime<=100),'灵体数量须为 1 至 100 的整数，改数量前请填现有数量。有效输出时间须为 0 至 100%。');
   changes.minion={...m}
  }
- requireInput(hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ const passives=data.passives===undefined?undefined:steps.plan(data.passives);
+ if(passives)changes.passives=structuredClone(data.passives);
+ requireInput(passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
  return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
-  minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
+  passives,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
 }
 function calibration(trials,probe,profile){
  if(!probe.length||!profile||!Array.isArray(trials)||trials.length!==3**probe.length)return null;
@@ -102,6 +105,7 @@ function calibration(trials,probe,profile){
 }
 function report(response,request,changes,profile,groups){
  const r=response?.result;
+ steps.validate(request,response);
  if(request.equipment){
   const issue=/^(slot|mod)([1-3])$/.exec(response?.error||'');
   if(issue){
@@ -115,7 +119,7 @@ function report(response,request,changes,profile,groups){
  requireInput(response?.ok&&response.id===1&&r?.level===request.level,response?.error==='gem'?'仅支持主技能组内唯一启用、可升至下一等级的主动宝石。可取消升一级后单独测试防御。':'PoB2 无法识别这份构筑或主技能，请在对应版本打开并重新导出。');
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
  if(request.baseline?.length)requireInput(r.applied===request.baseline.length,'战役奖励未完整应用。请检查本机 PoB2 适配器版本。');
- const delta={},base=r.before?.map;
+ const delta={},base=r.before?.map,staged=steps.stages(request,r);
  const m=changes.minion;
  const source=groups?.find(g=>g.index===base?.group);
  const reserve=source?.reserve??null;
@@ -128,12 +132,12 @@ function report(response,request,changes,profile,groups){
  requireInput((request.group===undefined||base?.group===request.group)&&(request.weaponSet===undefined||base?.weaponSet===request.weaponSet),'引擎实际选用的技能组或武器组与指定值不同，已停止比较。');
  for(const [scene,enemy] of [['map','None'],['boss','Boss']]){
   const a=r.before?.[scene],b=r.after?.[scene];
-  for(const row of [a,b]){
+  for(const row of [a,...staged.slice(0,-1).map(s=>s[scene]),b]){
    requireInput(row?.enemy===enemy&&row.skillId&&row.skillId===base.skillId&&row.group===base.group&&row.weaponSet===base.weaponSet&&row.tree===base.tree&&Number.isFinite(row.pools?.Life),'试算结果不完整或主技能、武器组、天赋版本不一致。');
    if(row.skillId==='SummonSpectrePlayer')row.unsupported=true;
    if(m){
     const u=row.unit;
-    const count=row===a?request.minion.count:request.nextCount??request.minion.count;
+    const count=row===b?(request.nextCount??request.minion.count):request.minion.count;
     requireInput(u&&u.id===m.id&&u.action===m.action&&u.count===count,'引擎返回的灵体变体、动作或数量不符，请重新运行安装构筑计算组件。');
     if(!Number.isFinite(u.hitDps)||u.hitDps<=0||u.triggered!==false||u.quantity!==1)u.hitDps=null;
     u.reason=conflict?'国服与引擎的精魂保留未对齐':!Number.isFinite(u.free)||!Number.isFinite(u.spiritCost)||cost===null?'精魂保留未知':
@@ -143,13 +147,12 @@ function report(response,request,changes,profile,groups){
    }
    if(row.unsupported||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
   }
-  const pct=(x,y)=>Number.isFinite(x)&&x>0&&Number.isFinite(y)?(y/x-1)*100:null;
-  delta[scene]={dpsPct:pct(a.dps,b.dps),ehpPct:pct(a.pools.TotalEHP,b.pools.TotalEHP)}
-  if(m)Object.assign(delta[scene],{unitPct:pct(a.unit.hitDps,b.unit.hitDps),sustainedPct:pct(a.unit.scenario?.total,b.unit.scenario?.total)})
+  delta[scene]=steps.difference(a,b)
  }
- const {trials,...computed}=r;
+ const {trials,checkpoints,...computed}=r;
+ computed.steps=steps.summarize(r.before,staged);
  return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
-  limits:m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留、技能需求和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。未校验改动所需等级、属性、精魂和预算。'}
+  limits:m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留、技能需求和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。属性与精魂以引擎可读字段为限，等级和实际可用性须回游戏核实。'}
 }
 let running=false;
 async function run(request,dir){
@@ -178,23 +181,14 @@ async function compare(data,dir=root,profile,groups,gear){
   if(gear.paid){changes.paid=gear.paid;changes.quoted=gear.time}
  }
  const result=report(await run(request,dir),request,changes,profile,groups);
- if(gear){
+ if(gear||request.passives||changes.upgrade||request.minion||request.mods){
   const row=result.after.map;
-  for(const x of changes.equipment){
+  for(const x of changes.equipment||[]){
    const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
    requireInput(!set||set===row.weaponSet,'试算的武器组与换装方案不符，请核对武器组。')
   }
-  function deficits(state){
-   const gaps=[];
-   for(const [k,label] of [['Str','力量'],['Dex','敏捷'],['Int','智慧']]){
-    const deficit=state.requirements?.[k]-state.sheet[k];
-    if(deficit>0)gaps.push(label+'还缺 '+deficit)
-   }
-   if(state.freeSpirit<0)gaps.push('精魂还缺 '+(-state.freeSpirit));
-   return gaps
-  }
-  result.beforeGaps=deficits(result.before.map);
-  result.gaps=deficits(row);
+  result.beforeGaps=steps.deficits(result.before.map);
+  result.gaps=steps.deficits(row);
   result.panelDifferences={};
   if(profile){
    const panel={Str:profile.str,Dex:profile.dex,Int:profile.int,Spirit:profile.spirit,FireResist:profile.res?.[0],ColdResist:profile.res?.[1],LightningResist:profile.res?.[2],ChaosResist:profile.res?.[3]};
@@ -203,7 +197,8 @@ async function compare(data,dir=root,profile,groups,gear){
     if(Number.isFinite(diff)&&diff)result.panelDifferences[k]=diff
    }
   }
-  result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'未模拟联查中的天赋假设。报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。')
+  if(gear)result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。');
+  if(request.passives)result.limits+=' 仅计入逐点核验的新增普通天赋，不叠加其他假设点数。可用点数由玩家填写。'
  }
  return result
 }

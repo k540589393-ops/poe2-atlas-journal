@@ -1,10 +1,10 @@
 # 矿泉水的《流放之路异界手记》
 
-**v1.6.0-alpha.4 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
+**v1.6.0-alpha.5 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
 **[下载 Windows 稳定版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest/download/poe2-atlas-journal-windows.zip)**　·　[发行说明](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest)　·　[反馈问题](https://github.com/k540589393-ops/poe2-atlas-journal/issues)
 
-[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.4) · 支持国服市集整套试穿。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
+[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.5) · 支持国服市集整套试穿、逐点加入普通天赋，同时升级宝石并查看每步收益。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
 
 [试用 Windows 市集候选版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.5.0-rc.1) · 含动态报价、整套库存复核与备用组合。真实挂单的自动替代尚待验证。
 

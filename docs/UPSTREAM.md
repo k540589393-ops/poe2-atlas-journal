@@ -52,6 +52,12 @@
 
 固定版 MCP 的 equip_item 使用旧版构造方式，实际测试会报多余参数。适配器依照 [PoB2 ItemsTab](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/ItemsTab.lua) 的构造方式调用 Item、IsItemValidForSlot、AddItem、SetSelItemId 和 PopulateSlots，整套更换后再检查槽位。属性要求和伤害均由同一引擎返回。未确认真实挂单中所有装备类别的转换率。未向项目包复制上游可执行文件。
 
+## 普通天赋验证与分步试算 · alpha.5
+
+沿用已记录的 PoB2 v0.26.0、MCP 驱动及本地普通天赋图。使用 [PassiveSpec.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/PassiveSpec.lua) 的 GetEffectiveAllocationPath、GetAttributeIndexForNodeId、AllocNode 和 CountAllocNodes。网页用同一份本地图预览，计算时要求引擎的 1_0 天赋树逐点验证。固定版驱动不直接核对手记的普通点数预算或原武器专精，适配层检查每个节点只花一点、属性匹配、原有分配方式未变，并在每类改动后读取同一个引擎。无新增引擎或第三方发行文件。
+
+在 Windows 上用合成构筑验证连通、错误顺序、点数、属性选择、跨阶段技能组一致性与伤害变化。真实 WeGame 样本用于验证共用天赋路线，装备报价和模型回复采用模拟数据。未覆盖洗点、升华、武器专精变更、限时状态及所有国服天赋变体。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

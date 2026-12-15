@@ -126,6 +126,24 @@
 
 先看 `beforeGaps` 和 `gaps`，核对前后技能是否真的能用，再看各场景的 `delta`。MCP 试穿可在空槽模拟装备，不带真实价格或库存。网页的市集试穿则只替换当前已穿戴的对应槽位。
 
+## 验算新增天赋和各项改动
+
+`pob_compare` 支持传入 `passives`。先用 `passive_route` 核对从当前共用天赋出发的路线，再按顺序给出 1 至 30 个新增普通节点。`available` 为玩家确认的可用普通点数，范围 0 至 150。仅可选属性的节点必须指定 `attribute`，值为 `str`、`dex` 或 `int`。不要从角色等级猜点数。
+
+下面是测试构筑的参数片段，调用时还需提供相符的 `code`。节点不适用于任意角色。
+
+```json
+{
+  "passives": {
+    "available": 4,
+    "nodes": [{"id":56651},{"id":38143,"attribute":"dex"},{"id":43746,"attribute":"int"}]
+  },
+  "upgrade": true
+}
+```
+
+`passives.left` 是按输入点数扣除后的余额。`steps` 依次记录启用的 `equipment`、`passives`、`upgrade`、`mods`、`quantity`，每一步都包含 `gaps`、`requirements`、`sheet`、`freeSpirit`、`map` 和 `boss`。各步百分比相对上一步，`delta` 相对原构筑。字段不可用时保留空值，不能按零推算。先解释中间和最终的缺口，再判断可行性。
+
 ## 协议与验证
 
 `node mcp.cjs` 启动后会等待客户端通过标准输入发来请求。它遵循 [MCP stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，每行一条 UTF-8 JSON-RPC 消息，每条请求上限 96 KiB。兼容 [initialize 握手](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 和 [2026-07-28 版本协商](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 及 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。[工具列表与调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 使用 `tools/list` 和 `tools/call`。成功返回 `structuredContent` 及等值 JSON 文本，计算失败返回 `isError: true`。
