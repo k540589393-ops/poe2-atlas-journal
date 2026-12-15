@@ -55,7 +55,7 @@ test('只读市集连接使用腾讯域名和原价，过滤卖家身份及空�
  const fs=require('node:fs'),vm=require('node:vm');
  let handle,mode=200;
  const urls=[];
- const sandbox={chrome:{runtime:{id:'id',onMessage:{addListener:fn=>{handle=fn}}}},AbortSignal,setTimeout:fn=>fn(),
+ const sandbox={chrome:{runtime:{id:'id',onMessage:{addListener:fn=>{handle=fn}}}},crypto:require('node:crypto').webcrypto,TextEncoder,AbortSignal,setTimeout:fn=>fn(),
  fetch:async(url,opts)=>{
   assert.equal(opts.credentials,'same-origin');urls.push(url);
   return {status:mode,ok:mode===200,json:async()=>opts.method?{id:'demo',result:['listed0'],total:1}:{result:[null,{id:'listed0',item:{explicitMods:[{description:'智慧 +10'}]},listing:{account:{name:'secret'},price:{currency:'exalted',amount:1}}}]}}

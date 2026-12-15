@@ -6,7 +6,29 @@
  const leagues=['瓦尔克拉斯征服者','瓦尔克拉斯征服者（专家）','永久','永久（专家）'];
  const allowed=['exalted','chaos','divine'];
  let waiting=false,next=0;
- const fmt=values=>(Array.isArray(values)?values:[]).map(x=>[x.name,x.values?.[0]?.[0]].join(' ')).join(' · ');
+ const fmt=values=>(Array.isArray(values)?values:[]).map(x=>[x.name,(x.values||[]).map(v=>v[0]).join(', ')].join(' ')).join(' · ');
+ // EE2 TradePropType and FetchResultExtended. Do not copy extended.mods,
+ // hashes or the raw item into a message to the journal.
+ const fields={9:'physical',10:'elemental',11:'chaos',13:'speed'};
+ function metrics(item){
+  const lines={};
+  for(const p of item.properties||[]){
+   if(!Object.hasOwn(fields,p.type))continue;
+   const key=fields[p.type];
+   (lines[key]??=[]).push(...(p.values||[]).map(x=>String(x?.[0]??'').slice(0,80)))
+  }
+  const listed={};
+  for(const k of ['dps','pdps','edps'])if(Number.isFinite(item.extended?.[k]))listed[k]=item.extended[k];
+  return Object.keys(lines).length||Object.keys(listed).length?{lines,listed}:undefined
+ }
+ async function project(item){
+  const mods=['enchantMods','runeMods','implicitMods','fracturedMods','explicitMods','craftedMods','desecratedMods','mutatedMods'].flatMap(key=>Array.isArray(item[key])?item[key]:[]).map(x=>typeof x==='string'?x:x?.description).filter(Boolean);
+  const data={name:item.name,base:item.baseType||item.typeLine,props:fmt(item.properties),req:fmt(item.requirements),mods,weapon:metrics(item)};
+  const bytes=new TextEncoder().encode(JSON.stringify([data,item.corrupted,item.doubleCorrupted,item.identified,item.ilvl,item.sockets,item.socketedItems?.map(x=>x.baseType)]));
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  data.fingerprint=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+  return data
+ }
  const delay=ms=>new Promise(r=>setTimeout(r,ms));
  async function request(path,query){
   if(Date.now()<next)await delay(next-Date.now());
@@ -28,10 +50,17 @@
   const batches=[];
   if(queries.some(q=>q?.recheck)){
    if(queries.length>3||queries.some(q=>q?.recheck!==true||!/^[\w-]{1,128}$/.test(q.queryId||'')||!/^[\w-]{6,160}$/.test(q.listing||'')||!allowed.includes(q.currency)||!Number.isFinite(q.price)||q.price<=0))throw Error('复核参数错误。');
-   for(const {listing,queryId,currency,price} of queries){
+   for(const {listing,queryId,currency,price,fingerprint} of queries){
+    if(fingerprint!==undefined&&!/^[a-f0-9]{64}$/.test(fingerprint))throw Error('物品校验码无效，请重新查询。');
     const rows=await request('fetch/'+listing+'?query='+queryId);
-    const row=rows.result.find(x=>x?.id===listing&&x.item),offer=row?.listing?.price;
-    batches.push({listing,queryId,available:!!offer&&offer.currency===currency&&Number(offer.amount)===price})
+    if(rows.result.length>1)throw Error('市集复核返回了多个挂单，暂时无法确认库存。');
+    const row=rows.result.find(x=>x?.id===listing);
+    if(!row&&rows.result.some(Boolean))throw Error('市集返回了其他挂单，暂时无法核实原价。');
+    const offer=row?.listing?.price;
+    if(row&&!row.gone&&(!row.item||!offer||!Number.isFinite(offer.amount)))throw Error('市集挂单信息不完整，暂时无法核实原价。');
+    const reason=!row||row.gone?'gone':offer.currency!==currency||offer.amount!==price?'price':
+     fingerprint&&(await project(row.item)).fingerprint!==fingerprint?'item':null;
+    batches.push({listing,queryId,available:!reason,reason,checked:!!fingerprint})
    }
    return {batches}
   }
@@ -40,17 +69,21 @@
    if(query?.status?.option!=='securable'||!allowed.includes(currency)||filter?.option!==currency||filter.max!==price||!Number.isInteger(price)||price<1||JSON.stringify(query).length>2500)throw Error('市集查询校验失败。');
    const data=await request('search/poe2/'+encodeURIComponent(league),query);
    if(!/^[\w-]{1,128}$/.test(data.id||''))throw Error('官方搜索没有返回有效编号。');
-   const ids=data.result.filter(id=>typeof id==='string'&&/^[\w-]{6,160}$/.test(id)).slice(0,8);
+   const ids=[...new Set(data.result.filter(id=>typeof id==='string'&&/^[\w-]{6,160}$/.test(id)))].slice(0,16);
    if(!ids.length&&(data.result.length||data.total!==0))throw Error('无法确认市集是否缺货，请核对登录状态与返回格式。');
-   const batch={queryId:data.id,total:Number(data.total)||ids.length,items:[]};
+   const batch={queryId:data.id,total:Number(data.total)||ids.length,items:[],inspected:0};
    batches.push(batch);
    if(!ids.length)continue;
-   const rows=await request('fetch/'+ids.join(',')+'?query='+data.id);
-   for(const entry of rows.result){
-    const item=entry?.item,posted=entry?.listing?.price;
-    if(!item||!posted||!ids.includes(entry.id)||posted.currency!==currency||!(posted.amount>0&&posted.amount<=price))continue;
-    const mods=['enchantMods','runeMods','implicitMods','fracturedMods','explicitMods','craftedMods','desecratedMods','mutatedMods'].flatMap(key=>Array.isArray(item[key])?item[key]:[]).map(x=>typeof x==='string'?x:x?.description).filter(Boolean);
-    batch.items.push({id:entry.id,price:Number(posted.amount),currency,name:item.name,base:item.baseType||item.typeLine,props:fmt(item.properties),req:fmt(item.requirements),mods})
+   // If the cheapest page vanished, try the next IDs before relaxing a filter.
+   for(let start=0;start<ids.length&&!batch.items.length;start+=8){
+    const page=ids.slice(start,start+8);
+    const rows=await request('fetch/'+page.join(',')+'?query='+data.id);
+    batch.inspected+=page.length;
+    for(const entry of rows.result){
+     const item=entry?.item,posted=entry?.listing?.price;
+     if(entry?.gone||!item||!posted||!page.includes(entry.id)||batch.items.some(x=>x.id===entry.id)||posted.currency!==currency||!Number.isFinite(posted.amount)||!(posted.amount>0&&posted.amount<=price))continue;
+     batch.items.push({id:entry.id,price:posted.amount,currency,...await project(item)})
+    }
    }
   }
   return {batches}

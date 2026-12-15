@@ -3,16 +3,26 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const demo=require('../demo.js'),{live}=require('../trade-live.cjs'),{confirmStock}=require('../market-core.js');
 const input={hash:'example',settingsRevision:'test',count:2,league:'瓦尔克拉斯征服者',wallet:{chaos:3}};
 function pair(a,b){return {decision:'选 '+a+' 和 '+b,risks:'模拟',choices:[{id:a,why:'首饰'},{id:b,why:'腰带'}]}}
-async function setup(alternatives=[pair(1,3),pair(1,4)]){
+async function setup(alternatives=[pair(1,3),pair(1,4)],primary=pair(0,3)){
  const p=demo(),card={archive:{profile:p,hash:input.hash}};
  p.skills[0].req='智慧 100';
  const plan=await live(card,{...input,phase:'plan'},async()=>({why:'分摊',searches:[{slot:'Ring2',key:'light',min:10},{slot:'Belt',key:'light',min:10}]}));
  const batches=plan.queries.map((q,i)=>({queryId:'query'+i,items:[0,1,2].map(j=>({id:'itemid'+i+j,name:'示例',price:j===2&&i===1?3:1,currency:'chaos',mods:['闪电抗性 +20%',i===0&&j!==2?'+25 智慧':'+1 力量']}))}));
  return live(card,{...input,phase:'choose',id:plan.id,batches},async(prompt,schema)=>{
   assert.ok(schema.required.includes('alternatives'));
-  return {...pair(0,3),alternatives}
+  return {...primary,alternatives}
  })
 }
+test('首选无法维持技能或超支时独立核验整套备选，明确不购买时尊重判断',async()=>{
+ for(const invalid of [pair(2,3),pair(0,5),pair(4,4)]){
+  const pick=await setup([pair(2,4),pair(1,4)],invalid);
+  assert.deepEqual(pick.items.map(x=>x.id),[1,4]);assert.match(pick.decision,/首选未通过核验/);
+  assert.equal(pick.alternatives.length,0);
+  await assert.rejects(setup([pair(2,4)],invalid),/还缺|超出|重复/)
+ }
+ const skip=await setup([pair(1,4)],{decision:'暂不购买',choices:[]});
+ assert.deepEqual(skip.items,[]);assert.deepEqual(skip.alternatives,[])
+});
 const rows=(q,lost=[])=>q.map(({listing,queryId})=>({listing,queryId,available:!lost.includes(listing)}));
 test('每套独立验算预算、挂单和保留技能门槛，拒绝伪造、超支、无效与重复替代',async()=>{
  for(const alt of [[pair(2,3),pair(2,4)],[pair(0,5),pair(0,89)],[pair(3,0),pair(1,1)],[null,{choices:[null]}]]){

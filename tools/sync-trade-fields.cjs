@@ -5,6 +5,11 @@ const pin='dc2a099b925dd3812540d1cf4188a3da0a8f68ea';
 const file='renderer/src/web/price-check/trade/pathofexile-trade.ts';
 const statsText={spell:'法术伤害提高 #%',cast:'施法速度提高 #%',attackEle:'攻击技能的元素伤害提高 #%',minionDamage:'召唤生物的伤害提高 #%'};
 function generate(source,filters,stats){
+ const props=source.match(/enum TradePropType\s*\{([^}]+)\}/)?.[1].split(',').map(x=>x.trim());
+ const metrics=source.match(/interface FetchResultExtended\s*\{([^}]+)\}/)?.[1]||'';
+ const expected={9:'WeaponPhysicalDamage',10:'WeaponElementalDamage',11:'WeaponChaosDamage',13:'WeaponSpeed'};
+ if(!Object.entries(expected).every(([n,key])=>props?.[n]===key)||!['dps','pdps','edps'].every(key=>metrics.includes(key+'?: number;')))
+  throw Error('上游武器面板字段变更，请核对扩展的秒伤读取。');
  const types=filters.result.flatMap(x=>x.filters).find(x=>x.id==='category').option.options;
  const equipment=filters.result.find(x=>x.id==='equipment_filters').filters;
  const rows=stats.result.flatMap(x=>x.entries);

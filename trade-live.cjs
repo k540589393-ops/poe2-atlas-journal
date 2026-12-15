@@ -92,10 +92,14 @@ function candidates(ctx,queries,batches){
    if(!plain(it)||!Number.isFinite(it.price)||it.price<=0||it.price>q.price||it.currency!==q.currency||!/^[\w-]{6,160}$/.test(it.id||''))continue;
    const key=q.slot+'|'+it.id;
    if(seen.has(key))continue;
+   const audit=market.weaponAudit(it.weapon,q.key,q.min);
+   if(audit?.reason)continue;
    const mods=Array.isArray(it.mods)?it.mods.slice(0,24).map(x=>clean(x)).filter(Boolean):[];
    if((!mods.length&&!(['Weapon','Weapon2'].includes(q.slot)&&clean(it.props)))||!Number.isSafeInteger(Math.round(it.price*1000))||Math.abs(it.price*1000-Math.round(it.price*1000))>0.000001)continue;
    seen.add(key);
    const item={slot:q.slot,name: clean(it.name,70),base:clean(it.base,70),props:clean(it.props,260),req:clean(it.req),mods};
+   if(audit)item.audit=audit;
+   if(typeof it.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(it.fingerprint))item.fingerprint=it.fingerprint;
    const values=ctx.r.itemValues(item);
    pool.push({...item,id:pool.length,listing:it.id,queryId:batch.queryId,price:it.price,currency:it.currency,values:Object.fromEntries(Object.entries(values).filter(([,n])=>n))})
   }
@@ -139,21 +143,30 @@ function verify(ctx,queries,pool,answer){
  return {decision,risks,items,paid,after,missing,loss}
 }
 function checkedOptions(ctx,queries,pool,reply){
- const selected=verify(ctx,queries,pool,reply);
- const result={...selected,count:pool.length,alternatives:[]};
- if(!selected.items.length||!Array.isArray(reply.alternatives))return result;
+ const options=Array.isArray(reply?.alternatives)?reply.alternatives.slice(0,2):[];
+ let rejected;
+ const valid=[];
  const signature=items=>items.map(x=>x.listing).sort().join('|');
- const seen=new Set([signature(selected.items)]);
- for(const raw of reply.alternatives.slice(0,2)){
-  if(!plain(raw)||!Array.isArray(raw.choices)||!raw.choices.every(plain))continue;
+ const seen=new Set();
+ for(const [i,raw] of [reply,...options].entries()){
   try{
-   const alt=verify(ctx,queries,pool,raw),key=signature(alt.items);
-   if(!alt.items.length||seen.has(key))continue;
+   check(plain(raw)&&Array.isArray(raw.choices)&&raw.choices.every(plain),'AI 未返回有效的组合判断。');
+   const option=verify(ctx,queries,pool,raw);
+   // Respect an explicit recommendation to skip buying altogether.
+   if(i===0&&!option.items.length)return {...option,count:pool.length,alternatives:[]};
+   const key=signature(option.items);
+   if(!option.items.length||seen.has(key))continue;
    seen.add(key);
-   result.alternatives.push({...alt,count:pool.length})
-  }catch(e){if(!e.publicMessage)throw e}
+   if(rejected)option.decision='首选未通过核验。'+rejected.publicMessage+' 改用已核验的备选。'+option.decision;
+   valid.push({...option,count:pool.length})
+  }catch(e){
+   if(!e.publicMessage)throw e;
+   if(i===0)rejected=e
+  }
  }
- return result
+ if(!valid.length)throw rejected;
+ const [result,...alternatives]=valid;
+ return {...result,alternatives}
 }
 const plans=new Map();
 let running=false;
@@ -195,8 +208,8 @@ async function live(card,input,call=runStructured){
     return {retry:{id,queries:retry,league:state.league}}
    }
   }
-  if(absent.length)return {items:[],count:pool.length,absent:absent.map(g=>g.slot),decision:'部分部位没有符合币种和预算的可用挂单，未生成购买建议。'};
-  const reply=await call(second+guidance+fallback+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,...i})=>i)}),choiceSchema,revision);
+  if(absent.length)return {items:[],count:pool.length,absent:absent.map(g=>g.slot),decision:'所查样本中有部位未通过预算、报价或武器面板核验，未生成购买建议。',risks:'请展开官方搜索记录，区分零匹配、已失效的挂单和面板不足的样本。'};
+  const reply=await call(second+guidance+fallback+'武器 audit.current 是当前面板秒伤，official 是市集返回值。只用 current 比较同类武器，不推断实战伤害。'+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,fingerprint,...i})=>i)}),choiceSchema,revision);
   return checkedOptions(ctx,state.original||queries,pool,reply)
  }finally{running=false}
 }

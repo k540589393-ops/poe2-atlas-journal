@@ -141,7 +141,7 @@ function initMarket(){
  const update=()=>{
   draft.currency=coin.value;
   draft.price=limit($('#maxprice').value);draft.lvl=limit($('#maxlvl').value,1,100);
-  if($('#maxprice').value&&coin.value==='exalted'){saved.price=draft.price;save()}
+  if($('#maxprice').value&&coin.value==='exalted'){saved.price=draft.price;save();$('#weaponForm')?.oninput?.()}
   draft.strict=$('#wearNow').checked;
   draft.on=$$('[data-on]:checked').map(n=>n.dataset.on);const v={};
   $$('[data-val]').forEach(n=>{const k=n.dataset.val;draft.v[k]=limit(n.value,0,k==='es'?3000:999);if(draft.on.includes(k))v[k]=draft.v[k]});

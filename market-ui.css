@@ -14,6 +14,11 @@
 .liveTrade input,.liveTrade select,#singleCoin{background:#0d1115;border:1px solid #373e49;border-radius:6px;color:#eee;font:inherit;padding:8px 10px;margin:5px 0;width:100%;min-width:0;height:42px}
 .liveTrade .gold{padding:10px 16px;border-radius:6px}
 .liveTrade .gold:disabled{opacity:.5;cursor:default}
+.liveTrade .weaponLookup{border-block:1px solid #403b34;padding:10px 0;margin:14px 0}
+.liveTrade .weaponLookup p{overflow-wrap:anywhere}
+.liveTrade .weaponLookup .buyrow a{color:#241908}
+.liveTrade .weaponLookup .buyrow a[aria-disabled]{opacity:1;color:#b9b0a4;background:#302e2c}
+.liveTrade .weaponLookup .buyrow button:disabled{opacity:.55;cursor:default}
 .liveTrade details{margin-top:10px}
 #liveStatus:not(:empty),.sumLine,.quoteGrid article{background:#101416;color:#94d1c0;border-radius:7px;padding:14px;margin-top:12px;font-size:14px}
 .quoteGrid{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}

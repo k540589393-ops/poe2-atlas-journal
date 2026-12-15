@@ -57,7 +57,7 @@ test('缺货只放宽空部位一次，保留另一部位的挂单、原币、�
   assert.deepEqual(q.query,expected)
  }
  const rows=empty(retry);
- rows[1]={queryId:'weaponstock',total:1,items:[{id:'sword123',name:'练习剑',price:1,currency:'divine',props:'双手剑 · 物理伤害 200 - 245',mods:[]}]};
+ rows[1]={queryId:'weaponstock',total:1,items:[{id:'sword123',name:'练习剑',price:1,currency:'divine',props:'双手剑 · 物理伤害 200 - 245 · 每秒攻击次数 1.20',weapon:{lines:{physical:['200 - 245'],speed:['1.20']}},mods:[]}]};
  const result=await live(card,{...selection,id:retry.id,batches:rows},invoke);
  assert.deepEqual(result.paid,{chaos:2,divine:1});assert.equal(calls,2);
  assert.deepEqual(result.items.map(x=>x.queryId),['beltstock','weaponstock'])
