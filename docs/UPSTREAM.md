@@ -64,6 +64,12 @@
 
 测试覆盖模拟同币种价格、跨币种报价、重复挂单、过期引用和模型返回异常。Windows 用真实 CLI 与引擎核对合成构筑，再用隔离 Edge、真实 WeGame 构筑、模拟模型和模拟市集验证完整流程。尚未验证不同外部模型的方案质量和真实跨币种下架后的重选。
 
+## 防具符文与模型联合试算 · alpha.7
+
+沿用 PoB2 v0.26.0 的 MIT 许可组件。使用 [ItemsTab.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/ItemsTab.lua) 的 GetValidRunesForItem 和 [Item.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/Item.lua) 的 UpdateRunes、BuildAndParseRaw，在原装备上重建符文效果。防具效果和等级读取玩家安装的 [ModRunes.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data/ModRunes.lua)，文件 SHA-256 为 `fe76a92022c678e75fd1f66ebab123e4d3530e7e6149979aa4fb9779be2ad20d`。目录数据归 GGG，未打包原始数据。核对中文名称参考 [PoE2DB 防具](https://poe2db.tw/cn/Armour)、[高级行家符文](https://poe2db.tw/cn/Greater_Adept_Rune) 和 [高级坚毅符文](https://poe2db.tw/cn/Greater_Resolve_Rune)。未采纳网站显示的汇率。
+
+上游计算器没有手记中玩家锁定件、WeGame 孔位复核和三档共用约束。新适配层使用已有的模型 API、普通天赋图、国服转换器和服务端报价票据，拒绝模型添加未知孔位或额外属性。Windows 用真实引擎确认替换扣除旧抗性，模拟接口测试模型错误、流程联动和数据隔离。未覆盖符文以外的嵌入物、所有特殊底材或国服实际消耗规则。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

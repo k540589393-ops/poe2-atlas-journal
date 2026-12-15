@@ -143,6 +143,46 @@ local function applyPassives(plan)
  return {nodes=accepted,usedBefore=used,usedAfter=spec:CountAllocNodes()}
 end
 
+-- Rebuild socket effects on the actual item, retaining its other augments.
+local function applyRunes(plan)
+ local tab=build.itemsTab
+ for i,x in ipairs(plan) do
+  local item=equipped_item(x.slot)
+  local err="rune"..i
+  if not item or item.corrupted or item.mirrored or item.sanctified or
+    (item.rarity~="NORMAL" and item.rarity~="MAGIC" and item.rarity~="RARE") or
+    not item.runes or (item.itemSocketCount or 0)<x.index or
+    (item.runes[x.index] or "None")~=x.from or item:GetSocketedAugmentTypes()~="armour" then return nil,err end
+  local options=tab:GetValidRunesForItem(item)
+  local allowed={}
+  for _,r in ipairs(options) do
+   if r.type=="Rune" and not r.isSocketBound and not r.limit and r.req and r.req<=build.characterLevel then allowed[r.name]=true end
+  end
+  if not allowed[x.to] or (x.from~="None" and not allowed[x.from]) then return nil,err end
+  local expected={}
+  for j=1,item.itemSocketCount do
+   expected[j]=item.runes[j] or "None"
+   if expected[j]~="None" and not allowed[expected[j]] then return nil,err end
+  end
+  expected[x.index]=x.to
+  item.runes[x.index]=x.to
+  item:UpdateRunes()
+  item:BuildAndParseRaw()
+  if #item.runeModLines==0 or #expected~=item.itemSocketCount then return nil,err end
+  for j,name in ipairs(expected) do
+   if (item.runes[j] or "None")~=name then return nil,err end
+  end
+ end
+ tab:PopulateSlots()
+ build.buildFlag=true
+ recalc()
+ for i,x in ipairs(plan) do
+  local item=equipped_item(x.slot)
+  if not item or item.runes[x.index]~=x.to then return nil,"rune"..i end
+ end
+ return plan
+end
+
 -- Both scenarios use the same character, active loadout and configuration.
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
@@ -285,6 +325,13 @@ function handlers.atlas_compare(req)
   if not passives then return nil,err end
   record("passives")
  end
+ local runes
+ if req.runes then
+  local err
+  runes,err=applyRunes(req.runes)
+  if not runes then return nil,err end
+  record("runes")
+ end
  local upgrade
  if req.upgrade then
   local sg,gi = resolve_group({})
@@ -310,6 +357,6 @@ function handlers.atlas_compare(req)
   record("quantity")
  end
  local after=table.remove(checkpoints) or both()
- return {before=before,after=after,checkpoints=checkpoints,passives=passives,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
+ return {before=before,after=after,checkpoints=checkpoints,passives=passives,runes=runes,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
   ascendancy=baseline.ascendancy, applied=applied, upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
 end

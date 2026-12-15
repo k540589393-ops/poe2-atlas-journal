@@ -81,7 +81,7 @@ function validateOutput(data,source){
   warnings.unshift('转换前后数量不同，可能包含装备授予技能、未翻译条目或任务节点差异。请核对后再判断收益。');
  const code=deflateSync(xml).toString('base64url');
  check(code.length<=600000,'转换结果过大。');
- return {code,converter,level,groups,counts,actual,warnings,rewards:require('./pob.cjs').rewardOptions(xml),swap:source.equipments.some(i=>['Weapon2','Offhand2'].includes(i.inventoryId))}
+ return {code,converter,level,runeMenu:require('./pob-runes.cjs').inspect(source,xml),groups,counts,actual,warnings,rewards:require('./pob.cjs').rewardOptions(xml),swap:source.equipments.some(i=>['Weapon2','Offhand2'].includes(i.inventoryId))}
 }
 const exe=dir=>path.join(dir,'pob2.exe');
 function ready(dir=root){return fs.existsSync(exe(dir))}

@@ -224,4 +224,4 @@ async function live(card,input,call=runStructured){
   return checkedOptions(ctx,state.original||queries,pool,reply)
  }finally{running=false}
 }
-module.exports={live,context,buildQueries,candidates,verify,checkedOptions};
+module.exports={runStructured,live,context,buildQueries,candidates,verify,checkedOptions};

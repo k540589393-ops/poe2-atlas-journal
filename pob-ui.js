@@ -68,7 +68,9 @@ async function choosePobUnit(toggle){
 }
 function resetPobImport(form){
  clearUnit(form);
+ if(form.planClear)form.removeEventListener('input',form.planClear);
  form.readRoute=null;
+ form.readRunes=null;form.chooseRoute=null;
  form.gear=null;
  form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
 }
@@ -83,21 +85,21 @@ function pobRouteControls(form,box){
   <label>搜索节点<input type="search" maxlength="70" placeholder="名称、效果或编号"></label>
   <label>目标天赋<select class="routeTarget"></select></label>
   <section></section>
-  <label hidden>可用普通天赋点<input type="number" min="0" max="150" required disabled placeholder="填写游戏中剩余点数"></label>`;
+  <label>可用普通天赋点<input type="number" min="0" max="150" placeholder="留空时 AI 不加点"></label>`;
  const [search,budget]=details.querySelectorAll('input'),target=details.querySelector('select'),preview=details.querySelector('section');
  const nearby=buildKit.candidates(P,tree,settings,settings.target||saved.interview?.主技能||'');
  budget.value=(initial?initial.points:settings.available)??'';
  let nodes=[];
  function previewRoute(){
   nodes=[];preview.replaceChildren();target.setCustomValidity('');
-  budget.disabled=true;budget.parentElement.hidden=true;
+  budget.required=false;budget.min=0;
   if(!target.value)return;
   const r=buildKit.route(P,tree.ids,Number(target.value));
   if(!r.ok||!r.points||r.points>30){
    preview.textContent=!r.ok?r.reason:!r.points?'已连通，请换一个目标。':'单次最多新增 30 点，请选更近的节点。';
    target.setCustomValidity(preview.textContent);return
   }
-  budget.disabled=false;budget.min=r.points;budget.parentElement.hidden=false;
+  budget.required=true;budget.min=r.points;
   const list=document.createElement('ol');
   preview.append('从 '+r.from.name+' 出发，新增 '+r.points+' 点。',list);
   for(const n of r.path){
@@ -129,7 +131,80 @@ function pobRouteControls(form,box){
   else preview.textContent='未能带入目标，请重新选择。'
  }
  form.readRoute=()=>target.value?{available:Number(budget.value),nodes:nodes.map(({id,choice})=>choice?{id,attribute:choice.value}:{id})}:undefined;
+ form.chooseRoute=plan=>{
+  if(plan.target&&!details.open)details.open=true;
+  search.value=plan.target||'';results();
+  target.value=plan.target||'';previewRoute();
+  if(plan.target&&(!target.value||nodes.length!==plan.nodes.length||nodes.some((n,i)=>n.id!==plan.nodes[i].id)))throw Error('天赋路线变化，请重新核对。');
+  nodes.forEach((n,i)=>{if(n.choice)n.choice.value=plan.nodes[i].attribute})
+ };
  box.append(details)
+}
+function pobPlanningControls(form,box,menu){
+ const blocked=new Set([...buildKit.strategy(P,saved.strategy).locked,...P.gear.filter(g=>protect(g)).map(g=>g.slot),
+  ...(form.pendingTiers||[]).flatMap(x=>x.items.map(i=>i.slot))]);
+ const holes=(menu?.sockets||[]).filter(s=>!blocked.has(s.slot));
+ const section=document.createElement('details'),head=document.createElement('summary'),note=document.createElement('p');
+ head.textContent='调整防具符文 · '+holes.length+' 个可核对的孔';
+ note.textContent='只试已有孔位。保留锁定件、机制装备、腐化件及各套会换下的装备。请核实能否替换和材料成本。';
+ section.append(head,note);
+ form.runeLabels=new Map([['None','空孔'],...(menu?.options||[]).map(o=>[o.id,o.name])]);
+ const controls=holes.map(s=>{
+  const label=document.createElement('label'),select=document.createElement('select');
+  label.textContent=slots[s.slot]+' · 第 '+s.index+' 孔　'+s.label;
+  select.dataset.rune=s.slot+'-'+s.index;
+  select.add(new Option('保留原状',''));
+  for(const o of menu.options)if(o.id!==s.from)select.add(new Option(o.name+' · '+o.effect,o.id));
+  label.append(select);section.append(label);return {s,select}
+ });
+ form.readRunes=()=>{
+  const rows=controls.filter(c=>c.select.value).map(({s,select})=>({slot:s.slot,index:s.index,from:s.from,to:select.value}));
+  return rows.length?rows:undefined
+ };
+ const ask=document.createElement('button'),info=document.createElement('p'),message=document.createElement('p');
+ ask.type='button';ask.id='planPob';ask.className='more';ask.textContent='让 AI 选天赋、符文和宝石升级并试算';
+ info.textContent='可先在「加入天赋路线」填剩余普通点数。会调用所选模型一次，发送脱敏构筑、攻略、近期回答和试穿词缀。将替换本表的天赋、符文和升一级选择。只在本机验算，不操作游戏。';
+ message.setAttribute('role','status');
+ box.append(section,info,ask,message);
+ const clear=()=>{message.textContent=''};
+ form.planClear=clear;form.addEventListener('input',clear);
+ ask.onclick=async()=>{
+  const group=form.elements.group,weapon=form.elements.weaponSet,points=box.querySelector('.trialRoute input[type=number]');
+  if(!group.reportValidity()||!weapon.reportValidity())return;
+  if(!['responses','chat'].includes(aiSettingsUI.mode())){message.textContent='请先配置 AI 模型接口。';return}
+  const available=points?.value?points.valueAsNumber:0;
+  if(!Number.isInteger(available)||available<0||available>150){message.textContent='请核对剩余普通点数。';return}
+  const snapshot=form.snapshot,choice=form.elements.gearKey?.checked;
+  const planKeys=choice?(form.querySelector('.compareTiers')?.checked?form.pendingTiers:[form.gear]).map(x=>x.gearKey):[];
+  const key=liveKey();
+  const stale=()=>!ask.isConnected||form.snapshot!==snapshot||!hasSync||key!==liveKey()||identity!==snapshot.id||hash!==snapshot.hash||
+   choice&&(form.gear!==liveState.verified||liveState.key!==key);
+  if(stale()){message.textContent='角色或方案已变化，请重新生成。';return}
+  const {strategy,settingsRevision,targets,answers,guide,dialog}=coachInput();
+  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked]});
+  const controlsBefore=Array.from(form.elements).filter(el=>!el.disabled&&el.tagName!=='FIELDSET'&&el.tagName!=='OUTPUT');
+  controlsBefore.forEach(el=>el.disabled=true);form.querySelector('output').replaceChildren();
+  message.textContent='正在对照已选技能、可用点数与现有符文…';
+  let ready=false;
+  try{
+   const response=await fetch('/api/pob/plan/'+snapshot.id,{method:'POST',headers:{'X-Journal':'1','Content-Type':'application/json'},body,signal:AbortSignal.timeout(165000)});
+   if(!response.ok)throw Error('联合规划接口不可用。');
+   const result=await response.json();
+   if(stale())throw Error('资料已变化，建议已丢弃。');
+   if(result.error)throw Error(result.error);
+   const edits=result.runes.map(x=>({x,c:controls.find(({s})=>s.slot===x.slot&&s.index===x.index&&s.from===x.from)}));
+   if(edits.some(({c})=>!c)||result.target&&!form.chooseRoute)throw Error('路线或符文孔位无法核对，请手动试算。');
+   form.chooseRoute?.(result);
+   controls.forEach(({select})=>select.value='');
+   edits.forEach(({x,c})=>c.select.value=x.to);
+   if(edits.length)section.open=true;
+   form.elements.upgrade.checked=result.upgrade;
+   message.textContent='AI 试算方案　'+result.reason+'　需核对　'+result.tradeoff;
+   ready=true
+  }catch(e){message.textContent=e.name==='TimeoutError'?'接口超时，未应用建议。':e.message}
+  finally{controlsBefore.forEach(el=>el.disabled=false)}
+  if(ready)form.requestSubmit()
+ }
 }
 async function importPobProfile(button){
  const form=button.form,box=form.querySelector('.pobSource'),code=form.elements.code;
@@ -182,6 +257,7 @@ async function importPobProfile(button){
   note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'指定灵体变体和动作后可单独试算其命中伤害。':'')+'请核对光环和战役奖励。';
   box.append(note);
   pobRouteControls(form,box);
+  pobPlanningControls(form,box,r.runeMenu);
   form.pendingNode=null;
   if(r.rewards.length){
    const detail=document.createElement('details'),heading=document.createElement('summary');
@@ -254,6 +330,7 @@ async function runPobTrial(event){
    else data[k]=k==='code'||k==='gearKey'?v:k==='upgrade'?true:Number(v)
   }
   if(snapshot&&form.readRoute)data.passives=form.readRoute();
+  if(snapshot&&form.readRunes)data.runes=form.readRunes();
   if(data.gearKey&&form.querySelector('.compareTiers')?.checked){
    delete data.gearKey;
    data.gearKeys=form.pendingTiers.map(x=>x.gearKey)
@@ -262,6 +339,7 @@ async function runPobTrial(event){
  };
  const body=read();
  button.disabled=true;load.disabled=true;
+ const planner=form.querySelector('#planPob');if(planner)planner.disabled=true;
  const multi=!!JSON.parse(body).gearKeys;
  out.textContent=multi?'正在逐套模拟保留现装和市集组合，核对普通怪与首领的收益…':form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
  try{
@@ -283,7 +361,16 @@ async function runPobTrial(event){
    rows.push('新增普通天赋 '+a.nodes.length+' 点，余 '+a.left+' 点',
     a.nodes.map(n=>(passiveCore.lookup(n.id,P.role)?.name||n.name)+' #'+n.id+(n.attribute?'（'+attrs[n.attribute]+'）':'')).join(' → '))
   }
-  if(r.equipped||r.passives||r.gaps?.length){
+  if(r.changes.runes){
+   const name=id=>form.runeLabels?.get(id)||id;
+   rows.push('符文试算 · 材料另计',...r.changes.runes.map(x=>slots[x.slot]+' 第 '+x.index+' 孔　'+name(x.from)+' → '+name(x.to)));
+   const pos=r.steps.findIndex(s=>s.kind==='runes'),prev=r.steps[pos-1]?.sheet||base.sheet,next=r.steps[pos].sheet;
+   const values=Object.entries({Str:'力量',Dex:'敏捷',Int:'智慧',FireResist:'火抗',ColdResist:'冰抗',LightningResist:'电抗',ChaosResist:'混抗'})
+    .filter(([k])=>Number.isFinite(prev[k])&&Number.isFinite(next[k])&&prev[k]!==next[k])
+    .map(([k,t])=>t+' '+fmt(prev[k])+' → '+fmt(next[k])+(k.endsWith('Resist')?'%':''));
+   if(values.length)rows.push('只看符文这一步　'+values.join('　'))
+  }
+  if(r.equipped||r.passives||r.changes.runes||r.gaps?.length){
    const next=r.after.map;
    rows.push('以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
     ...['Str','Dex','Int','FireResist','ColdResist','LightningResist','ChaosResist'].map((k,i)=>
@@ -310,7 +397,7 @@ async function runPobTrial(event){
    if(m.uptime!==undefined)rows.push('该动作有效输出时间假设 '+fmt(m.uptime)+'%')
   }
   if(r.steps?.length>1){
-   const labels={equipment:'整套换装',passives:'新增天赋',upgrade:'主技能升级',mods:'手动净变化',quantity:'调整灵体数量'};
+   const labels={equipment:'整套换装',passives:'新增天赋',runes:'调整符文',upgrade:'主技能升级',mods:'手动净变化',quantity:'调整灵体数量'};
    rows.push('','逐步试算 · 相对上一步的变化，出现缺口时请勿照此顺序操作');
    for(const [i,step] of r.steps.entries()){
     rows.push((i+1)+'　'+labels[step.kind]+(step.gaps.length?'（'+step.gaps.join('，')+'）':''));
@@ -348,5 +435,5 @@ async function runPobTrial(event){
    out.append(document.createElement('br'),action)
   }
  }catch{if(body===read())out.textContent='引擎未响应，请检查安装并重启手记。'}
- finally{button.disabled=false;load.disabled=!online||!hasSync}
+ finally{button.disabled=false;load.disabled=!online||!hasSync;if(planner)planner.disabled=false}
 }

@@ -46,6 +46,8 @@
 #pobTrial .trialRoute label[hidden]{display:none}
 #pobTrial .trialRoute select{min-width:0}
 #trialTalent{margin:8px}
+#planPob{max-width:100%;height:auto;white-space:normal;line-height:1.6}
+#planPob+p:not(:empty){border-left:2px solid #8a7350;padding:8px 12px;color:#e5d1a8;background:#181d22}
 .planTabs button[aria-pressed=true]{color:#ffdfa0;border-color:#b7975c;background:#302719}
 .pobTiers{margin:12px 0 20px}
 .pobTiers>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,222px),1fr));gap:10px}

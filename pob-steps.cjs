@@ -48,6 +48,7 @@ function stages(request,r){
  const kinds=[];
  if(request.equipment)kinds.push('equipment');
  if(request.passives)kinds.push('passives');
+ if(request.runes)kinds.push('runes');
  if(request.upgrade)kinds.push('upgrade');
  if(request.mods)kinds.push('mods');
  if(request.nextCount&&request.nextCount!==request.minion?.count)kinds.push('quantity');

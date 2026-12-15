@@ -41,7 +41,7 @@ function decode(code){
  return {xml,level}
 }
 function prepare(data,hasGear=false){
- requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion','passives'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion','passives','runes'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
  let {xml,level}=decode(data.code);
  const baseline=[];
  if(data.rewards!==undefined){
@@ -85,9 +85,11 @@ function prepare(data,hasGear=false){
  }
  const passives=data.passives===undefined?undefined:steps.plan(data.passives);
  if(passives)changes.passives=structuredClone(data.passives);
- requireInput(passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ const runes=data.runes===undefined?undefined:require('./pob-runes.cjs').plan(data.runes);
+ if(runes)changes.runes=structuredClone(data.runes);
+ requireInput(runes||passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
  return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
-  passives,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
+  passives,runes,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
 }
 function calibration(trials,probe,profile){
  if(!probe.length||!profile||!Array.isArray(trials)||trials.length!==3**probe.length)return null;
@@ -106,6 +108,7 @@ function calibration(trials,probe,profile){
 function report(response,request,changes,profile,groups){
  const r=response?.result;
  steps.validate(request,response);
+ require('./pob-runes.cjs').validate(request,response);
  if(request.equipment){
   const issue=/^(slot|mod)([1-3])$/.exec(response?.error||'');
   if(issue){
@@ -174,6 +177,7 @@ async function run(request,dir){
 async function compare(data,dir=root,profile,groups,gear){
  const {request,changes}=prepare(data,!!gear);
  if(gear){
+  if(request.runes)require('./pob-runes.cjs').plan(data.runes,null,gear.items.map(x=>x.slot));
   const applied=await require('./pob-gear.cjs').translate(gear.items);
   request.equipment=applied.equipment;
   request.replaceOnly=!!gear.paid;
@@ -181,7 +185,7 @@ async function compare(data,dir=root,profile,groups,gear){
   if(gear.paid){changes.paid=gear.paid;changes.quoted=gear.time}
  }
  const result=report(await run(request,dir),request,changes,profile,groups);
- if(gear||request.passives||changes.upgrade||request.minion||request.mods){
+ if(gear||request.runes||request.passives||changes.upgrade||request.minion||request.mods){
   const row=result.after.map;
   for(const x of changes.equipment||[]){
    const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
@@ -198,6 +202,7 @@ async function compare(data,dir=root,profile,groups,gear){
    }
   }
   if(gear)result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。');
+  if(request.runes)result.limits+=' 符文按已有孔位重算，未核对材料、实际替换条件或价格。';
   if(request.passives)result.limits+=' 仅计入逐点核验的新增普通天赋，不叠加其他假设点数。可用点数由玩家填写。'
  }
  return result

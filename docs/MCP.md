@@ -142,7 +142,17 @@
 }
 ```
 
-`passives.left` 是按输入点数扣除后的余额。`steps` 依次记录启用的 `equipment`、`passives`、`upgrade`、`mods`、`quantity`，每一步都包含 `gaps`、`requirements`、`sheet`、`freeSpirit`、`map` 和 `boss`。各步百分比相对上一步，`delta` 相对原构筑。字段不可用时保留空值，不能按零推算。先解释中间和最终的缺口，再判断可行性。
+`passives.left` 是按输入点数扣除后的余额。`steps` 依次记录启用的 `equipment`、`passives`、`runes`、`upgrade`、`mods`、`quantity`，每一步都包含 `gaps`、`requirements`、`sheet`、`freeSpirit`、`map` 和 `boss`。各步百分比相对上一步，`delta` 相对原构筑。字段不可用时保留空值，不能按零推算。先解释中间和最终的缺口，再判断可行性。
+
+## 调整已有防具孔位
+
+`pob_compare` 的 `runes` 只改导出码中已有的防具，每次 1 至 6 个不同孔位。`slot` 可填 Helm、BodyArmour、Gloves、Boots 或 Offhand，副手限引擎识别的防具。`index` 从 1 开始，`from` 必须与原孔相同，空孔写 None。`to` 使用工具定义列出的 PoB2 英文名。以下片段仅适用于头盔第一孔已镶嵌冰川符文的构筑。
+
+```json
+{"runes":[{"slot":"Helm","index":1,"from":"Glacial Rune","to":"Greater Resolve Rune"}]}
+```
+
+不能与同一请求的 `equipment` 重复部位。`equipment[].runeMods` 仍表示候选物品自带的词缀，不应重复添加到净变化。MCP 独立导出码试算不读取手记中的锁定清单，客户端需要遵守玩家设置。查看 `steps` 的 `runes` 及其前一步的属性差异，再检查最后的缺口。
 
 ## 协议与验证
 

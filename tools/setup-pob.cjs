@@ -22,8 +22,10 @@ async function smoke(dir){
  const {compare,example,units}=require('../pob.cjs');
  const r=await compare({code:example,upgrade:true,life:100,fire:35},dir);
  if(r.before.map.dps!==125.35||r.after.boss.maximumHit.Fire!==1024)throw Error('基准构筑结果不符。');
- const trial=await compare({code:example,passives:{nodes:[{id:56651},{id:38143,attribute:'dex'}],available:2},upgrade:true},dir);
- if(trial.steps[0]?.sheet.Dex!==20||trial.steps[1]?.kind!=='upgrade'||trial.passives.left!==0)throw Error('天赋路线校验失败。');
+ const code=example.replace('</PathOfBuilding2>','<Items activeItemSet="1" weaponSet="1"><Item id="1">\nRarity: RARE\nTest\nKamasan Tiara\nItem Level: 81\nSockets: S\nRune: Glacial Rune\nImplicits: 1\n{enchant}{rune}+14% to Cold Resistance\n+22 to maximum Life\n</Item><ItemSet id="1" weaponSet="1"><Slot name="Helmet" itemId="1"/></ItemSet></Items></PathOfBuilding2>');
+ const trial=await compare({code,passives:{nodes:[{id:56651},{id:38143,attribute:'dex'}],available:2},runes:[{slot:'Helm',index:1,from:'Glacial Rune',to:'Greater Resolve Rune'}],upgrade:true},dir);
+ if(trial.steps[0]?.sheet.Dex!==20||trial.steps[2]?.kind!=='upgrade'||trial.passives.left!==0)throw Error('天赋路线校验失败。');
+ if(trial.steps[0].sheet.ColdResist-trial.steps[1].sheet.ColdResist!==14||trial.steps[1].sheet.Int-trial.steps[0].sheet.Int!==12)throw Error('符文试算校验失败。');
  if(!(await units(dir)).some(u=>u.name==='Chaos Zealot'&&u.actions.some(a=>a.id==='VaalZealotLightningSpark')))throw Error('未找到基准灵体动作。')
 }
 async function refresh(){
