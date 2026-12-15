@@ -101,6 +101,24 @@ const marketCore=(()=>{
   add('完整目标',v);add('先搜核心',simple);if(lead)add('扩大范围',wide);
   return out
  }
- return {tradeQuery,makeTradeURL,pointsPlan,variants,withPoints,weaponLabels,weaponOptions,liveGear}
+ // Respect model order. A failed network request cannot prove that a listing was sold.
+ async function confirmStock(result,check){
+  const lost=new Set(),slots=new Set();
+  for(const [i,option] of [result,...(result.alternatives||[]).slice(0,2)].entries()){
+   if(option.items.some(x=>lost.has(x.listing)))continue;
+   const queries=option.items.map(({listing,queryId,currency,price})=>({recheck:true,listing,queryId,currency,price}));
+   const rows=await check(queries,i);
+   if(!Array.isArray(rows)||rows.length!==queries.length)throw Error('库存复核响应不完整，已停止。');
+   let ok=true;
+   for(const {listing,queryId,slot} of option.items){
+    const row=rows.find(x=>x?.listing===listing&&x.queryId===queryId);
+    if(typeof row?.available!=='boolean')throw Error('市集未能确认库存，请重新查询。');
+    if(!row.available){lost.add(listing);slots.add(slot);ok=false}
+   }
+   if(ok)return {option,changed:[...slots]}
+  }
+  return {option:null,changed:[...slots]}
+ }
+ return {tradeQuery,makeTradeURL,pointsPlan,variants,withPoints,weaponLabels,weaponOptions,liveGear,confirmStock}
 })();
 if(typeof module!=='undefined')module.exports=marketCore;

@@ -100,7 +100,8 @@ function market(){
  <div class="numbers"><label>最高等级 <input id="maxlvl" type="number" min="1" max="100" value="${draft.lvl}"></label><label>最高价格 <input id="maxprice" type="number" min="1" max="999" value="${draft.price}"></label><label>币种 <select id="singleCoin"><option value="exalted">崇高石</option><option value="chaos">混沌石</option><option value="divine">神圣石</option></select></label></div>
  <label class="wearNow"><input type="checkbox" id="wearNow" ${draft.strict?'checked':''}> 限制装备需求，仅看试算后力敏智足够的装备</label>
  <div class="filters">${fields.map(k=>`<div><label><input type="checkbox" data-on="${k}" ${draft.on.includes(k)?'checked':''}>${tradeNames[k]}</label><label>≥ <input aria-label="${tradeNames[k]}下限" data-val="${k}" type="number" min="0" max="3000" value="${draft.v[k]}"></label></div>`).join('')}</div>
- <p id="tradeSummary"></p><div class="buyrow">${linkBuy('tradeSearch','一键搜索国服市集')}${bridgeButton(g)}<button onclick="relaxMarket()">放宽一档</button></div>
+ <p id="tradeSummary"></p><div class="buyrow">${linkBuy('tradeSearch','一键搜索国服市集')}${bridgeButton(g)}<button onclick="relaxMarket()">放宽一档</button><button type="button" id="readOffers">查看实时报价</button></div>
+ <div id="latestOffers" aria-live="polite"></div>
  <p>找不到时可放宽词缀，保留价格和等级限制，取消力敏智限制。三抗未计溢出。购买前请核对需求和替换损失。</p></section>
  <section class="panel content">${title('gear','候选装备对比','<button class="more" onclick="clearPaste()">清空</button>')}
  <p>在游戏里悬停候选装备，按 Ctrl+C，再在下方粘贴。对比时先减去「${g.name}」的属性。</p>
@@ -145,7 +146,9 @@ function initMarket(){
   draft.on=$$('[data-on]:checked').map(n=>n.dataset.on);const v={};
   $$('[data-val]').forEach(n=>{const k=n.dataset.val;draft.v[k]=limit(n.value,0,k==='es'?3000:999);if(draft.on.includes(k))v[k]=draft.v[k]});
   $('#tradeSummary').textContent=(labels(v)||'未限制词缀')+' · ≤ '+draft.price+' '+({exalted:'E',chaos:'C',divine:'D'})[coin.value]+' · ≤ '+draft.lvl+' 级'+(draft.strict?' · 需求上限 '+pointKeys.map(k=>tradeNames[k]+' '+Math.max(0,pointStats().result[k]-itemValues(marketItem())[k])).join(' / '):'')+'。'+offerDetail(marketItem(),v);
-  prepare($('#tradeSearch'),queryFor(marketItem(),v,draft.price,draft.lvl,draft.strict,coin.value));prepPicks()
+  const query=queryFor(marketItem(),v,draft.price,draft.lvl,draft.strict,coin.value);
+  prepare($('#tradeSearch'),query);prepPicks();
+  if(typeof bindOffers==='function')bindOffers(query)
  };
  coin.onchange=()=>{$('#maxprice').value=coin.value==='exalted'?saved.price||10:1;update()};
  $$('.shop input').forEach(e=>e.oninput=()=>{if(e.dataset.val)$('[data-on="'+e.dataset.val+'"]').checked=Number(e.value)>0;update()});update()

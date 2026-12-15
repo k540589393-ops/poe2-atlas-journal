@@ -1,0 +1,34 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const demo=require('../demo.js'),{live}=require('../trade-live.cjs'),{confirmStock}=require('../market-core.js');
+const input={hash:'example',settingsRevision:'test',count:2,league:'瓦尔克拉斯征服者',wallet:{chaos:3}};
+function pair(a,b){return {decision:'选 '+a+' 和 '+b,risks:'模拟',choices:[{id:a,why:'首饰'},{id:b,why:'腰带'}]}}
+async function setup(alternatives=[pair(1,3),pair(1,4)]){
+ const p=demo(),card={archive:{profile:p,hash:input.hash}};
+ p.skills[0].req='智慧 100';
+ const plan=await live(card,{...input,phase:'plan'},async()=>({why:'分摊',searches:[{slot:'Ring2',key:'light',min:10},{slot:'Belt',key:'light',min:10}]}));
+ const batches=plan.queries.map((q,i)=>({queryId:'query'+i,items:[0,1,2].map(j=>({id:'itemid'+i+j,name:'示例',price:j===2&&i===1?3:1,currency:'chaos',mods:['闪电抗性 +20%',i===0&&j!==2?'+25 智慧':'+1 力量']}))}));
+ return live(card,{...input,phase:'choose',id:plan.id,batches},async(prompt,schema)=>{
+  assert.ok(schema.required.includes('alternatives'));
+  return {...pair(0,3),alternatives}
+ })
+}
+const rows=(q,lost=[])=>q.map(({listing,queryId})=>({listing,queryId,available:!lost.includes(listing)}));
+test('每套独立验算预算、挂单和保留技能门槛，拒绝伪造、超支、无效与重复替代',async()=>{
+ for(const alt of [[pair(2,3),pair(2,4)],[pair(0,5),pair(0,89)],[pair(3,0),pair(1,1)],[null,{choices:[null]}]]){
+  const result=await setup(alt);assert.equal(result.alternatives.length,0);
+ }
+ const valid=await setup();assert.deepEqual(valid.alternatives.map(x=>x.paid),[{chaos:2},{chaos:2}])
+});
+test('下架后跳过含同挂单的整套，按模型顺序复核可用备选，首选正常时不额外查询',async()=>{
+ const result=await setup(),attempts=[];
+ const sale=await confirmStock(result,(q,i)=>{attempts.push(i);return rows(q,['itemid10'])});
+ assert.deepEqual(attempts,[0,2]);assert.deepEqual(sale.changed,['Belt']);assert.equal(sale.option.decision,'选 1 和 4');
+ assert.equal((await confirmStock(result,(q,i)=>{assert.equal(i,0);return rows(q)})).option.decision,'选 0 和 3');
+ assert.equal((await confirmStock(result,q=>rows(q,['itemid00','itemid01']))).option,null);
+});
+test('没有库存证据、限流和登录错误不能触发替换',async()=>{
+ const result=await setup();
+ for(const check of [()=>[],q=>q.map(()=>({})),()=>{throw Error('限流')},()=>{throw Error('登录')}])
+  await assert.rejects(confirmStock(result,(q,i)=>{assert.equal(i,0);return check(q)}),/限流|登录|复核|库存/);
+});

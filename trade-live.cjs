@@ -17,7 +17,9 @@ const fields=['totalEle','fire','ice','light','chaos','str','int','dex','es','mo
 const obj=properties=>({type:'object',properties,additionalProperties:false,required:Object.keys(properties)});
 const text={type:'string'},array=items=>({type:'array',items});
 const searchSchema=obj({why:text,searches:array(obj({slot:text,key:{type:'string',enum:fields},min:{type:'integer'}}))});
-const choiceSchema=obj({decision:text,risks:text,choices:array(obj({id:{type:'integer'},why:text}))});
+const combination={decision:text,risks:text,choices:array(obj({id:{type:'integer'},why:text}))};
+const choiceSchema=obj({...combination,alternatives:array(obj(combination))});
+const fallback='在 alternatives 中按优先级最多给两套完整替代组合，以便首选下架时复核。优先选择不同挂单，每套独立遵守同一预算和属性要求，无可靠替代则填空数组。不要把只替换一件的差异清单当成整套。';
 const clean=(v,n=140)=>typeof v==='string'?v.replace(/\[([^|\]]+\|)?([^\]]+)\]/g,'$2').replace(/https?:\/\/\S+|[<>\u0000-\u001f]/g,' ').trim().slice(0,n):'';
 const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
 function check(ok,msg){if(!ok)throw Object.assign(new Error(msg),{publicMessage:msg})}
@@ -136,6 +138,23 @@ function verify(ctx,queries,pool,answer){
  for(const k of statKeys)if(after[k]<goals[k])missing[k]=goals[k]-after[k];
  return {decision,risks,items,paid,after,missing,loss}
 }
+function checkedOptions(ctx,queries,pool,reply){
+ const selected=verify(ctx,queries,pool,reply);
+ const result={...selected,count:pool.length,alternatives:[]};
+ if(!selected.items.length||!Array.isArray(reply.alternatives))return result;
+ const signature=items=>items.map(x=>x.listing).sort().join('|');
+ const seen=new Set([signature(selected.items)]);
+ for(const raw of reply.alternatives.slice(0,2)){
+  if(!plain(raw)||!Array.isArray(raw.choices)||!raw.choices.every(plain))continue;
+  try{
+   const alt=verify(ctx,queries,pool,raw),key=signature(alt.items);
+   if(!alt.items.length||seen.has(key))continue;
+   seen.add(key);
+   result.alternatives.push({...alt,count:pool.length})
+  }catch(e){if(!e.publicMessage)throw e}
+ }
+ return result
+}
 const plans=new Map();
 let running=false;
 async function live(card,input,call=runStructured){
@@ -177,8 +196,8 @@ async function live(card,input,call=runStructured){
    }
   }
   if(absent.length)return {items:[],count:pool.length,absent:absent.map(g=>g.slot),decision:'部分部位没有符合币种和预算的可用挂单，未生成购买建议。'};
-  const reply=await call(second+guidance+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,...i})=>i)}),choiceSchema,revision);
-  return {...verify(ctx,state.original||queries,pool,reply),count:pool.length}
+  const reply=await call(second+guidance+fallback+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,...i})=>i)}),choiceSchema,revision);
+  return checkedOptions(ctx,state.original||queries,pool,reply)
  }finally{running=false}
 }
-module.exports={live,context,buildQueries,candidates,verify};
+module.exports={live,context,buildQueries,candidates,verify,checkedOptions};

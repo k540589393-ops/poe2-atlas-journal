@@ -49,6 +49,36 @@ async function livePost(data){
 function stockLink(l,q){
  return external('https://poe.game.qq.com/trade2/search/poe2/'+encodeURIComponent(l)+'/'+encodeURIComponent(q),'回到官方搜索')
 }
+function bindOffers(query){
+ const button=$('#readOffers'),box=$('#latestOffers');
+ if(!button||!box)return;
+ const realm=league(),priceFilter=query?.filters?.trade_filters?.filters?.price;
+ button.disabled=!online||!priceFilter;
+ button.textContent='查看实时报价';
+ box.textContent='';
+ async function load(){
+  const fresh=()=>button.isConnected&&button.onclick===load&&realm===league();
+  if(!fresh()||button.disabled)return;
+  if(document.documentElement.dataset.atlasCn!=='1'){
+   box.textContent='直接读取报价需要手记扩展和同一浏览器中已登录的官方市集页。也可点「一键搜索国服市集」查看。';return
+  }
+  button.disabled=true;
+  box.textContent='正在从国服市集读取在售报价，不调用 AI…';
+  try{
+   const {option:currency,max:price}=priceFilter;
+   const [batch]=await officialQuery({id:crypto.randomUUID(),league:realm,queries:[{query,currency,price}]});
+   if(!fresh())return;
+   if(!batch||!Array.isArray(batch.items)||!Number.isSafeInteger(batch.total)||batch.total<0||!/^[\w-]{1,128}$/.test(batch.queryId||''))throw Error('市集返回格式异常，请重新查询。');
+   const offers=batch.items.filter(x=>x?.currency===currency&&Number.isFinite(x.price)&&x.price>0&&x.price<=price&&Array.isArray(x.mods)).slice(0,8);
+   const esc=v=>cleanText(String(v||'').slice(0,280));
+   box.innerHTML='<p>'+stamp(Date.now(),true)+' 查询　匹配 '+batch.total+' 条，读取 '+offers.length+' 条有效报价。'+stockLink(realm,batch.queryId)+'</p>'+
+    offers.map(x=>'<details><summary>'+esc(x.name||x.base)+'　'+x.price+' '+coinNames[currency]+'</summary><small>'+esc(x.base)+'　'+esc(x.props)+'<br>'+esc(x.req)+'<br>'+x.mods.slice(0,24).map(esc).join('<br>')+'</small></details>').join('')+
+    '<small>'+(offers.length?'报价可能变化。购买前请刷新并在官网确认。':batch.total?'匹配项暂无有效同币种报价，可稍后刷新。':'没有匹配结果，可放宽一档再查。')+'</small>';
+  }catch(e){if(fresh())box.textContent=e.message}
+  finally{if(fresh()){button.disabled=false;button.textContent='刷新实时报价'}}
+ }
+ button.onclick=load
+}
 function showCombination(d,league){
  const esc=cleanText;
  const output=`<p><b>${esc(d.decision)}</b></p><small>本轮可用候选 ${d.count} 条　${(d.absent||[]).map(k=>slots[k]+'缺货或无合规报价').join('、')}</small>`;
@@ -67,10 +97,36 @@ function initLivePanel(){
   f.request=data.request;f.relax=!!data.relax;f.evidence=!!data.evidence;f.count=Number(data.quantity);
   f.wallet=Object.fromEntries(Object.keys(coinNames).map(k=>[k,data[k]||'']))
  }
- form.oninput=()=>{read();f.key='';f.result='';f.status='';$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
+ form.oninput=()=>{read();f.key='';f.result='';f.status='';f.stock=null;$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
+ async function recheck(status,verify){
+  const {result,realm,records}=f.stock;
+  f.result='<button type="button" id="recheckStock" class="more">重试库存复核 · 不调用 AI</button>'+records;
+  const {option,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
+   status(i?'原挂单已变化，正在复核替代组合…':'正在复核所选挂单的库存和原价…');
+   const rows=await officialQuery({id:crypto.randomUUID(),league:realm,queries});verify();
+   return rows
+  });
+  const affected=changed.map(x=>slots[x]).join('、');
+  if(!option)throw Error(affected+'挂单已变价或下架，没有通过复核的替代组合。请重新联查或查看官方搜索记录。');
+  const msg=changed.length?'已切换至备用方案。原组合的'+affected+'挂单已变价或下架。':'';
+  f.result='<button type="button" id="recheckStock" class="more">刷新库存和原价 · 不调用 AI</button>'+showCombination({...option,decision:msg+option.decision},realm)+records;
+  status('国服市集查询完成　'+stamp(Date.now(),true)+'　已复核库存及原价，购买前请再次确认。')
+ }
+ $('#liveOutput').onclick=async e=>{
+  if(e.target.id!=='recheckStock'||f.busy||!f.stock||f.key!==liveKey())return;
+  f.busy=true;form.querySelector('fieldset').disabled=true;
+  const key=f.key;
+  const verify=()=>{if(key!==liveKey())throw Error('资料有变化，请重新联查。')};
+  const status=t=>{
+   f.status=t;
+   if($('#liveStatus')&&key===liveKey()){$('#liveStatus').textContent=t;$('#liveOutput').innerHTML=f.result}
+  };
+  try{await recheck(status,verify)}catch(err){status(err.message)}
+  finally{f.busy=false;if($('#liveForm')){$('#liveForm fieldset').disabled=false;$('#liveForm .gold').textContent='查询在售并让 AI 组装'}}
+ };
  form.onsubmit=async e=>{
   e.preventDefault();if(f.busy)return;
-  read();f.key=liveKey();f.busy=true;f.result='';
+  read();f.key=liveKey();f.busy=true;f.result='';f.stock=null;
   function status(t){
    f.status=t;
    if($('#liveStatus')&&f.key===liveKey()){$('#liveStatus').textContent=t;$('#liveOutput').innerHTML=f.result}
@@ -104,14 +160,11 @@ function initLivePanel(){
     result=await run(result.retry,'放宽后的搜索记录')
    }
    if(result.items?.length){
-    status('正在复核所选挂单的库存和原价…');
-    const queries=result.items.map(({listing,queryId,currency,price})=>({recheck:true,listing,queryId,currency,price}));
-    const rows=await officialQuery({id:crypto.randomUUID(),league:plan.league,queries});verify();
-    const lost=result.items.filter(({listing,queryId})=>!rows.some(x=>x.listing===listing&&x.queryId===queryId&&x.available===true));
-    if(lost.length)throw Error(lost.map(x=>slots[x.slot]).join('、')+'挂单已变价、下架或无法复核，本轮组合已撤回。请重新联查或查看官方搜索记录。')
+    f.stock={result,realm:plan.league,records:f.result};
+    return await recheck(status,verify)
    }
    f.result=showCombination(result,plan.league)+f.result;
-   status('国服市集查询完成　'+stamp(Date.now(),true)+(result.items?.length?'　已复核库存及原价，购买前请再次确认。':''))
+   status('国服市集查询完成　'+stamp(Date.now(),true))
   }catch(err){status(err.name==='TimeoutError'?'API 超时，未生成采购建议。':err.message)}
   finally{f.busy=false;if($('#liveForm')){$('#liveForm').querySelector('fieldset').disabled=false;$('#liveForm .gold').textContent='查询在售并让 AI 组装'}}
  }
