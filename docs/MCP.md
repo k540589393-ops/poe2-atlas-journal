@@ -109,6 +109,23 @@
 }
 ```
 
+## 用 pob_compare 试穿装备
+
+在原有压缩码参数之外，`equipment` 接受 1 至 3 件不同部位的装备。需安装计算引擎和国服转换器。以下仅示范参数结构，物品为合成样本。调用方需另填玩家提供的 `code`。
+
+```json
+{
+  "equipment": [
+    {"slot":"Ring","base":"珠玉戒指","name":"试验 戒指","ilvl":75,"rarity":2,"implicitMods":["施法速度提高 8%"],"explicitMods":["+31 智慧","闪电抗性 +35%"]},
+    {"slot":"Belt","base":"生皮腰带","name":"试验 腰带","ilvl":75,"rarity":2,"implicitMods":["具有 1 个咒符栏"],"explicitMods":["+45 力量","+85 生命上限"]}
+  ]
+}
+```
+
+部位用 Ring、Ring2、Belt、Amulet、Boots、Helm、Gloves、BodyArmour、Weapon、Weapon2、Offhand 或 Offhand2。主副手要和武器组相符。稀有度 0 到 3 分别为普通、魔法、稀有和传奇。未填写稀有度、物品等级和品质时只按稀有、物品等级 1、品质 0 假设。固定、显式和符文词缀分别用 `implicitMods`、`explicitMods`、`runeMods`，不要把同一条重复传入多个数组。支持结构化词缀，不接收任意脚本或文件路径。
+
+先看 `beforeGaps` 和 `gaps`，核对前后技能是否真的能用，再看各场景的 `delta`。MCP 试穿可在空槽模拟装备，不带真实价格或库存。网页的市集试穿则只替换当前已穿戴的对应槽位。
+
 ## 协议与验证
 
 `node mcp.cjs` 启动后会等待客户端通过标准输入发来请求。它遵循 [MCP stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，每行一条 UTF-8 JSON-RPC 消息，每条请求上限 96 KiB。兼容 [initialize 握手](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 和 [2026-07-28 版本协商](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 及 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。[工具列表与调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 使用 `tools/list` 和 `tools/call`。成功返回 `structuredContent` 及等值 JSON 文本，计算失败返回 `isError: true`。

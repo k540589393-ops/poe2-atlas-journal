@@ -99,6 +99,7 @@ function candidates(ctx,queries,batches){
    seen.add(key);
    const item={slot:q.slot,name: clean(it.name,70),base:clean(it.base,70),props:clean(it.props,260),req:clean(it.req),mods};
    if(audit)item.audit=audit;
+   if(plain(it.material)&&mods.length===it.mods?.length&&it.mods.every((m,i)=>typeof m==='string'&&m.replace(/\[([^|\]]+\|)?([^\]]+)\]/g,'$2').trim()===mods[i]))item.material=it.material;
    if(typeof it.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(it.fingerprint))item.fingerprint=it.fingerprint;
    const values=ctx.r.itemValues(item);
    pool.push({...item,id:pool.length,listing:it.id,queryId:batch.queryId,price:it.price,currency:it.currency,values:Object.fromEntries(Object.entries(values).filter(([,n])=>n))})
@@ -209,7 +210,7 @@ async function live(card,input,call=runStructured){
    }
   }
   if(absent.length)return {items:[],count:pool.length,absent:absent.map(g=>g.slot),decision:'所查样本中有部位未通过预算、报价或武器面板核验，未生成购买建议。',risks:'请展开官方搜索记录，区分零匹配、已失效的挂单和面板不足的样本。'};
-  const reply=await call(second+guidance+fallback+'武器 audit.current 是当前面板秒伤，official 是市集返回值。只用 current 比较同类武器，不推断实战伤害。'+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,fingerprint,...i})=>i)}),choiceSchema,revision);
+  const reply=await call(second+guidance+fallback+'武器 audit.current 是当前面板秒伤，official 是市集返回值。只用 current 比较同类武器，不推断实战伤害。'+JSON.stringify({...ctx.facts,挂单:pool.map(({listing,queryId,fingerprint,material,...i})=>i)}),choiceSchema,revision);
   return checkedOptions(ctx,state.original||queries,pool,reply)
  }finally{running=false}
 }

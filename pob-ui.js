@@ -68,6 +68,7 @@ async function choosePobUnit(toggle){
 }
 function resetPobImport(form){
  clearUnit(form);
+ form.gear=null;
  form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
 }
 async function importPobProfile(button){
@@ -93,6 +94,15 @@ async function importPobProfile(button){
   const info=document.createElement('p');
   info.textContent=r.level+' 级 · '+r.converter+'　装备 '+c.gear+'/'+a.gear+'　技能组 '+c.groups+'/'+a.groups+'　宝石 '+c.gems+'/'+a.gems+'　天赋 '+c.tree+' ＋ 任务 '+(c.quest??'未知')+' / '+a.tree;
   box.append(info);
+  if(form.pendingGear){
+   const choice=form.pendingGear;
+   form.gear=choice;
+   const label=document.createElement('label'),toggle=document.createElement('input'),note=document.createElement('p');
+   toggle.type='checkbox';toggle.name='gearKey';toggle.value=choice.gearKey;toggle.checked=true;
+   label.append(toggle,' 试穿市集组合 · '+coinText(choice.paid));
+   note.textContent=choice.items.map(x=>slots[x.slot]+'「'+(x.name||x.base)+'」').join('、')+'。试算使用当前实际天赋。只看换装收益时请保留其他改动为空。报价可能变化，购买前回市集刷新。';
+   box.append(label,note)
+  }
   function select(key,title,options,parent=box){
    const label=document.createElement('label'),el=document.createElement('select');
    label.textContent=title;el.name=key;el.required=true;
@@ -132,7 +142,8 @@ async function runPobTrial(event){
  const form=event.target,out=form.querySelector('output'),button=form.querySelector('.gold'),load=form.querySelector('button[type=button]');
  if(button.disabled)return;
  const snapshot=form.snapshot;
- const stale=()=>snapshot&&(!hasSync||hash!==snapshot.hash||identity!==snapshot.id);
+ const stale=()=>snapshot&&(!hasSync||hash!==snapshot.hash||identity!==snapshot.id||
+  form.elements.gearKey?.checked&&(form.gear!==liveState.verified||liveState.key!==liveKey()));
  if(stale()){out.textContent='导入后角色或同步状态已改变，请重新生成构筑。';return}
  if(form.querySelector('.unitSwitch').checked&&!form.elements.unit_id){out.textContent='请等灵体目录加载完成。';return}
  const read=()=>{
@@ -141,15 +152,15 @@ async function runPobTrial(event){
   for(const [k,v] of new FormData(form)){
    if(k.startsWith('reward_')){if(v)(data.rewards??={})[k.slice(7)]=Number(v)}
    else if(k.startsWith('unit_')){if(v)(data.minion??={})[k.slice(5)]=['unit_id','unit_action'].includes(k)?v:Number(v)}
-   else data[k]=k==='code'?v:k==='upgrade'?true:Number(v)
+   else data[k]=k==='code'||k==='gearKey'?v:k==='upgrade'?true:Number(v)
   }
   return JSON.stringify(data)
  };
  const body=read();
  button.disabled=true;load.disabled=true;
- out.textContent='PoB2 正在用相同装备和增益比较两个场景…';
+ out.textContent=form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
  try{
-  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(42000)});
+  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(72000)});
   if(!res.ok)throw Error();
   const r=await res.json();
   if(!form.isConnected||body!==read())return;
@@ -160,6 +171,18 @@ async function runPobTrial(event){
   const rows=[(r.example?'内置测试样本 · ':'')+r.level+' 级 '+r.className+' · '+base.skill+' · 武器组 '+base.weaponSet+' · 天赋 '+(base.tree||'未知'),
    r.upgrade?'主动宝石 '+r.upgrade.from+' → '+r.upgrade.to+' 级':'宝石等级不变'];
   if(r.baseline?.length)rows.push('两套均计入的战役奖励　'+r.baseline.join('、'));
+  if(r.equipped){
+   const next=r.after.map;
+   rows.push('已试穿 '+r.equipped+' 件　'+coinText(r.changes.paid)+'（联查时）',
+    r.changes.equipment.map(x=>slots[x.slot]+'「'+x.base+'」'+x.count+' 条词缀').join('　'),
+    '以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
+    ...['Str','Dex','Int','FireResist','ColdResist','LightningResist','ChaosResist'].map((k,i)=>
+     ['力量','敏捷','智慧','火抗','冰抗','电抗','混抗'][i]+'　'+fmt(base.sheet[k])+(i>=3?'%':'')+' → '+fmt(next.sheet[k])+(i<3?'　引擎需求 '+fmt(next.requirements?.[k]):'%')+
+     (r.panelDifferences[k]?'（国服原面板 '+fmt(base.sheet[k]-r.panelDifferences[k])+(i>=3?'%':'')+'）':'')),
+    '剩余精魂　'+fmt(base.freeSpirit)+' → '+fmt(next.freeSpirit));
+   if(r.beforeGaps?.length)rows.push('引擎基准已有缺口　'+r.beforeGaps.join('，')+'。请先核对战役奖励和装备转换。');
+   if(r.gaps?.length)rows.push('换装后不满足需求　'+r.gaps.join('，')+'。以下结果仅为理论试算，先解决缺口再考虑购买。')
+  }
   if(r.calibration){
    const {tested,matched,hints}=r.calibration;
    rows.push('第四章奖励核对　'+tested+' 种假设中，'+matched+' 种与可见面板相符（生命容差 1）。建议核对 '+hints.join('、')+'。这只是推测，未自动勾选。')

@@ -46,6 +46,12 @@
 
 以[混沌狂热者](https://poe2db.tw/cn/Chaos_Zealot)为例，中文名可以缩小搜索范围，不能确认变体或实战技能循环。Windows x64 上验证了同名筛选、切换数量和保留冲突。当前覆盖限于一个灵体组的一个指定动作，未标定国服实伤。
 
+## 国服市集候选转换和同时换装
+
+沿用既有 PoB2、MCP 驱动和独立转换器。市集扩展只新增物品等级、品质、稀有度、腐化标记和词缀分组计数。复用已校验的 pob4agents2 离线命令，将候选独立翻译为 PoB2 物品文本。用于传递物品的临时职业和技能不会写入玩家构筑。服务端核对槽位、词缀数和品质后，仅把物品文本送进本机计算进程。
+
+固定版 MCP 的 equip_item 使用旧版构造方式，实际测试会报多余参数。适配器依照 [PoB2 ItemsTab](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/ItemsTab.lua) 的构造方式调用 Item、IsItemValidForSlot、AddItem、SetSelItemId 和 PopulateSlots，整套更换后再检查槽位。属性要求和伤害均由同一引擎返回。未确认真实挂单中所有装备类别的转换率。未向项目包复制上游可执行文件。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

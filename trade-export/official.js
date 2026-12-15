@@ -22,8 +22,14 @@
   return Object.keys(lines).length||Object.keys(listed).length?{lines,listed}:undefined
  }
  async function project(item){
-  const mods=['enchantMods','runeMods','implicitMods','fracturedMods','explicitMods','craftedMods','desecratedMods','mutatedMods'].flatMap(key=>Array.isArray(item[key])?item[key]:[]).map(x=>typeof x==='string'?x:x?.description).filter(Boolean);
+  const parts=['enchantMods','runeMods','implicitMods','fracturedMods','explicitMods','craftedMods','desecratedMods','mutatedMods'].map(key=>Array.isArray(item[key])?item[key]:[]);
+  const mods=parts.flat().map(x=>typeof x==='string'?x:x?.description).filter(Boolean);
   const data={name:item.name,base:item.baseType||item.typeLine,props:fmt(item.properties),req:fmt(item.requirements),mods,weapon:metrics(item)};
+  const quality=(item.properties||[]).find(p=>p.type===6);
+  const q=quality?String(quality.values?.[0]?.[0]).match(/^\+?(\d+)%$/)?.[1]:'0';
+  const rarity=item.frameType??({Normal:0,Magic:1,Rare:2,Unique:3,普通:0,魔法:1,稀有:2,传奇:3})[item.rarity];
+  if(q&&Number.isInteger(rarity)&&Number.isInteger(item.ilvl)&&item.identified!==false&&!item.grantedSkills?.length&&!item.doubleCorrupted&&!item.sanctified)
+   data.material={counts:parts.map(a=>a.length),quality:Number(q),ilvl:item.ilvl,rarity,corrupted:!!item.corrupted};
   const bytes=new TextEncoder().encode(JSON.stringify([data,item.corrupted,item.doubleCorrupted,item.identified,item.ilvl,item.sockets,item.socketedItems?.map(x=>x.baseType)]));
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   data.fingerprint=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');

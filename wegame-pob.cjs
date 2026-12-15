@@ -125,6 +125,7 @@ function evidence(result,profile,group){
   技能:group?.spectre?group.name:base.skill,伤害已覆盖:base.dps!=null,已选战役假设:result.baseline,
   未应用的待核对奖励:result.calibration?.hints||[],改动:result.changes,宝石等级:result.upgrade||null,
   ...(base.unit?{灵体保留核对:result.reservation}:{}),
+  ...(result.equipped?{换装前缺口:result.beforeGaps,换装后缺口:result.gaps,引擎减去国服属性与生效抗性:result.panelDifferences,换装后引擎属性要求:result.after.map.requirements,模拟剩余精魂:result.after.map.freeSpirit}:{}),
   引擎减去国服面板:{生命:base.pools.Life-profile.life,护盾:base.pools.EnergyShield-profile.es,魔力:base.pools.Mana-profile.mana},
   普通怪:scenarios('map'),标准首领:scenarios('boss'),限制:result.limits}
 }

@@ -39,7 +39,7 @@ function decode(code){
  requireInput(level>=1&&level<=100&&/\stargetVersion="0_1"/.test(build)&&/<Skills[\s>]/.test(xml)&&/<Gem\s/.test(xml),'构筑版本或等级不兼容，或缺少技能组。');
  return {xml,level}
 }
-function prepare(data){
+function prepare(data,hasGear=false){
  requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
  let {xml,level}=decode(data.code);
  const baseline=[];
@@ -82,7 +82,7 @@ function prepare(data){
    (m.uptime===undefined||Number.isFinite(m.uptime)&&m.uptime>=0&&m.uptime<=100),'灵体数量须为 1 至 100 的整数，改数量前请填现有数量。有效输出时间须为 0 至 100%。');
   changes.minion={...m}
  }
- requireInput(m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
+ requireInput(hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
  return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
   minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
 }
@@ -102,6 +102,15 @@ function calibration(trials,probe,profile){
 }
 function report(response,request,changes,profile,groups){
  const r=response?.result;
+ if(request.equipment){
+  const issue=/^(slot|mod)([1-3])$/.exec(response?.error||'');
+  if(issue){
+   const base=changes.equipment[Number(issue[2])-1]?.base||'候选';
+   requireInput(false,'「'+base+'」'+(issue[1]==='mod'?'有词缀未被 PoB2 完整解析。':'与当前装备槽位不匹配。')+'已停止整套试算。')
+  }
+  requireInput(response?.error!=='retained','换装导致其他装备被卸下，已停止试算。');
+  requireInput(!response?.ok||r?.equipped===request.equipment.length,'换装未完整应用，请重新运行安装构筑计算组件。')
+ }
  requireInput(response?.error!=='minion','请在主技能组选择唯一启用的灵体，并核对变体及动作。');
  requireInput(response?.ok&&response.id===1&&r?.level===request.level,response?.error==='gem'?'仅支持主技能组内唯一启用、可升至下一等级的主动宝石。可取消升一级后单独测试防御。':'PoB2 无法识别这份构筑或主技能，请在对应版本打开并重新导出。');
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
@@ -159,9 +168,44 @@ async function run(request,dir){
  }catch(e){if(e.publicMessage)throw e;requireInput(false,'引擎超时或无法完成计算，请核对 PoB2 安装和构筑版本。')}
  finally{running=false}
 }
-async function compare(data,dir=root,profile,groups){
- const {request,changes}=prepare(data);
- return report(await run(request,dir),request,changes,profile,groups)
+async function compare(data,dir=root,profile,groups,gear){
+ const {request,changes}=prepare(data,!!gear);
+ if(gear){
+  const applied=await require('./pob-gear.cjs').translate(gear.items);
+  request.equipment=applied.equipment;
+  request.replaceOnly=!!gear.paid;
+  changes.equipment=applied.summary;
+  if(gear.paid){changes.paid=gear.paid;changes.quoted=gear.time}
+ }
+ const result=report(await run(request,dir),request,changes,profile,groups);
+ if(gear){
+  const row=result.after.map;
+  for(const x of changes.equipment){
+   const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
+   requireInput(!set||set===row.weaponSet,'试算的武器组与换装方案不符，请核对武器组。')
+  }
+  function deficits(state){
+   const gaps=[];
+   for(const [k,label] of [['Str','力量'],['Dex','敏捷'],['Int','智慧']]){
+    const deficit=state.requirements?.[k]-state.sheet[k];
+    if(deficit>0)gaps.push(label+'还缺 '+deficit)
+   }
+   if(state.freeSpirit<0)gaps.push('精魂还缺 '+(-state.freeSpirit));
+   return gaps
+  }
+  result.beforeGaps=deficits(result.before.map);
+  result.gaps=deficits(row);
+  result.panelDifferences={};
+  if(profile){
+   const panel={Str:profile.str,Dex:profile.dex,Int:profile.int,Spirit:profile.spirit,FireResist:profile.res?.[0],ColdResist:profile.res?.[1],LightningResist:profile.res?.[2],ChaosResist:profile.res?.[3]};
+   for(const [k,n] of Object.entries(panel)){
+    const diff=result.before.map.sheet[k]-n;
+    if(Number.isFinite(diff)&&diff)result.panelDifferences[k]=diff
+   }
+  }
+  result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'未模拟联查中的天赋假设。报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。')
+ }
+ return result
 }
 let catalog;
 async function units(dir=root){

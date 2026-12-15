@@ -41,6 +41,17 @@ test('市集秒伤与当前面板分开核验，多条元素伤害全计入，�
  for(const speed of [[],['1.5','1.2'],['1.25x'],['0']])assert.equal(weaponAudit({lines:{physical:['100-500'],speed}},'pdps',100).current,null);
  for(const range of ['500-100','未知','1-3·9-12'])assert.equal(weaponAudit({lines:{physical:[range],speed:['1.1']}},'pdps',1).current,null)
 });
+test('扩展仅提交试穿所需的分组数量与品质等字段，缺失和特殊物品禁用试穿',async()=>{
+ const entry=offer('listed1');
+ Object.assign(entry.item,{ilvl:72,rarity:'Rare',runeMods:['火焰抗性 +18%'],implicitMods:['+5 智慧'],note:'hidden-note'});
+ entry.item.properties.push({type:6,name:'品质',values:[['+14%',1]]});
+ const run=bridge((url,opt)=>opt.method?{id:'search1',total:1,result:['listed1']}:{result:[entry]});
+ const batch=(await run(plan)).batches[0],it=batch.items[0];
+ assert.doesNotMatch(JSON.stringify(batch),/hidden-/);
+ assert.deepEqual(it.material,{counts:[0,1,1,0,1,0,0,0],ilvl:72,rarity:2,quality:14,corrupted:false});
+ entry.item.grantedSkills=[{name:'测试'}];
+ assert.equal((await run(plan)).batches[0].items[0].material,undefined)
+});
 test('首批过期后按同一查询补读下一批，不放宽条件，忽略 gone 和重复物品',async()=>{
  const ids=Array.from({length:25},(_,i)=>'listing'+i);
  let reads=0;

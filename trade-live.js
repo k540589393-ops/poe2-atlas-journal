@@ -12,7 +12,7 @@ function livePanel(){
  const onlineAPI=['responses','chat'].includes(aiSettingsUI.mode());
  const bridge=document.documentElement.dataset.atlasCn==='1';
  return `<section class="panel content liveTrade"><div class="head"><h2>${icon('market')} 国服市集 · 多件联查</h2><button class="more" onclick="openAISettings()">AI 接口设置 ${icon('next')}</button></div>
- <div class="liveStrip"><span>${cleanText(league())}</span><span>${onlineAPI?'AI 接口已选择':'需配置 AI API'}</span><span>${bridge?'扩展已连接':'未检测到市集扩展'}</span>${external('https://poe.game.qq.com/trade2/search/poe2/'+encodeURIComponent(league()),'打开官方市集')}</div>
+ <div class="liveStrip"><span>${cleanText(league())}</span><span>${onlineAPI?'AI 接口已选择':'需配置 AI API'}</span><span>${bridge?document.documentElement.dataset.atlasGear==='1'?'扩展已连接 · 支持试穿':'试穿需更新扩展至 1.3.0':'未检测到市集扩展'}</span>${external('https://poe.game.qq.com/trade2/search/poe2/'+encodeURIComponent(league()),'打开官方市集')}</div>
  ${main?weaponPanel(main,policy):''}
  <p>AI 先分配各部位要补的属性，再按官方挂单选整套。输入各币种的整套上限，留空或填 0 就不查该币种，三种通货不折算。</p>
  <form id="liveForm"><fieldset ${f.busy?'disabled':''}><div class="wallet">
@@ -144,6 +144,7 @@ function initLivePanel(){
  form.oninput=()=>{read();f.key='';f.result='';f.status='';f.stock=null;$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
  async function recheck(status,verify){
   const {result,realm,records}=f.stock;
+  f.verified=null;
   f.result=records;
   const {option,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
    status(i?'原挂单已变化，正在复核替代组合…':'正在复核所选挂单的库存和原价…');
@@ -156,10 +157,25 @@ function initLivePanel(){
   const affected=changed.map(x=>slots[x]).join('、');
   if(!option)throw Error(affected+'挂单属性、价格或库存已变，没有通过复核的替代组合。请重新联查或查看官方搜索记录。');
   const msg=changed.length?'已切换至备用方案。原组合的'+affected+'挂单属性、价格或库存已变。':'';
-  f.result='<button type="button" id="recheckStock" class="more">刷新库存和原价 · 不调用 AI</button>'+showCombination({...option,decision:msg+option.decision},realm)+records;
+  f.verified=option;
+  const gear=option.gearKey?'<button type="button" class="gold" id="compareBasket">用 PoB2 试穿整套</button>':'<small>'+cleanText(option.gearError||'缺少试算资料，请更新手记与市集扩展。')+'</small>';
+  f.result='<div class="buyrow"><button type="button" id="recheckStock" class="more">刷新库存和原价 · 不调用 AI</button>'+gear+'</div>'+showCombination({...option,decision:msg+option.decision},realm)+records;
   status('国服市集查询完成　'+stamp(Date.now(),true)+'　已复核库存、原价及物品属性，购买前请再次确认。')
  }
  $('#liveOutput').onclick=async e=>{
+  if(e.target.id==='compareBasket'&&!f.busy&&f.stock&&f.key===liveKey()&&f.verified?.gearKey){
+   const choice=f.verified;
+   window.addEventListener('hashchange',()=>{
+    const panel=$('#pobTrial');
+    if(!panel||f.verified!==choice||f.key!==liveKey())return;
+    panel.open=true;
+    const form=panel.querySelector('form');
+    form.pendingGear=choice;
+    panel.scrollIntoView({block:'start'});
+    importPobProfile(form.querySelector('button[type=button]'))
+   },{once:true});
+   location.hash='skills';return
+  }
   if(e.target.id!=='recheckStock'||f.busy||!f.stock||f.key!==liveKey())return;
   f.busy=true;form.querySelector('fieldset').disabled=true;
   const key=f.key;

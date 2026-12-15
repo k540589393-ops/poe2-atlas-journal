@@ -1,6 +1,7 @@
 'use strict';
 if(['http://127.0.0.1:18643','http://127.0.0.1:18642','http://127.0.0.1:18641','http://127.0.0.1:18640'].includes(location.origin)){
  document.documentElement.setAttribute('data-atlas-quote','2');
+ document.documentElement.setAttribute('data-atlas-gear','1');
  document.documentElement.setAttribute('data-atlas-cn','1');
  document.documentElement.setAttribute('data-atlas-stock','1');
  window.addEventListener('message',async e=>{

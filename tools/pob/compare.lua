@@ -58,7 +58,46 @@ local function bindUnit(spec)
  return true
 end
 
--- Both scenarios use the same build, equipment, loadout and buffs.
+-- Batch the MCP equip_item operations with the v0.26 Item constructor. A valid
+-- individual item may have displaced a retained item in another slot.
+local function applyEquipment(req)
+ local tab=build.itemsTab
+ local expected={}
+ for name,slot in pairs(tab.slots) do
+  if slot.selItemId and slot.selItemId~=0 then expected[name]=slot.selItemId end
+ end
+ for i,entry in ipairs(req.equipment) do
+  local old=equipped_item(entry.slot)
+  local item=new("Item"):Item(entry.raw)
+  if not item.base or not tab:IsItemValidForSlot(item,entry.slot) or (req.replaceOnly and not old) then
+   return nil,"slot"..i
+  end
+  if (item.quality or 0)~=entry.quality then return nil,"mod"..i end
+  local count=0
+  for _,lines in ipairs({item.enchantModLines,item.runeModLines,item.implicitModLines,item.explicitModLines}) do
+   for _,line in ipairs(lines) do
+    if line.extra or not line.modList or #line.modList==0 then return nil,"mod"..i end
+    count=count+1
+   end
+  end
+  if count~=entry.count then return nil,"mod"..i end
+  tab:AddItem(item,true)
+  tab.slots[entry.slot]:SetSelItemId(item.id)
+  local current,id=equipped_item(entry.slot)
+  if current~=item or current==old then return nil,"slot"..i end
+  expected[entry.slot]=id
+ end
+ tab:PopulateSlots()
+ build.buildFlag=true
+ recalc()
+ for name,id in pairs(expected) do
+  local _,now=equipped_item(name)
+  if id~=now then return nil,"retained" end
+ end
+ return #req.equipment
+end
+
+-- Both scenarios use the same character, active loadout and configuration.
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
  if not baseline then return nil,err end
@@ -111,6 +150,8 @@ function handlers.atlas_compare(req)
    sheet[key]=num(output[key])
   end
   local result = {
+   requirements={Str=num(output.ReqStr),Dex=num(output.ReqDex),Int=num(output.ReqInt)},
+   freeSpirit=num(output.SpiritUnreserved),
    skill=effect.name, skillId=effect.id, group=build.mainSocketGroup,
    pools=stats.defense, sheet=sheet, maximumHit=d.MaximumHitTaken, enemy=enemy,
    unsupported=unsupported and true or false,
@@ -178,6 +219,12 @@ function handlers.atlas_compare(req)
   if req.minion.count~=1 and not bindUnit(req.minion) then return nil,"minion" end
  end
  local before=both()
+ local equipped
+ if req.equipment then
+  local err
+  equipped,err=applyEquipment(req)
+  if not equipped then return nil,err end
+ end
  local upgrade
  if req.upgrade then
   local sg,gi = resolve_group({})
@@ -201,6 +248,6 @@ function handlers.atlas_compare(req)
   if not bindUnit({id=req.minion.id,action=req.minion.action,count=req.nextCount}) then return nil,"minion" end
  end
  local after=both()
- return {before=before,after=after,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
+ return {before=before,after=after,equipped=equipped,singleCost=singleCost,trials=trials,level=baseline.level,className=baseline.className,
   ascendancy=baseline.ascendancy, applied=applied, upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil}
 end
