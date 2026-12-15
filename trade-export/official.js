@@ -70,7 +70,7 @@
    }
    return {batches}
   }
-  for(const {query,currency,price} of queries){
+  for(const {query,currency,price,panelMin} of queries){
    const filter=query?.filters?.trade_filters?.filters?.price;
    if(query?.status?.option!=='securable'||!allowed.includes(currency)||filter?.option!==currency||filter.max!==price||!Number.isInteger(price)||price<1||JSON.stringify(query).length>2500)throw Error('市集查询校验失败。');
    const data=await request('search/poe2/'+encodeURIComponent(league),query);
@@ -80,15 +80,27 @@
    const batch={queryId:data.id,total:Number(data.total)||ids.length,items:[],inspected:0};
    batches.push(batch);
    if(!ids.length)continue;
-   // If the cheapest page vanished, try the next IDs before relaxing a filter.
-   for(let start=0;start<ids.length&&!batch.items.length;start+=8){
+   // Limit each search to two pages. Listed DPS may exceed current panel DPS.
+   const rule=atlasWeaponPanel.rule(query,panelMin),passed=[],rejected=[];
+   for(let start=0;start<ids.length;start+=8){
     const page=ids.slice(start,start+8);
     const rows=await request('fetch/'+page.join(',')+'?query='+data.id);
     batch.inspected+=page.length;
     for(const entry of rows.result){
      const item=entry?.item,posted=entry?.listing?.price;
      if(entry?.gone||!item||!posted||!page.includes(entry.id)||batch.items.some(x=>x.id===entry.id)||posted.currency!==currency||!Number.isFinite(posted.amount)||!(posted.amount>0&&posted.amount<=price))continue;
-     batch.items.push({id:entry.id,price:posted.amount,currency,...await project(item)})
+     const candidate={id:entry.id,price:posted.amount,currency,...await project(item)};
+     batch.items.push(candidate);
+     const audit=atlasWeaponPanel.inspect(candidate.weapon,rule);
+     if(audit?.reason)rejected.push(candidate);else passed.push(candidate)
+    }
+    if(rule?passed.length>=8:batch.items.length>0)break
+   }
+   if(rule){
+    batch.panel={checked:batch.items.length,passed:passed.length};
+    if(batch.items.length>8){
+     const keep=new Set([...passed,...rejected].slice(0,8));
+     batch.items=batch.items.filter(it=>keep.has(it))
     }
    }
   }

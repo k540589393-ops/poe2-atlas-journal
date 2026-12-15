@@ -60,6 +60,7 @@ test('只读市集连接使用腾讯域名和原价，过滤卖家身份及空�
   assert.equal(opts.credentials,'same-origin');urls.push(url);
   return {status:mode,ok:mode===200,json:async()=>opts.method?{id:'demo',result:['listed0'],total:1}:{result:[null,{id:'listed0',item:{explicitMods:[{description:'智慧 +10'}]},listing:{account:{name:'secret'},price:{currency:'exalted',amount:1}}}]}}
  }};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/weapon-panel.js'),'utf8'),sandbox);
  vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/official.js'),'utf8'),sandbox);
  const go=()=>new Promise(res=>handle({type:'atlas-search-only',league:input.league,queries:[queries[0]]},{id:'id'},res));
  const res=await go();assert.equal(res.batches[0].items[0].mods[0],'智慧 +10');

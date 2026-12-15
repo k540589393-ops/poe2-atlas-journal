@@ -11,7 +11,7 @@ const packages=[
 ];
 async function install(){
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('需要 Windows x64。');
- const parent=path.resolve(__dirname,'../engines'),target=path.join(parent,'converter029');
+ const parent=path.resolve(require('../home.cjs'),'engines'),target=path.join(parent,'converter029');
  if(fs.existsSync(target))throw Error('engines/converter029 已存在。重新安装前请将原目录改名保留。');
  fs.mkdirSync(parent,{recursive:true});
  const stage=fs.mkdtempSync(path.join(parent,'setup-import-'));

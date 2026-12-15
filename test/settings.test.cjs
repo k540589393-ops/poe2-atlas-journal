@@ -78,3 +78,47 @@ test('Windows 记住密钥时，密文绑定账户和目标地址',{skip:process
  assert.equal(createSettings(d).getSettings().hasKey,false);
  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).protectedKey,undefined)
 });
+
+test('本机反代模型发现沿用同一地址凭据，只取可用 ID，不发送构筑或修改设置',async t=>{
+ const s=createSettings(dir(t)),requests=[];
+ const server=http.createServer(async(req,res)=>{
+  let body='';for await(const chunk of req)body+=chunk;
+  requests.push({auth:req.headers.authorization,path:req.url,method:req.method,body});
+  if(req.url==='/redirect/models'){res.writeHead(302,{Location:'/v1/models'});return res.end()}
+  res.end(JSON.stringify({data:[{id:'z'},{id:'a'},{id:'a'},{id:'<bad>'},{id:settings.apiKey},{id:'sk-other'},{id:null}],secret:'hidden'}))
+ });
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));t.after(()=>server.close());
+ const base='http://127.0.0.1:'+server.address().port;
+ const saved=s.applySettings({...settings,baseURL:base+'/custom/v1'});
+ const cfg={mode:'responses',baseURL:base+'/custom/v1/responses',revision:saved.revision};
+ assert.deepEqual(await s.models(cfg),{models:['a','z'],total:2});
+ assert.deepEqual(requests[0],{auth:'Bearer '+settings.apiKey,path:'/custom/v1/models',method:'GET',body:''});
+ assert.deepEqual(s.getSettings(),saved);
+ assert.deepEqual(await s.models({...cfg,mode:'chat',baseURL:base+'/chat/completions'}),{models:['a','z'],total:2});
+ assert.equal(requests[1].auth,undefined);assert.equal(requests[1].path,'/models');
+ assert.match((await s.models({...cfg,baseURL:base+'/redirect',apiKey:settings.apiKey})).error,/重定向/);
+ assert.match((await s.models({...cfg,revision:'bad'})).error,/变化/);
+ assert.match((await s.models({...cfg,baseURL:'http://192.168.1.2:6000/v1'})).error,/局域网/);
+ assert.equal(requests.length,3);assert.deepEqual(s.usage(),{records:[]})
+});
+test('只在内存记录最近三十次请求的时间、用量和状态，兼容两类协议，不估算缺失值',async t=>{
+ const folder=dir(t),s=createSettings(folder);
+ const server=http.createServer((req,res)=>{
+  req.resume();
+  const usage=req.url.endsWith('responses')?{input_tokens:25,output_tokens:4}:{prompt_tokens:6,completion_tokens:0};
+  res.end(JSON.stringify({usage,output_text:'ok',choices:[{message:{content:'ok'}}]}))
+ });
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));t.after(()=>server.close());
+ const cfg={...settings,baseURL:'http://127.0.0.1:'+server.address().port+'/v1'};
+ const {revision}=s.applySettings(cfg);
+ for(let i=0;i<31;i++)await s.runAPI('private fixture',{type:'object'},revision);
+ await s.testSettings({...cfg,mode:'chat'});
+ const {records}=s.usage();
+ assert.equal(records.length,30);assert.equal(records[0].input,6);assert.equal(records[0].output,0);
+ assert.equal(records[1].input,25);assert.equal(records[1].output,4);
+ assert.equal(records[1].ok,true);assert.equal(records[0].kind,'连接测试');
+ assert.doesNotMatch(JSON.stringify(records),/private fixture|127\.0\.0\.1|FAKE/);
+ assert.deepEqual(createSettings(folder).usage(),{records:[]});
+ server.close();
+ await s.testSettings(cfg);const last=s.usage().records[0];assert.equal(last.input,null);assert.equal(last.ok,false)
+});

@@ -242,10 +242,15 @@ function pobPlanningControls(form,box,menu){
  };
  const ask=document.createElement('button'),info=document.createElement('p'),message=document.createElement('p');
  ask.type='button';ask.id='planPob';ask.className='more';ask.textContent='让 AI 选天赋、符文和宝石升级并试算';
- info.textContent='可先在「加入天赋路线」填剩余普通点数。会调用所选模型一次，发送脱敏构筑、攻略、近期回答和试穿词缀。将替换本表的天赋、符文和升一级选择。只在本机验算，不操作游戏。';
+ info.textContent='可先在「加入天赋路线」填剩余普通点数。默认调用所选模型一次，发送脱敏构筑、攻略、近期回答和试穿词缀。将替换本表的天赋、符文和升一级选择。只在本机验算，不操作游戏。';
  message.setAttribute('role','status');
- box.append(section,info,ask,message);
- const clear=()=>{message.textContent=''};
+ const advanced=document.createElement('label'),deep=document.createElement('input'),trace=document.createElement('div');
+ deep.type='checkbox';deep.id='planResearch';
+ advanced.append(deep,' 多轮验算 · 最多 3 次模型调用。允许用本机宝石资料和 PoB2 核对两次提案，回传模拟摘要与共同假设，再由模型选择或放弃。可能需要几分钟。');
+ trace.className='pobResearch';
+ deep.onchange=()=>{ask.textContent=deep.checked?'让 AI 对比两套改动并复核':'让 AI 选天赋、符文和宝石升级并试算'};
+ box.append(section,info,advanced,ask,message,trace);
+ const clear=()=>{message.textContent='';trace.replaceChildren()};
  form.planClear=clear;form.addEventListener('input',clear);
  ask.onclick=async()=>{
   checkSupportSelection(form);
@@ -263,17 +268,42 @@ function pobPlanningControls(form,box,menu){
    choice&&(form.gear!==liveState.verified||liveState.key!==key);
   if(stale()){message.textContent='角色或方案已变化，请重新生成。';return}
   const {strategy,settingsRevision,targets,answers,guide,dialog}=coachInput();
-  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked],supportKey});
+  const experiment=deep.checked?{code:form.elements.code.value}:undefined;
+  if(experiment){
+   if(!form.reportValidity())return;
+   if(form.querySelector('.unitSwitch').checked&&!form.elements.unit_id){message.textContent='请等待灵体目录加载。';return}
+   for(const [k,v] of new FormData(form)){
+    if(k.startsWith('reward_')&&v)(experiment.rewards??={})[k.slice(7)]=Number(v);
+    if(k.startsWith('unit_')&&v)(experiment.minion??={})[k.slice(5)]=['unit_id','unit_action'].includes(k)?v:Number(v);
+    if(['life','fire','cold','light','chaos'].includes(k)&&v)experiment[k]=Number(v)
+   }
+   if(!supportKey&&form.supports)experiment.supports=form.supports.read()
+  }
+  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked],supportKey,experiment});
   const controlsBefore=Array.from(form.elements).filter(el=>!el.disabled&&el.tagName!=='FIELDSET'&&el.tagName!=='OUTPUT');
   controlsBefore.forEach(el=>el.disabled=true);form.querySelector('output').replaceChildren();
-  message.textContent='正在对照已选技能、可用点数与现有符文…';
+  clear();
+  message.textContent=experiment?'正在比较两套改动。每次提案后核对属性、资源和首领伤害…':'正在对照已选技能、可用点数与现有符文…';
   let ready=false;
   try{
-   const response=await fetch('/api/pob/plan/'+snapshot.id,{method:'POST',headers:{'X-Journal':'1','Content-Type':'application/json'},body,signal:AbortSignal.timeout(165000)});
+   const response=await fetch('/api/pob/plan/'+snapshot.id,{method:'POST',headers:{'X-Journal':'1','Content-Type':'application/json'},body,signal:AbortSignal.timeout(experiment?900000:165000)});
    if(!response.ok)throw Error('联合规划接口不可用。');
    const result=await response.json();
    if(stale())throw Error('资料已变化，建议已丢弃。');
+   if(experiment&&result.attempts){
+    const heading=document.createElement('strong');heading.textContent='复核记录 · '+result.calls+' 次模型调用';trace.append(heading);
+    for(const row of result.attempts){
+     const el=document.createElement('article'),title=document.createElement('b'),why=document.createElement('p'),numbers=document.createElement('small');
+     const fmt=n=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:1}):'未覆盖';
+     title.textContent=(row.index===1?'方案 A':'方案 B')+(row.tier?' · '+row.tier:'')+(result.pick===row.index?' · 已选':row.error||row.gaps?.length?' · 未通过':'');
+     why.textContent=row.reason||'';
+     const b=row.boss,stats=b?[b.hitDps!=null?'首领单只命中 DPS '+fmt(b.hitDps):'首领 DPS '+fmt(b.dps),'EHP '+fmt(b.ehp),'剩余精魂 '+fmt(row.freeSpirit),'单次魔耗 '+fmt(row.manaCost)]:[];
+     numbers.textContent=[row.error,...stats,...(row.gaps||[]),row.conflict?'国服与模拟精魂保留不符':null,row.checks?.length?'MCP 查证 '+row.checks.join('、'):null].filter(Boolean).join('　');
+     el.append(title,why,numbers);trace.append(el)
+    }
+   }
    if(result.error)throw Error(result.error);
+   if(result.keep){message.textContent='保留当前手动设置。'+result.reason+'　'+result.tradeoff;return}
    const edits=result.runes.map(x=>({x,c:controls.find(({s})=>s.slot===x.slot&&s.index===x.index&&s.from===x.from)}));
    if(edits.some(({c})=>!c)||result.target&&!form.chooseRoute)throw Error('路线或符文孔位无法核对，请手动试算。');
    form.chooseRoute?.(result);

@@ -47,7 +47,7 @@ function validate(a,ctx){
  return result
 }
 let running=false;
-async function suggest(card,input,call=require('./trade-live.cjs').runStructured){
+async function suggest(card,input,call=require('./trade-live.cjs').runStructured,experiment=null){
  check(!running,'已有一项联合规划正在运行。');
  running=true;
  try{
@@ -85,10 +85,20 @@ async function suggest(card,input,call=require('./trade-live.cjs').runStructured
    format=obj({...schema.properties,supports:{type:'array',items:obj({index:integer,to:text})}})
   }
   const hint=supports?'可调整已启用普通辅助，候选每项依次为英文名、中文名、家族、阶级和属性。supports 只填要换的原辅助 index 和候选英文名 to，仅 editable=true 可换，最多五项。最终不可同族重复。新宝石品质按零计算。优先保持清图覆盖和资源可用，明确说明失去的效果。没有可靠收益就留空数组。':'';
-  const a=await call(hint+prompt+JSON.stringify(data),format,settingsRevision);
+  if(experiment){
+   data.验算记录=experiment.attempts;
+   data.共同假设=experiment.context;
+   format=obj({...format.properties,lookup:{type:'array',items:text}});
+  }
+  const instruction=experiment?'你有两次提交 PoB2 试算的机会。lookup 里可列最多三个需要 MCP 核对机制的国服技能或辅助名，不需要则留空。'+
+   (experiment.attempts.length?'根据前一次验算和查证，修正属性、保留或抗性问题，或尝试另一条路线。若已有方案最合适可原样重复。':'先选出把握最大的一套。')+
+   '共同假设中的手填净变化对两次都有效。确保所有方案能实际使用，灵体只评价指定动作。':'';
+  const a=await call(instruction+hint+prompt+JSON.stringify(data),format,settingsRevision);
   current();gearKeys.forEach(k=>gear.recall(card,k));
   if(supports)check(card.pobSupports?.menu===supports,'辅助目录发生变化，请重新规划。');
-  return validate(a,{routes:choices,menu,available,supports})
+  const result=validate(a,{routes:choices,menu,available,supports});
+  if(experiment)result.lookup=Array.isArray(a.lookup)?[...new Set(a.lookup.map(clean).filter(s=>s&&s.length<=100))].slice(0,3):[];
+  return result
  }finally{running=false}
 }
 module.exports={validate,routes,suggest};

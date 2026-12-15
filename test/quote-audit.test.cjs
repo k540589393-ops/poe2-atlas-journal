@@ -20,6 +20,7 @@ function bridge(request){
    assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');
    return {ok:true,status:200,json:async()=>request(url,options)}
   }};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/weapon-panel.js'),'utf8'),env);
  vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/official.js'),'utf8'),env);
  return async query=>{
   const res=await new Promise(resolve=>handle({type:'atlas-search-only',league:config.league,queries:[query]},{id:'journal'},resolve));
@@ -102,4 +103,103 @@ test('服务端从多件候选中排除不达标、信息缺失的武器，校�
  const out=await live(card,{...config,id:initial.id,phase:'choose',batches:[batch,belt]},call);
  assert.equal(out.count,2);assert.equal(out.items[0].listing,'higher1');assert.equal(out.items[0].audit.current,300);
  assert.equal(out.items[0].fingerprint,batch.items[1].fingerprint)
+});
+
+// Anonymised values read from the CN site. Fixture IDs, JSON shape, character
+// and model replies are simulated. The ten prices were 1E at observation time.
+const cnRows=[
+ ['104-215',1.36,259.76],['109-230',1.45,263.18,12],['111-225',1.25,251.88],
+ ['117-196',1.49,280.12],['114-190',1.45,265.35],['142-230',1.25,279.38],
+ ['139-288',1.25,280.63,14],['108-227',1.25,251.88],['120-222',1.30,266.5],['119-197',1.33,252.04]
+];
+function replaySword(i,row=cnRows[i]){
+ const [range,aps,pdps,quality]=row,entry=offer('sample'+i,range);
+ const item=entry.item;
+ item.properties.splice(1,1);
+ item.properties[1].values=[[String(aps),0]];
+ if(quality)item.properties.push({name:'品质',type:6,values:[['+'+quality+'%',1]]});
+ item.extended={pdps};item.explicitMods=[];
+ if(range==='139-288')item.requirements=[{name:'等级',values:[['71']]},{name:'力量',values:[['87']]},{name:'敏捷',values:[['62']]}];
+ return entry
+}
+function pages(rows,total=rows.length){
+ const calls=[];
+ const run=bridge((url,opts)=>{
+  calls.push(url);
+  if(opts.method)return {id:'samplequery',total,result:rows.map(r=>r.id)};
+  const ids=url.split('/fetch/')[1].split('?')[0].split(',');
+  return {result:rows.filter(r=>ids.includes(r.id))}
+ });
+ return {calls,run}
+}
+test('回放国服十条 1E 双手剑，当前面板仅一条达标，结合 1C 腰带在模拟角色上按原币种验算',async()=>{
+ const rows=cnRows.map((v,i)=>replaySword(i,v)),{run,calls}=pages(rows,453);
+ const batch=(await run(plan)).batches[0];
+ assert.deepEqual(batch.panel,{checked:10,passed:1});assert.equal(calls.length,3);
+ assert.equal(batch.inspected,10);assert.equal(batch.items.length,8);
+ const card=mockCard(),cfg={...config,wallet:{exalted:10,chaos:3}};
+ let count=0;
+ const ai=async prompt=>{
+  if(++count===1)return intent;
+  assert.match(prompt,/"current":266.875/);assert.doesNotMatch(prompt,/216\.92|samplequery/);
+  return {decision:'测试',choices:[{id:0},{id:1}]}
+ };
+ const initial=await live(card,cfg,ai);
+ assert.deepEqual(initial.queries[0].query,query);
+ const out=await live(card,{...cfg,phase:'choose',id:initial.id,batches:[batch,emptyQuote,emptyQuote,beltQuote]},ai);
+ assert.deepEqual(out.paid,{exalted:1,chaos:1});
+ assert.equal(out.items[0].listing,'sample6');assert.equal(out.items[0].audit.official,280.63);
+ assert.equal(out.items[1].values.light,25);assert.equal(count,2)
+});
+const intent={why:'试算',searches:[{slot:'Weapon',key:'pdps',min:250},{slot:'Belt',key:'light',min:20}]};
+const emptyQuote={queryId:'emptyquery',total:0,items:[]};
+const beltQuote={queryId:'beltquery',total:1310,items:[{id:'samplebelt',base:'宽大腰带',price:1,currency:'chaos',req:'等级 43',mods:['+13 力量','闪电抗性 +25%']}]};
+function mockCard(){
+ const profile=require('../demo.js')();
+ Object.assign(profile,{level:81,str:110,dex:90});
+ profile.gear=profile.gear.filter(g=>g.slot!=='Weapon');
+ profile.gear.push({slot:'Weapon',name:'样例剑',kind:'双手剑',req:'',mods:[],props:''});
+ return {archive:{profile,hash:config.hash}}
+}
+test('首批全部在售但面板不达标，保留第二批合格样本，不扩大预算或超过两批',async()=>{
+ const rows=Array.from({length:19},(_,i)=>replaySword(i,i===8||i===16?cnRows[6]:cnRows[0]));
+ const {calls,run}=pages(rows);
+ const b=(await run(plan)).batches[0];
+ assert.equal(b.inspected,16);assert.deepEqual(b.panel,{checked:16,passed:1});
+ assert.equal(calls.length,3);assert.ok(b.items.some(it=>it.id==='sample8'));assert.equal(b.items.length,8);
+ const full=pages(Array.from({length:20},(_,i)=>replaySword(i,cnRows[6])));
+ assert.equal((await full.run(plan)).batches[0].inspected,8);assert.equal(full.calls.length,2)
+});
+test('整批物理秒伤落差只提高官网过滤一次，保留当前下限和别的部位，拒绝官方也不合格的报价',async()=>{
+ const {run}=pages(Array.from({length:16},(_,i)=>replaySword(i,cnRows[0])),85);
+ const batch=(await run(plan)).batches[0];
+ const card=mockCard(),belt={...beltQuote,items:[{...beltQuote.items[0],currency:'exalted'}]};
+ let calls=0;
+ const ai=async prompt=>{
+  if(++calls===1)return intent;
+  assert.match(prompt,/"current":266.875/);assert.doesNotMatch(prompt,/280\.63/);
+  return {decision:'试算',choices:[{id:0},{id:1}]}
+ };
+ const initial=await live(card,config,ai);
+ const {retry}=await live(card,{...config,phase:'choose',id:initial.id,batches:[batch,belt]},ai);
+ assert.equal(retry.queries.length,1);
+ const q=retry.queries[0],expected=structuredClone(query);
+ expected.filters.equipment_filters.filters.pdps.min=300;
+ assert.deepEqual(q.query,expected);assert.equal(q.panelMin,250);
+ const b=(await pages([replaySword(0,cnRows[6]),replaySword(1,['139-288',1.25,320])]).run(q)).batches[0];
+ assert.deepEqual(b.panel,{checked:2,passed:1});
+ const out=await live(card,{...config,phase:'choose',id:retry.id,batches:[b]},ai);
+ assert.equal(out.items[1].listing,'sample1');assert.equal(out.items[1].audit.min,250);
+ assert.equal(calls,2)
+});
+test('面板残缺、已读完、禁用重查或物品被换币时不能推断需要按品质补查',async()=>{
+ const {run}=pages(Array.from({length:16},(_,i)=>replaySword(i,cnRows[0])),150);
+ const batch=(await run(plan)).batches[0],{panel}=require('../market-core.js');
+ for(const edit of [x=>x.total=16,x=>x.items[0].weapon.listed={},x=>x.items[0].currency='divine',x=>x.items[0].weapon.lines.speed=[],x=>x.items[0].price=11,x=>x.items[0].id=x.items[1].id]){
+  const b=structuredClone(batch);edit(b);assert.equal(panel.refine(b,query),null)
+ }
+ const card=mockCard(),cfg={...config,relax:false};
+ const initial=await live(card,cfg,async()=>intent);
+ const out=await live(card,{...cfg,id:initial.id,phase:'choose',batches:[batch,emptyQuote]},()=>assert.fail());
+ assert.equal(out.retry,undefined);assert.deepEqual(out.items,[])
 });

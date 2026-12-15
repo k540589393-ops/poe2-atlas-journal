@@ -2,7 +2,7 @@
 const path=require('node:path'),fs=require('node:fs'),{execFile}=require('node:child_process');
 const {inflateSync}=require('node:zlib');
 const steps=require('./pob-steps.cjs');
-const root=path.join(__dirname,'engines','pob26');
+const root=path.join(require('./home.cjs'),'engines','pob26');
 const example='<PathOfBuilding2><Build level="81" targetVersion="0_1" mainSocketGroup="1"/><Skills><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" level="17" quality="0" enabled="true"/></Skill></Skills></PathOfBuilding2>';
 const engine='Path of Building 2 v0.26.0 · 3d6df1a6 / MCP 3432c48c';
 // Display labels follow the option order in the pinned PoB2 QuestRewards.lua.

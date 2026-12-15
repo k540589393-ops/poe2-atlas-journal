@@ -8,7 +8,7 @@ for(const [t,label] of Object.entries(types))for(const [prefix,zh] of Object.ent
 const check=(ok,message)=>{if(!ok)throw Object.assign(Error(message),{publicMessage:message})};
 function catalogue(level){
  // Read only the fixed upstream armour entries. Never evaluate Lua here.
- const file=path.join(__dirname,'engines/pob26/src/Data/ModRunes.lua');
+ const file=path.join(require('./home.cjs'),'engines/pob26/src/Data/ModRunes.lua');
  if(!fs.existsSync(file))return [];
  const bytes=fs.readFileSync(file);
  if(crypto.createHash('sha256').update(bytes).digest('hex')!=='fe76a92022c678e75fd1f66ebab123e4d3530e7e6149979aa4fb9779be2ad20d')return [];

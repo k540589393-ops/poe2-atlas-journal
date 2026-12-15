@@ -90,7 +90,35 @@ function candidate(body,current){
  return c
 }
 
-async function invoke(c,prompt,schema){
+async function discover(c){
+ verifyKey(c);
+ const endpoint=target(c).replace(/\/(?:responses|chat\/completions)$/,'/models');
+ const headers={Accept:'application/json'};
+ if(c.key)headers.Authorization='Bearer '+keyText(c.key);
+ const res=await fetch(endpoint,{headers,redirect:'manual',signal:AbortSignal.timeout(12000)});
+ if(!res.ok){
+  await res.body?.cancel();
+  if([401,403].includes(res.status))problem('模型列表被拒绝，请核对密钥和模型权限。');
+  if(res.status===429)problem('模型列表请求过于频繁，请稍后再试。');
+  if(res.status>=300&&res.status<400)problem('为保护密钥，未跟随模型列表重定向。请检查接口地址。');
+  problem('模型列表返回 '+res.status+'。反代可能未提供 /models，仍可手填模型 ID。')
+ }
+ let size=0;const chunks=[];
+ for await(const buf of res.body){
+  if((size+=buf.length)>2097152)problem('模型列表过大，请手填模型 ID。');
+  chunks.push(buf)
+ }
+ const data=JSON.parse(Buffer.concat(chunks).toString('utf8'))?.data;
+ const ids=new Set();
+ if(Array.isArray(data))for(const row of data){
+  if(typeof row?.id!=='string'||(c.key&&row.id.includes(c.key))||/^(?:sk-|Bearer )/i.test(row.id.trim()))continue;
+  try{ids.add(modelName(row.id))}catch{}
+ }
+ if(!ids.size)problem('接口没有返回可用模型 ID，可以继续手填。');
+ return {models:[...ids].sort().slice(0,1000),total:ids.size}
+}
+
+async function invoke(c,prompt,schema,capture){
  verifyKey(c);
  const model=modelName(c.model),headers={'Content-Type':'application/json'};
  if(c.key)headers.Authorization='Bearer '+keyText(c.key);
@@ -125,6 +153,7 @@ async function invoke(c,prompt,schema){
   if(code==='ERR_SSL_WRONG_VERSION_NUMBER')problem('TLS 握手失败，请核对反代端口使用 HTTP 还是 HTTPS。');
   problem('AI 接口连接失败，请核对网络、端口和 HTTPS 证书。')
  }
+ if(capture)capture(data?.usage);
  const raw=c.mode==='responses'?
   (data?.output_text||(Array.isArray(data?.output)&&data.output.flatMap(o=>o?.content||[]).find(o=>o?.type==='output_text')?.text)):
   data?.choices?.[0]?.message?.content;
@@ -133,9 +162,38 @@ async function invoke(c,prompt,schema){
  return raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,'$1')
 }
 
-function createSettings(directory=path.join(__dirname,'profiles')){
+function createSettings(directory=path.join(require('./home.cjs'),'profiles')){
  const file=path.join(directory,'ai-settings.json');
- let current=load(file),testing=false;
+ let current=load(file),testing=false,listing=false;
+ const history=[];
+ async function tracked(c,prompt,schema){
+  const start=Date.now(),record={at:start,mode:c.mode,model:c.model,kind:schema?'分析':'连接测试',ok:false,input:null,output:null};
+  const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+  try{
+   const raw=await invoke(c,prompt,schema,usage=>{
+    record.input=count(usage?.input_tokens??usage?.prompt_tokens);
+    record.output=count(usage?.output_tokens??usage?.completion_tokens)
+   });
+   record.ok=true;return raw
+  }finally{
+   record.ms=Date.now()-start;
+   if(c.key&&record.model.includes(c.key))record.model='已隐藏';
+   history.unshift(record);history.length=Math.min(history.length,30)
+  }
+ }
+ async function models(body){
+  if(listing)return {error:'正在读取模型列表，请稍等。'};
+  listing=true;
+  try{
+   const previous=current;
+   if(body?.clear||!['responses','chat'].includes(body?.mode))problem('请先选择接口协议。');
+   const c=candidate({...body,model:'list-only'},current);
+   const result=await discover(c);
+   if(previous!==current)problem('接口设置已变化，请重新读取。');
+   return result
+  }catch(e){return {error:e.publicMessage||'未能读取 /models，请核对反代或手填模型 ID。'}}
+  finally{listing=false}
+ }
  function getSettings(){
   const {mode,baseURL,model,remember,revision,source,warning}=current;
   return {mode,baseURL,model,remember,revision,source,canRemember,hasKey:!!current.key,...(warning?{warning}:{})}
@@ -164,14 +222,14 @@ function createSettings(directory=path.join(__dirname,'profiles')){
   try{
    const c=candidate(body,current);
    if(body.clear||c.mode==='codex')problem('请选择 API 类型后再测试连接。');
-   await invoke(c,'Reply only with OK.');
+   await tracked(c,'Reply only with OK.');
    return {ok:true,message:'已收到模型回复，未发送角色资料。生成完整报告还需模型支持 JSON 输出。'}
   }catch(e){return failure(e)}finally{testing=false}
  }
  async function runAPI(prompt,schema,revision){
   if(current.mode==='codex'||current.revision!==revision)problem('AI 接口设置已变化，请刷新后重试。');
-  return invoke(current,prompt,schema)
+  return tracked(current,prompt,schema)
  }
- return {getSettings,applySettings,testSettings,runAPI}
+ return {getSettings,applySettings,testSettings,runAPI,models,usage:()=>({records:history.map(r=>({...r}))})}
 }
 module.exports={...createSettings(),createSettings};

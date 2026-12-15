@@ -11,7 +11,7 @@ const sources=[
  ['mcp_entry.lua.original',raw+'engine/mcp_entry.lua','d637ae5ba9d67acf54da8dac4a02998ff618ffe13fdadedacbe8fb78b6a3e36c'],
  ['LICENSE.original',raw+'LICENSE','0fb9d4cc895fc903ff37a6ee662937e6f6d1e989eb4963ee7824b25e6a470ebe']
 ];
-const target=path.resolve(__dirname,'../engines/pob26');
+const target=path.resolve(require('../home.cjs'),'engines/pob26');
 function driver(dir){
  const code=fs.readFileSync(path.join(dir,'mcp_entry.lua.original'),'utf8');
  const extra=fs.readFileSync(path.join(__dirname,'pob/compare.lua'),'utf8');

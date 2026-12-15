@@ -28,6 +28,14 @@ dialog:has(#aiSettingsForm){width:min(94vw,548px);max-height:92dvh;padding:26px 
 #apiLanWarning input{flex:none}
 .apiActions{margin-top:17px;justify-content:flex-end;flex-wrap:wrap;gap:10px}
 .apiActions .gold{margin:0}
+.modelRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:9px;align-items:end}
+#apiModels{padding:9px 12px;min-height:40px;border:1px solid #685238;background:#2a241d;color:var(--gold);border-radius:7px}
+#apiModels:hover{border-color:#c5a26c}
+#apiHistory{margin-top:14px;font-size:14px}
+#apiHistory summary{color:var(--gold);cursor:pointer}
+#apiHistory div{max-height:180px;overflow:auto;overflow-wrap:anywhere}
+#apiHistory p{padding:9px 0;margin:0;border-bottom:1px solid #383634}
+#apiHistory p b{font-weight:500}
 #apiReset{margin-right:auto;color:#c7c2b8;font-size:13px}
 #apiReset:hover{color:#ffe1b2}
 @media(max-width:600px){

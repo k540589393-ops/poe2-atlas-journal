@@ -93,7 +93,7 @@ function candidates(ctx,queries,batches){
    if(!plain(it)||!Number.isFinite(it.price)||it.price<=0||it.price>q.price||it.currency!==q.currency||!/^[\w-]{6,160}$/.test(it.id||''))continue;
    const key=q.slot+'|'+it.id;
    if(seen.has(key))continue;
-   const audit=market.weaponAudit(it.weapon,q.key,q.min);
+   const audit=market.panel.inspect(it.weapon,market.panel.rule(q.query,q.panelMin));
    if(audit?.reason)continue;
    const mods=Array.isArray(it.mods)?it.mods.slice(0,24).map(x=>clean(x)).filter(Boolean):[];
    if((!mods.length&&!(['Weapon','Weapon2'].includes(q.slot)&&clean(it.props)))||!Number.isSafeInteger(Math.round(it.price*1000))||Math.abs(it.price*1000-Math.round(it.price*1000))>0.000001)continue;
@@ -205,11 +205,14 @@ async function live(card,input,call=runStructured){
   pool.forEach((it,i)=>{it.id=i});
   const absent=ctx.allowed.filter(g=>queries.some(q=>q.slot===g.slot)&&!pool.some(i=>i.slot===g.slot));
   if(absent.length&&state.relax){
-   // Only retry successfully completed empty searches, never authentication or transport failures.
+   // Retry a complete empty search or a sample of confirmed panel misses.
    const retry=[];
    for(const [i,q] of queries.entries()){
     const batch=input.batches[i];
-    if(batch.items.length||batch.total!==0||q.min<=1||!absent.some(g=>g.slot===q.slot))continue;
+    if(!absent.some(g=>g.slot===q.slot))continue;
+    const stronger=market.panel.refine(batch,q.query);
+    if(stronger){retry.push({...q,...stronger});continue}
+    if(batch.items.length||batch.total!==0||q.min<=1)continue;
     const min=Math.max(1,Math.floor(q.min*0.7)),g=absent.find(g=>g.slot===q.slot);
     retry.push({...q,min,query:market.tradeQuery({slot:q.slot,values:{[q.key]:min},currency:q.currency,price:q.price,lvl:ctx.facts.等级,kind:g.kind})});
    }

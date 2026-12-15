@@ -76,6 +76,14 @@
 
 通用候选不能证明灵体的某项动作实际受到辅助。适配层按动作复核生效列表，限制原有孔位与普通辅助，沿用手记的 PoE2DB 中英文映射和当前构筑校验。用 Windows 引擎验证普通法术与灵体单动作，检查同族冲突、耗魔、精魂和属性。国服保留、品阶可获取性和实战覆盖率仍需游戏验证。
 
+## 组合复核、分批报价和 Windows 便携版 · alpha.9
+
+- 继续使用固定的 PoB2 v0.26.0、pob4agents2 0.2.9 和本机 MCP 服务。模型按需选择 gem_lookup，试算共用 PoB2 接口。新增适配负责限制模型调用数，复核 WeGame 角色、预算票据、可调整位置和每套最终资源。使用 tools/check-classes.cjs 遍历安装版 1.0 天赋树的职业与升华，单法术样本仅验证转换和计算链路。
+- 沿用上文 Exiled Exchange 2 的查询、取回与品质参照。共享当前面板核验，首次八件不足时最多再取八件。仅在整批可核对的物理秒伤低于当前下限时，尝试把市集起搜值提高 20%。观察数据不构成对市集内部算法的保证。
+- 模型发现复用 [OpenAI Lists models](https://developers.openai.com/api/reference/resources/models/methods/list/) 的 GET /models 与 data[].id。只向选择的服务请求，不跟随重定向。兼容反代可手填。用量只记录接口明确返回的数据。
+- 便携版来自 [Node.js v22.24.0 官方 Windows x64 压缩包](https://nodejs.org/dist/v22.24.0/) 和 [SHA-256 清单](https://nodejs.org/dist/v22.24.0/SHASUMS256.txt)，随包保留运行时及第三方 LICENSE。仅 Windows x64。启动器复用 Node.js net 和 HTTP，处理本机多份解压目录的端口冲突。
+- 使用 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) 与 [Release assets](https://docs.github.com/en/rest/releases/assets) 公布的摘要及 Windows .NET ZipArchive。自有逻辑处理本项目文件白名单、版本目录和共用档案。应用来自 GitHub 上本项目的程序，摘要验证传输完整性，不替代发布者签名。网络失败保留原版本。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。

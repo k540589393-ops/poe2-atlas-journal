@@ -101,30 +101,8 @@ const marketCore=(()=>{
   add('完整目标',v);add('先搜核心',simple);if(lead)add('扩大范围',wide);
   return out
  }
- // Compare the weapon as listed. Quality, local modifiers and runes are
- // already included in its damage ranges. Do not apply a second multiplier.
- function weaponAudit(weapon,key,min){
-  if(!dpsKeys.includes(key))return null;
-  const lines=weapon?.lines,listed=weapon?.listed?.[key];
-  const official=Number.isFinite(listed)&&listed>=0?listed:null;
-  const speed=lines?.speed;
-  const aps=Array.isArray(speed)&&speed.length===1&&/^\d{1,2}(?:\.\d{1,4})?$/.test(speed[0])?Number(speed[0]):null;
-  const parts=key==='pdps'?['physical']:key==='edps'?['elemental']:['physical','elemental','chaos'];
-  let sum=0,valid=aps>0,found=false;
-  for(const part of parts){
-   const row=lines?.[part];
-   if(row===undefined)continue;
-   if(!Array.isArray(row)||!row.length||row.length>3){valid=false;break}
-   for(const text of row){
-    const match=typeof text==='string'&&text.match(/^\s*(\d{1,7})\s*[-–—至]\s*(\d{1,7})\s*$/);
-    if(!match||Number(match[1])>Number(match[2])){valid=false;break}
-    sum+=Number(match[1])+Number(match[2]);found=true
-   }
-  }
-  const current=valid&&found?Math.round(sum*aps*5000)/10000:null;
-  const reason=current===null?'面板信息不完整':current<min?'当前面板低于下限':official!==null&&official<min?'官方数值低于下限':null;
-  return {key,min,official,current,aps,reason}
- }
+ const panel=typeof module!=='undefined'?require('./trade-export/weapon-panel.js'):atlasWeaponPanel;
+ const {weaponAudit}=panel;
  // Respect model order. A failed network request cannot prove that a listing was sold.
  async function confirmStock(result,check,all=false){
   const lost=new Set(),slots=new Set(),confirmed=[],seen=new Set();
@@ -153,6 +131,6 @@ const marketCore=(()=>{
   }
   return {option:null,changed:[...slots]}
  }
- return {tradeQuery,makeTradeURL,pointsPlan,variants,withPoints,weaponLabels,weaponOptions,liveGear,confirmStock,weaponAudit}
+ return {tradeQuery,makeTradeURL,pointsPlan,variants,withPoints,weaponLabels,weaponOptions,liveGear,confirmStock,weaponAudit,panel}
 })();
 if(typeof module!=='undefined')module.exports=marketCore;

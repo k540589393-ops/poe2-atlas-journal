@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {deflateSync}=require('node:zlib'),{execFile}=require('node:child_process');
 const {decode}=require('./pob.cjs');
 const converter='pob4agents2 0.2.9';
-const root=path.join(__dirname,'engines','converter029');
+const root=path.join(require('./home.cjs'),'engines','converter029');
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 function check(ok,message='WeGame 资料不完整，无法转换。请重新同步。'){
  if(!ok)throw Object.assign(Error(message),{publicMessage:message})
@@ -57,6 +57,11 @@ function validateOutput(data,source){
  check(data?.ok&&typeof data.xml==='string','转换器未返回有效的 PoB2 构筑。');
  const {xml,level}=decode(data.xml);
  check(level===source.role.level&&/<Spec\b[^>]*\btreeVersion="1_0"/.test(xml),'转换后的等级或天赋版本与 WeGame 不一致，已停止。');
+ const role=source.role.class_name?.trim()||'';
+ const identity=xml.match(/<Build\s[^>]*>/)?.[0]||'';
+ const baseName=identity.match(/\bclassName="([^"]*)"/)?.[1],ascendancy=identity.match(/\bascendClassName="([^"]*)"/)?.[1];
+ const normalized=s=>s?.replace(/[\s'-]/g,'').toLowerCase();
+ if(/^[a-z][a-z '-]+$/i.test(role))check([baseName,ascendancy].some(x=>normalized(x)===normalized(role)),'转换后职业或升华不一致，请在 PoB2 核对后再试。');
  const groups=[],spectres=source.skills.map(s=>s.baseType).filter(n=>/^灵体[：:]\s*\S/.test(n));
  const props=source.skills.find(s=>s.baseType===spectres[0])?.properties;
  const matches=Array.isArray(props)?props.filter(p=>p?.type===104&&p.name==='保留'):[];

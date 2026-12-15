@@ -66,17 +66,20 @@ const aiSettingsUI = (() => {
       <small id="apiEndpoint"></small>
       <small>本机反代示例 <code>http://127.0.0.1:1234/v1</code>。粘贴完整端点会匹配协议。只提供聊天接口的反代请选择 Chat Completions。</small>
       <label class="apiRemember" id="apiLanWarning" hidden><input type="checkbox" name="allowLanHttp">我信任此局域网和反代，允许通过 HTTP 明文传输密钥和构筑数据。</label>
-      <label>模型名称
-       <input name="model" type="text" dir="ltr" required maxlength="160" spellcheck="false" autocapitalize="off" placeholder="填写服务商提供的模型 ID">
-      </label>
       <label>密钥（API Key）
        <input name="apiKey" type="password" dir="ltr" maxlength="4096" autocomplete="new-password" spellcheck="false" autocapitalize="off" aria-describedby="apiKeyHelp">
       </label>
       <small id="apiKeyHelp"></small>
       <label class="apiRemember" ${initial.canRemember?'':'hidden'}><input type="checkbox" name="remember">在此 Windows 账户下加密保存密钥</label>
       <p class="apiNote">仅填写你信任的服务地址。分析时会发送构筑数据和问卷回答。测试仅发送简短请求，可能消耗少量额度。</p>
+      <label for="apiModelName">模型名称</label>
+      <div class="modelRow"><input name="model" id="apiModelName" type="text" dir="ltr" required maxlength="160" spellcheck="false" autocapitalize="off" placeholder="手填或从接口选择模型 ID">
+       <button id="apiModels" type="button">读取模型</button></div>
+      <select id="modelChoices" aria-label="选择接口返回的模型" hidden></select>
+      <small>读取列表只向上方服务请求 /models，不发送构筑。选好后请测试连接。</small>
      </div>
      <p id="apiCodex" hidden>使用本机 Codex CLI 的登录状态。保存后可直接在 AI 顾问中生成方案。</p>
+     <details id="apiHistory"><summary>本次启动的 API 用量</summary><small>仅在内存保留最近 30 次模型请求。用量来自接口，未返回时标为未知。连接成功不代表分析通过验证。</small><div></div></details>
      <div id="apiFeedback" role="status" aria-live="polite"></div>
      <div class="apiActions">
       <button id="apiReset" type="button" ${initial.source==='local'?'':'hidden'}>恢复默认</button>
@@ -88,6 +91,24 @@ const aiSettingsUI = (() => {
   const form=modal.querySelector('#aiSettingsForm'),find=q=>form.querySelector(q);
   const mode=form.elements.mode,url=form.elements.baseURL,model=form.elements.model,key=form.elements.apiKey,remember=form.elements.remember;
   const fields=find('#apiFields'),test=find('#apiTest'),reset=find('#apiReset'),feedback=find('#apiFeedback'),group=find('fieldset');
+  const choices=find('#modelChoices'),history=find('#apiHistory');
+  function clearChoices(){choices.hidden=true;choices.replaceChildren()}
+  choices.onchange=()=>{if(choices.value){model.value=choices.value;update()}};
+  history.ontoggle=async()=>{
+   if(!history.open||disabled)return;
+   const box=history.querySelector('div');
+   box.textContent='正在读取…';
+   try{
+    const {records}=await request('/usage');
+    box.textContent=records.length?'':'暂无 API 请求。';
+    for(const r of records){
+     const row=document.createElement('p'),name=document.createElement('b'),details=document.createElement('small');
+     name.textContent=r.model+' · '+r.kind+' · '+(r.ok?'已收到回复':'未完成');
+     details.textContent=new Date(r.at).toLocaleTimeString()+'　'+(r.ms/1000).toFixed(1)+' 秒　输入 '+(r.input??'未知')+' / 输出 '+(r.output??'未知')+' tokens';
+     row.append(name,details);box.append(row)
+    }
+   }catch{box.textContent='用量读取失败。'}
+  };
   // A Codex user opens this dialog to configure an API. Show the address immediately.
   mode.value=initial.mode==='codex'?'responses':initial.mode;
   url.value=initial.baseURL||official;
@@ -126,6 +147,8 @@ const aiSettingsUI = (() => {
   }
   update();
   form.oninput=e=>{
+   if([url,mode,key,consent].includes(e.target))clearChoices();
+   if(e.target===model)choices.value=model.value;
    if(e.target===url||e.target===mode){key.value='';consent.checked=false}
    if(e.target===url){
     const {detected}=atlasApiURL(url.value,mode.value);
@@ -136,18 +159,30 @@ const aiSettingsUI = (() => {
   modal.addEventListener('close',()=>{key.value=''}, {once:true});
   async function send(action){
    if(disabled||group.disabled)return;
-   const clear=action==='clear',testing=action==='test';
-   if(!clear&&!form.reportValidity())return;
+   const clear=action==='clear',testing=action==='test',listing=action==='models';
+   if(listing){
+    clearChoices();
+    if(![url,consent,key].every(el=>el.reportValidity()))return
+   }else if(!clear&&!form.reportValidity())return;
    const body=clear?{clear:true}:mode.value==='codex'?{mode:'codex'}:{
     mode:mode.value,baseURL:url.value.trim(),allowLanHttp:!consent.disabled&&consent.checked,model:model.value.trim(),apiKey:key.value.trim(),remember:remember.checked&&!!initial.canRemember};
    body.revision=initial.revision;
    group.disabled=true;
-   status(testing?'正在测试连接…':'正在保存…');
+   status(listing?'正在读取可用模型…':testing?'正在测试连接…':'正在保存…');
    try{
-    const data=await request(testing?'/test':'',body);
+    const data=await request(listing?'/models':testing?'/test':'',body);
+    if(listing&&(!modal.open||!form.isConnected))return;
     if(data.error){
      if(String(data.error).includes('设置已变化')){await load();onAISettingsChanged()}
      status(String(data.error),true);return;
+    }
+    if(listing){
+     choices.add(new Option('选择模型（共 '+data.total+' 个'+(data.total>data.models.length?'，显示前 '+data.models.length+' 个':'')+'）',''));
+     for(const id of data.models)choices.add(new Option(id,id));
+     choices.hidden=false;
+     if(data.models.includes(model.value))choices.value=model.value;
+     status('已读取模型。列表可能包含不支持文本分析的模型，未修改原设置。');
+     return
     }
     if(testing){
      status(data.ok?'连接成功。保存设置后即可使用。':'未能确认连接，请检查接口地址和模型。',!data.ok);
@@ -158,7 +193,7 @@ const aiSettingsUI = (() => {
     if(form.isConnected&&modal.open)modal.close();
     onAISettingsChanged();
    }catch{
-    status(testing?'测试未完成，请检查本机服务和网络。':'无法确认保存结果，请刷新页面检查本机设置。',true);
+    status(listing?'未能读取模型，仍可手填模型 ID。':testing?'测试未完成，请检查本机服务和网络。':'无法确认保存结果，请刷新页面检查本机设置。',true);
    }finally{
     group.disabled=false;
     if(!modal.open||!form.isConnected)key.value='';
@@ -166,6 +201,7 @@ const aiSettingsUI = (() => {
   }
   form.onsubmit=e=>{e.preventDefault();send('save')};
   test.onclick=()=>send('test');
+  find('#apiModels').onclick=()=>send('models');
   reset.onclick=()=>{
    if(confirming){send('clear');return}
    confirming=true;reset.textContent='确认恢复';

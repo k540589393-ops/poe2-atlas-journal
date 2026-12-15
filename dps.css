@@ -63,3 +63,8 @@
 .pobTiers article p{margin:9px 0;line-height:1.6;color:#f3f0e8}
 .pobTiers .tierGap{border-color:#b5694e}
 .pobTiers .tierGap p:first-of-type{color:#ffaf92}
+.pobResearch:not(:empty){display:grid;gap:10px;margin-block:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr))}
+.pobResearch strong{grid-column:1/-1}
+.pobResearch article{padding:12px 14px;background:#11171b;border:1px solid #3a444a;border-radius:8px;overflow-wrap:anywhere}
+.pobResearch b{color:var(--gold)}
+.pobResearch small{color:#bdccd5;line-height:1.65}

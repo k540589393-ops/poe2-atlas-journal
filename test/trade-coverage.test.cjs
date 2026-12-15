@@ -78,6 +78,7 @@ test('扩展按原挂单及查询编号核对价格，屏蔽变价、缺货、�
   assert.match(url,/fetch\/item123\?query=abc$/);
   const i=n++;return {ok:true,status:200,json:async()=>({result:[i===3?null:{id:'item123',item:{},listing:{account:{name:'PRIVATE'},price:{currency:i===2?'divine':'chaos',amount:i===1?3:1}}}]})}
  }};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/weapon-panel.js'),'utf8'),sandbox);
  vm.runInNewContext(fs.readFileSync(require.resolve('../trade-export/official.js'),'utf8'),sandbox);
  const check=listing=>new Promise(resolve=>handle({type:'atlas-search-only',league:cfg.league,queries:[{recheck:true,listing,queryId:'abc',price:1,currency:'chaos'}]},{id:'id'},resolve));
  for(const expected of [true,false,false,false]){

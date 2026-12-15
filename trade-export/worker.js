@@ -1,7 +1,7 @@
 'use strict';
 let busy=false;
 chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
- if(!/^http:\/\/127\.0\.0\.1:1864[0-3]\//.test(sender.url||''))return;
+ if(!/^http:\/\/127\.0\.0\.1:1864[0-9]\//.test(sender.url||''))return;
  if(busy){respond({error:'请等待上次查询完成。'});return}
  busy=true;
  (async()=>{

@@ -4,6 +4,12 @@ const w=require('../wegame-pob.cjs'),p=require('../pob.cjs');
 const role={level:81,class_name:'Ranger',name:'secret',role_id:'secret',openid:'secret'};
 const skill={baseType:'Spark',typeLine:'Spark',id:'secret',properties:[{name:'等级',values:[['17',0]],icon:'secret'}]};
 const source=()=>w.bundle(role,[],[skill],{hashes:[]},'[]');
+test('转换时核对可识别的英文职业或升华名称',()=>{
+ const x=p.example.replace('<Build ','<Build className="Witch" ascendClassName="Lich" ').replace('</PathOfBuilding2>','<Spec treeVersion="1_0"/></PathOfBuilding2>');
+ assert.throws(()=>w.validateOutput({ok:true,xml:x},source()),/职业或升华/);
+ const s=source();s.role.class_name='Lich';
+ assert.equal(w.validateOutput({ok:true,xml:x},s).groups[0].name,'Spark')
+});
 test('WeGame 转换只保留游戏字段，灵体主宝石和嵌入辅助没有被丢弃',()=>{
  const x=w.bundle(role,[{inventoryId:'Flask',baseType:'蓝玉咒符',name:'测试',id:'secret',explicitMods:[{description:'火焰抗性 +5%',account:'secret'}]}],
  [{...skill,baseType:'灵体：测试怪',socketedItems:[{baseType:'穿透 III',icon:'secret'}]}],{hashes:[2],skill_overrides:{2:{grantedStrength:5,id:'secret',icon:'secret'},3:null}},JSON.stringify([{socket_id:'1',jewel:{display_name:'测试',id:'secret',account:'secret'}}]));

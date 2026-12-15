@@ -167,7 +167,7 @@ function attach(dir,store,reader=readPage){
 module.exports={tables,list,parseIndex,parseLevels,snapshot,attach,gather,readPage,readSkillPage};
 if(require.main===module){
  gather().then(d=>{
-  const dir=path.join(__dirname,'profiles');fs.mkdirSync(dir,{recursive:true});
+  const dir=path.join(require('./home.cjs'),'profiles');fs.mkdirSync(dir,{recursive:true});
   const target=path.join(dir,'poe2db-cache.json');
   fs.writeFileSync(target+'.tmp',JSON.stringify(d));fs.renameSync(target+'.tmp',target);
   console.log('PoE2DB',d.revision,'重启本机服务后载入')

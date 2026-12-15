@@ -28,7 +28,7 @@ async function read(code,expected,forEngine=false){
  if(forEngine)return {profile:p,source:require('./wegame-pob.cjs').bundle(role,gear,skills,(await tree)?.talent_tree,jewels.jewel_data)};
  return p;
 }
-const storeDir=path.join(dir,'profiles');
+const storeDir=path.join(require('./home.cjs'),'profiles');
 fs.mkdirSync(storeDir,{recursive:true});
 const profiles=new Map();
 function loadCard(id,key,db,expected){
@@ -73,10 +73,10 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.6.0-alpha.8');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version',require('./version.json').version);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
@@ -112,8 +112,13 @@ const server=http.createServer(async(req,res)=>{
   const card=profiles.get(suggest[1]);if(!card)return reject(404);
   try{
    let body='';req.setEncoding('utf8');
-   for await(const chunk of req){body+=chunk;if(body.length>64000)return reject(413)}
+   for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
    const input=JSON.parse(body);
+   if(input.experiment!==undefined){
+    const active=()=>!res.destroyed&&input.settingsRevision===aiConfig.getSettings().revision;
+    return json(await require('./pob-research.cjs').research(card,input,digest,{active}))
+   }
+   if(body.length>64000)return reject(413);
    return json(await require('./pob-plan.cjs').suggest(card,input))
   }catch(e){return json({error:e.publicMessage||'联合规划未完成，请检查模型接口或手动试算。'})}
  }
@@ -132,7 +137,7 @@ const server=http.createServer(async(req,res)=>{
     if(source){
      if(!current())return json({error:'角色已变化，辅助目录已丢弃。'});
      const key=digest([card.importedCode,menu,args.minion]);
-     card.pobSupports={key,menu,imported:card.importedCode};
+     card.pobSupports={key,menu,imported:card.importedCode,minion:args.minion};
      return json({...menu,key})
     }
     return json(menu)
@@ -154,20 +159,22 @@ const server=http.createServer(async(req,res)=>{
    return json(result)
   }catch(e){return json({error:e.publicMessage||'试算请求格式错误。'})}
  }
- if(['/api/ai-settings','/api/ai-settings/test','/api/poe2db'].includes(u)){
+ if(['/api/ai-settings','/api/ai-settings/test','/api/ai-settings/models','/api/ai-settings/usage','/api/poe2db'].includes(u)){
   if(req.headers['x-journal']!=='1')return reject(403);
   if(req.method==='GET'){
    if(u==='/api/poe2db')return json(dbStore);
    if(u==='/api/ai-settings')return json(aiConfig.getSettings());
+   if(u==='/api/ai-settings/usage')return json(aiConfig.usage());
    return reject(405)
   }
-  if(req.method!=='POST')return reject(405);
+  if(req.method!=='POST'||u==='/api/ai-settings/usage')return reject(405);
   if(req.headers.origin!==origin||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
   try{
    let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>10000)return reject(413)}
    const input=JSON.parse(body||'{}');
    if(!input||typeof input!=='object'||Array.isArray(input))return reject(400);
    if(u==='/api/poe2db')return json(await dbUpdate.update());
+   if(u==='/api/ai-settings/models')return json(await aiConfig.models(input));
    return json(await (u.endsWith('/test')?aiConfig.testSettings(input):aiConfig.applySettings(input)))
   }catch{return json({error:u==='/api/poe2db'?'编年史连接失败或数据校验未通过，继续使用原有资料。':'请求未完成，请核对设置并重试。'})}
  }
@@ -232,12 +239,12 @@ const server=http.createServer(async(req,res)=>{
   if(route[1]==='sync')await poll(card,!!route[3]);
   return json(visible(card))
  }
- if(u==='/health'){res.setHeader('Content-Type','text/plain');return res.end('atlas-journal-v2')}
+ if(u==='/health'){if(/^[a-f0-9]{24}$/.test(process.env.ATLAS_INSTANCE||''))res.setHeader('X-Atlas-Instance',process.env.ATLAS_INSTANCE);res.setHeader('Content-Type','text/plain');return res.end('atlas-journal-v2')}
  if(!files.has(u))return reject(404);
  const f=path.join(dir,u==='/'?'index.html':u);
  if(!fs.existsSync(f))return reject(404);
  res.setHeader('Content-Type',mime[path.extname(f)]);fs.createReadStream(f).pipe(res);
 });
 function launch(){if(process.argv.includes('--open'))require('child_process').spawn('explorer.exe',[origin+'/'],{detached:true,stdio:'ignore',windowsHide:true}).unref()}
-server.on('error',async e=>{if(e.code==='EADDRINUSE'){try{const r=await fetch(origin+'/health',{signal:AbortSignal.timeout(2000)});if(await r.text()==='atlas-journal-v2')launch()}catch{}}else console.error(e.message)});
+server.on('error',async e=>{if(e.code==='EADDRINUSE'){try{const r=await fetch(origin+'/health',{signal:AbortSignal.timeout(2000)});if(process.env.ATLAS_INSTANCE&&r.headers.get('x-atlas-instance')===process.env.ATLAS_INSTANCE)launch();else{console.error('Port in use. Please reopen Atlas Journal.');process.exitCode=1}}catch{}}else console.error(e.message)});
 server.listen(port,host,launch);
