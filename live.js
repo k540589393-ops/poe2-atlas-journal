@@ -405,7 +405,7 @@ function coach(){
  <p>提交后由 AI 分析装备、技能、天赋、实战、异界和赛季，给出优先顺序与核对方式。只有回答会改变方案时才追问。</p></section>`}
  ${buildReport(report)}
  ${guideReport(report)}
- <section class="panel aiShop">${title('market','市集筛选与单件试算',more('market','调整条件'))}<p>每个方案单独试算。点搜索后到国服市集核对在售物品并确认购买。</p>
+ <section class="panel aiShop">${title('market','国服市集',more('market','多件联查'))}<p><a class="more" href="#market">按崇高石、混沌石和神圣石查找互补装备 →</a></p><p>下方为单件条件试算，未查询在售。</p>
  ${marketNotice()}
  ${report?.pick==='none'&&saved.strategy?.budget!==0?'<p>AI 建议先不买。下列搜索仅供估价。</p>':''}
  ${saved.strategy?.budget===0?'':upgradePlan().picks.map(({g,v,gains,left,ai},i)=>`<div class="aiChoice"><div><b>${report?.pick===g.slot?'AI 首选 · ':''}${slotName(g)} · ${ai?'AI 指定条件':gainLabel(gains)||'按部位查找'}</b><p>${labels(v)}</p><small>${g.empty?'分享未显示该部位，先确认是否空缺。':offerDetail(g,v)}</small></div>${linkBuy('plan'+i,'一键搜索')}</div>`).join('')||'<p>暂未找到合适的单件升级，可在市集自选条件。</p>'}</section>

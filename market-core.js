@@ -3,15 +3,17 @@
 const marketCore=(()=>{
  const rules=typeof module!=='undefined'?require('./rules.js'):createRules;
  const {cats,dataPoB,rkeys,tradeNames}=rules({skills:[],gear:[]},()=>({}));
+ const fields={...dataPoB.stat,totalEle:'pseudo.pseudo_total_elemental_resistance'};
  const attrs=['str','dex','int'],elements=rkeys.slice(0,3);
  const clamp=(n,min,max)=>Math.min(max,Math.max(min,Math.floor(Number.isFinite(Number(n))?Number(n):min)));
- function tradeQuery({slot,values,price,lvl,kind='',requirements=null}){
+ function tradeQuery({slot,values,price,lvl,kind='',requirements=null,currency='exalted'}){
+  if(!['exalted','chaos','divine'].includes(currency))throw Error('不支持的通货');
   if(!Object.hasOwn(cats,slot))throw Error('不支持的部位');
   const category=slot!=='Offhand'?cats[slot]:kind.includes('箭袋')?'armour.quiver':kind.includes('轻盾')?'armour.buckler':kind.includes('盾牌')?'armour.shield':'armour.focus';
-  const stats=Object.entries(values).filter(([k,n])=>Object.hasOwn(dataPoB.stat,k)&&Number.isFinite(n)&&n>0).map(([k,n])=>({id:dataPoB.stat[k],value:{min:clamp(n,1,999)}}));
+  const stats=Object.entries(values).filter(([k,n])=>Object.hasOwn(fields,k)&&Number.isFinite(n)&&n>0).map(([k,n])=>({id:fields[k],value:{min:clamp(n,1,999)}}));
   const req={lvl:{max:clamp(lvl,1,100)}};
   if(requirements)for(const k of attrs)req[k]={max:clamp(requirements[k],0,2000)};
-  const filters={type_filters:{filters:{category:{option:category}}},req_filters:{filters:req},trade_filters:{filters:{price:{option:'exalted',max:clamp(price,1,999)}}}};
+  const filters={type_filters:{filters:{category:{option:category}}},req_filters:{filters:req},trade_filters:{filters:{price:{option:currency,max:clamp(price,1,currency==='exalted'?999:99999)}}}};
   if(values.es>0)filters.equipment_filters={filters:{es:{min:clamp(values.es,1,3000)}}};
   return {status:{option:'securable'},stats:[{type:'and',filters:stats}],filters}
  }

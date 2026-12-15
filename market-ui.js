@@ -74,11 +74,11 @@ function manualGoal(g,v){
  const adjusted=marketCore.withPoints(v,itemValues(g),pointStats(),buildNeeds(),P);
  return {...v,...adjusted}
 }
-function queryFor(g,values=targetFor(g),price=saved.price||10,lvl=P.level,strict=false){
+function queryFor(g,values=targetFor(g),price=saved.price||10,lvl=P.level,strict=false,currency='exalted'){
  if(marketBlock(g))return null;
  const old=itemValues(g),stats=pointStats().result;
  const requirements=strict?Object.fromEntries(pointKeys.map(k=>[k,Math.max(0,stats[k]-old[k])])):null;
- return marketCore.tradeQuery({slot:g.slot,values,price:marketPrice(price),lvl,kind:g.kind||g.props||'',requirements})
+ return marketCore.tradeQuery({slot:g.slot,values,currency,price:currency==='exalted'?marketPrice(price):price,lvl,kind:g.kind||g.props||'',requirements})
 }
 function variantsFor(g,v){return marketCore.variants(v,itemValues(g),buildNeeds().gaps)}
 function offerValues(g,v){
@@ -108,20 +108,20 @@ function applyFocusedSearch(i){
 }
 function refreshOffers(){
  const {picks}=upgradePlan();
- const custom=$('.shop')?draft:null,price=marketPrice(custom?.price),lvl=custom?.lvl||P.level;
+ const custom=$('.shop')?draft:null,price=marketPrice(custom?.currency&&custom.currency!=='exalted'?saved.price:custom?.price),lvl=custom?.lvl||P.level;
  if(custom){
   const reason=marketBlock(custom),link=$('#tradeSearch'),desc=$('#tradeSummary');
   if(reason){
    if(link){link.removeAttribute('href');link.setAttribute('aria-disabled','true');link.textContent='已暂停搜索'}
    if(desc)desc.textContent=reason;
    if(!price&&$('.emptyPlan'))$('.emptyPlan').hidden=true
-  }else if(desc&&price<custom.price){
+  }else if(desc&&(!custom.currency||custom.currency==='exalted')&&price<custom.price){
    desc.textContent=desc.textContent.replace('≤ '+custom.price+' E','单件搜索上限 '+price+' E')
   }
  }
  if($('#planLimit'))$('#planLimit').textContent='每件 ≤ '+price+'E，需求等级 ≤ '+lvl+'。';
  picks.forEach(({g,v},i)=>{
-  const a=$('#plan'+i),edited=custom&&custom.slot===g.slot;
+  const a=$('#plan'+i),edited=custom&&(!custom.currency||custom.currency==='exalted')&&custom.slot===g.slot;
   const use=edited?offerValues(g,v):v;
   if(a){
    a.innerHTML=(edited?'按下方条件':'按目标搜索')+' ≤ '+price+'E '+icon('up');
@@ -157,7 +157,7 @@ function buildOffers(){
  if(ai?.slot&&ai.slot===report.pick&&Object.hasOwn(cats,ai.slot)){
   const g=marketGear().find(x=>x.slot===ai.slot);
   const safe=Object.fromEntries(Object.entries(ai.values||{}).filter(([k,n])=>(k==='es'||Object.hasOwn(dataPoB.stat,k))&&Number.isInteger(n)&&n>0&&n<=3000).slice(0,3));
-  if(g&&!marketBlock(g)&&Object.keys(safe).length){
+  if(g&&!marketBlock(g)&&(typeof protect!=='function'||!protect(g))&&Object.keys(safe).length){
    const v={...Object.fromEntries(Object.keys(tradeNames).map(k=>[k,0])),...safe};
    const record={g,v,ai:true,gains:{},left:offerDetail(g,v)};
    plan.picks=[record,...plan.picks.filter(x=>x.g.slot!==g.slot)].slice(0,3)

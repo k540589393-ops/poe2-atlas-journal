@@ -71,10 +71,10 @@ let registering=false;
 const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
-const files=new Set(['/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+const files=new Set(['/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
- res.setHeader('X-Atlas-Version','1.3.0');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ res.setHeader('X-Atlas-Version','1.4.0');res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
  res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' https://poecdn.game.qq.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
  const reject=n=>{res.writeHead(n);res.end()};
@@ -97,6 +97,18 @@ const server=http.createServer(async(req,res)=>{
    if(u==='/api/poe2db')return json(await dbUpdate.update());
    return json(await (u.endsWith('/test')?aiConfig.testSettings(input):aiConfig.applySettings(input)))
   }catch{return json({error:u==='/api/poe2db'?'编年史连接失败或数据校验未通过，继续使用原有资料。':'请求未完成，请核对设置并重试。'})}
+ }
+ const multi=u.match(/^\/api\/trade-live\/(main|[a-f0-9]{20})$/);
+ if(multi){
+  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  const card=profiles.get(multi[1]);if(!card)return reject(404);
+  try{
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>320000)return reject(413)}
+   const input=JSON.parse(body);
+   if(!input||input.settingsRevision!==aiConfig.getSettings().revision)return json({error:'接口已变化，请刷新。'});
+   const result=await require('./trade-live.cjs').live(card,input);
+   return json(card.archive.hash===input.hash?result:{error:'角色已变化，已丢弃旧方案。'})
+  }catch(e){return json({error:e.publicMessage||'联查失败，请检查 API 设置或刷新角色。'})}
  }
  const api=u.match(/^\/api\/advice\/(main|[a-f0-9]{20})$/);
  if(api){

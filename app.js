@@ -47,7 +47,7 @@ let state={},busy=false,hash='',status='正在连接',online=location.protocol==
 const stamp=(t,full=false)=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',...(full?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'暂无';
 const historyList=()=>[...(state.history||[])];
 const currentRing=()=>choice();
-const {db,setDB,gemFacts,lookupGem,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,marketGear,upgradePlan:basePlan}=createRules(P,()=>saved);
+const {db,setDB,gemFacts,lookupGem,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,marketGear,protect,upgradePlan:basePlan}=createRules(P,()=>saved);
 function upgradePlan(){return buildOffers()}
 function basis(){
  const {job,gm,targets}=buildNeeds();
@@ -93,11 +93,11 @@ function market(){
  const old=itemValues(g),goal=targetFor(g);
  if(!draft||draft.slot!==g.slot||draft.stamp!==pointStamp())draft={slot:g.slot,stamp:pointStamp(),strict:false,v:{...goal},on:Object.keys(goal).filter(k=>goal[k]>0),lvl:P.level,price:saved.price||10};
  const fields=Object.keys(goal).filter(k=>goal[k]>0||draft.v[k]>0||['fire','ice','light','chaos','int','life','str','dex'].includes(k)||k==='es'&&cats[g.slot].startsWith('armour')).sort((a,b)=>Number(goal[b]>0)-Number(goal[a]>0));
- return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+pointsPanel()+picksView()+
+ return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+(typeof livePanel==='function'?livePanel():'')+pointsPanel()+picksView()+
  `<div class="grid shop"><section class="panel content">${title('market','查找升级','<button class="more" onclick="resetMarket()">恢复推荐</button>')}
  <div class="tabs">${marketGear().map(z=>`<button class="${z.slot===g.slot?'sel':''}" onclick="resetMarket('${z.slot}')">${slots[z.slot]}${z.empty?' · 待核对':''}</button>`).join('')}</div>
  <div class="row equip"><div class="tile">${pic(g)}</div><div><small>将替换 · ${(g.slot==='Offhand'?'副手':slots[g.slot])}</small><h2>${g.name}</h2><p>${labels(old)||g.base}</p></div></div>
- <div class="numbers"><label>最高等级 <input id="maxlvl" type="number" min="1" max="100" value="${draft.lvl}"></label><label>最高价格 <input id="maxprice" type="number" min="1" max="999" value="${draft.price}"> E</label></div>
+ <div class="numbers"><label>最高等级 <input id="maxlvl" type="number" min="1" max="100" value="${draft.lvl}"></label><label>最高价格 <input id="maxprice" type="number" min="1" max="999" value="${draft.price}"></label><label>币种 <select id="singleCoin"><option value="exalted">崇高石</option><option value="chaos">混沌石</option><option value="divine">神圣石</option></select></label></div>
  <label class="wearNow"><input type="checkbox" id="wearNow" ${draft.strict?'checked':''}> 限制装备需求，仅看试算后力敏智足够的装备</label>
  <div class="filters">${fields.map(k=>`<div><label><input type="checkbox" data-on="${k}" ${draft.on.includes(k)?'checked':''}>${tradeNames[k]}</label><label>≥ <input aria-label="${tradeNames[k]}下限" data-val="${k}" type="number" min="0" max="3000" value="${draft.v[k]}"></label></div>`).join('')}</div>
  <p id="tradeSummary"></p><div class="buyrow">${linkBuy('tradeSearch','一键搜索国服市集')}${bridgeButton(g)}<button onclick="relaxMarket()">放宽一档</button></div>
@@ -108,7 +108,7 @@ function market(){
  <p>仅在本机解析常见中文固定词缀，包含已镶嵌符文。护盾比较装备本身的数值。特殊转换、条件效果和技能保留需在游戏中复核。</p>
  <div class="sources">${external('https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/v0.25.0/src/Data','PoB 数据 v0.25.0')}${external('https://www.poeoverlay.com/poe2','PoE Overlay II')}</div></section></div>`
 }
-function resetMarket(slot=''){const lvl=draft?.lvl;draft=null;selected=slot;pasted='';render(true);if(lvl&&slot&&$('#maxlvl')){$('#maxlvl').value=lvl;$('#maxlvl').dispatchEvent(new Event('input'))}}
+function resetMarket(slot=''){const lvl=draft?.lvl;draft=null; selected=slot;pasted='';render(true);if(lvl&&slot&&$('#maxlvl')){$('#maxlvl').value=lvl;$('#maxlvl').dispatchEvent(new Event('input'))}}
 function bridgeButton(g){
  const gm=gemGoal();
  if(!gm||gm.target<=gm.current+1||!draft.on.includes('int')||saved.int>levels[gm.target-1][1])return '';
@@ -132,17 +132,22 @@ function compare(){
 }
 function initMarket(){
  if(!$('#paste'))return;
+ if(typeof initLivePanel==='function')initLivePanel();
  previewPoints();
  $('#paste').value=pasted;$('#paste').oninput=e=>{pasted=e.target.value;compare()};compare();
+ const coin=$('#singleCoin');
+ coin.value=draft.currency||'exalted';
  const update=()=>{
+  draft.currency=coin.value;
   draft.price=limit($('#maxprice').value);draft.lvl=limit($('#maxlvl').value,1,100);
-  if($('#maxprice').value){saved.price=draft.price;save()}
+  if($('#maxprice').value&&coin.value==='exalted'){saved.price=draft.price;save()}
   draft.strict=$('#wearNow').checked;
   draft.on=$$('[data-on]:checked').map(n=>n.dataset.on);const v={};
   $$('[data-val]').forEach(n=>{const k=n.dataset.val;draft.v[k]=limit(n.value,0,k==='es'?3000:999);if(draft.on.includes(k))v[k]=draft.v[k]});
-  $('#tradeSummary').textContent=(labels(v)||'未限制词缀')+' · ≤ '+draft.price+' E · ≤ '+draft.lvl+' 级'+(draft.strict?' · 需求上限 '+pointKeys.map(k=>tradeNames[k]+' '+Math.max(0,pointStats().result[k]-itemValues(marketItem())[k])).join(' / '):'')+'。'+offerDetail(marketItem(),v);
-  prepare($('#tradeSearch'),queryFor(marketItem(),v,draft.price,draft.lvl,draft.strict));prepPicks()
+  $('#tradeSummary').textContent=(labels(v)||'未限制词缀')+' · ≤ '+draft.price+' '+({exalted:'E',chaos:'C',divine:'D'})[coin.value]+' · ≤ '+draft.lvl+' 级'+(draft.strict?' · 需求上限 '+pointKeys.map(k=>tradeNames[k]+' '+Math.max(0,pointStats().result[k]-itemValues(marketItem())[k])).join(' / '):'')+'。'+offerDetail(marketItem(),v);
+  prepare($('#tradeSearch'),queryFor(marketItem(),v,draft.price,draft.lvl,draft.strict,coin.value));prepPicks()
  };
+ coin.onchange=()=>{$('#maxprice').value=coin.value==='exalted'?saved.price||10:1;update()};
  $$('.shop input').forEach(e=>e.oninput=()=>{if(e.dataset.val)$('[data-on="'+e.dataset.val+'"]').checked=Number(e.value)>0;update()});update()
 }
 
@@ -167,6 +172,7 @@ function tasks(){
  <button class="why" onclick="basis()"><span>${job.active?job.role+' · 狂热者 '+job.spec.level+' 级 · 装备召唤 +'+job.plus:job.role+' · 当前面板与目标'}</span><b>看依据 ${icon('next')}</b></button>
  ${coachLink()}
  ${lines||'<p class="ok">当前未识别出面板缺口。可在 AI 顾问中补充实战情况。</p>'}
+ <a class="coachLink" href="#market">${icon('market')} 多件联查 · 国服在售与三种通货 ${icon('next')}</a>
  ${offer&&report?.pick!=='none'?`<div class="quick"><div><small>${g.empty?'请核对':report?.pick===g.slot?'AI 首选':'单件试算'} · ${g.name}</small><span>${labels(offer.v)}</span></div>${linkBuy('quickBuy','搜'+(g.slot==='Offhand'?'副手':slots[g.slot])+' ≤ '+(saved.price||10)+'E')}</div>`:''}
  <button class="allTasks" onclick="prefs()">配置建议目标</button>
  ${auto.length>3?`<button class="allTasks" onclick="moreTasks=!moreTasks;render(true)">${moreTasks?'收起':'查看全部 '+auto.length+' 项'}</button>`:''}</section>`

@@ -173,7 +173,7 @@ const aiSettingsUI = (() => {
    status('恢复默认会清除自定义接口和本机保存的密钥。再次点击确认。',true);
   };
  }
- return {panel,open,load,revision:()=>current?.revision||'default'};
+ return {panel,open,load,mode:()=>current?.mode,revision:()=>current?.revision||'default'};
 })();
 function loadAISettings(){return aiSettingsUI.load()}
 function aiSettingsRevision(){return aiSettingsUI.revision()}

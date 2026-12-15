@@ -25,7 +25,7 @@ const instructions=`你是《流放之路：降临》国服构筑顾问，服务
 PoE2DB.mainSkill 和 skillMechanics 是静态机制证据。优先按各段 parts 和条件分别引用转化、可用武器、标签、攻速和状态限制。damagePct 代表相对于基础伤害的攻击倍率，不是转伤比例。不要将某段转伤套到全部技能，也不要把基础转伤比例当成最终闪电伤害占比。基础魔力消耗与实战消耗不同。不得让玩家复述公开技能条目。若公开资料未命中，注明查不到并暂不下该项结论，只有涉及玩家实际搭配或游戏与资料明确冲突时才问个人差异。
 summary 概括判断和证据。steps 排出恰好三件当前能做的事，title 18 字以内，reason 给数值证据、做法和代价，verify 给可实测的完成标志，page 对应操作页。计算器只提供候选与事实，核心优先级由你决定。gear 比较换下损失、保留词缀和两种可行方案，技能或属性受影响必须说明。skills 按主技能说明辅助、空槽和资源需求。passives 比较加点与装备补属性的成本，提醒重新分配会失去原属性，核对装备和辅助是否仍能用。combat 处理玩家的实际战斗卡点。road 给符合阶段的升级或异界路线。season 按真实赛季进度建议。每项给一个实用细节，不要重复前三步。
 面板是实值，只有玩家设定目标是玩家指定的门槛，目标和缺口含计算器默认参考值。天赋试算是每个属性节点按 5 点计算的独立情景。不可把假设的节点当成已点或可用。DPS试算由玩家录入，只表示指定技能或同类来源的合计持续输出，已计入单位数与有效输出时间，不再乘一次。只有已提供有效对照时可引用变化百分比，未注明改动内容时不可归因。禁止编造 DPS、装备、天赋位置、宝石、升华点、精魂用量、召唤数量、解锁状态、物价及在售数量。未知时说明复核方法。路线与阅读记录不能视为游戏进度。
-市集筛选只根据给出的可搜索部位生成。pick 可选任一可搜索部位，不局限于备选三件。Ring 为左戒，Ring2 为右戒。market.slot 必须等于 pick。仅在值得购置时填写 market.filters，使用 1 至 3 条不同的必要词缀和正整数最低值，先保护核心机制。无须购买、未知部位或条件不可靠时，pick 和 market.slot 均填 none，filters 填空数组。不得返回价格、链接或区服。构筑任务中的 budget 是全部购置总额上限，每件崇高上限另计，备选是独立替换，不可直接叠加。筛选值是新装备本身需要的总值，净增须扣旧件。允许把缺口拆至另一部位、天赋或空槽符文，必须列出尚缺的数值和牺牲，不要重复计算已镶嵌符文。三抗不要全部硬塞到一件，护盾流优先保留护盾。fire、ice、light、chaos 是总火冰电混抗，int、dex、str 是智慧敏捷力量，life 生命，es 装备护盾，esRate 护盾上限增幅，move 鞋子移速，minion 召唤等级，spirit 精魂。
+职业名称按国服职业字段。保留机制装备不能当成无属性部位。若一件需要多个高阶词缀才可行，先建议用市集的多件联查，把缺口分摊并注明尚未查询在售。普通分析不包含实时报价。市集筛选只根据给出的可搜索部位生成。pick 可选任一可搜索部位，不局限于备选三件。Ring 为左戒，Ring2 为右戒。market.slot 必须等于 pick。仅在值得购置时填写 market.filters，使用 1 至 3 条不同的必要词缀和正整数最低值，先保护核心机制。无须购买、未知部位或条件不可靠时，pick 和 market.slot 均填 none，filters 填空数组。不得返回价格、链接或区服。构筑任务中的 budget 是全部购置总额上限，每件崇高上限另计，备选是独立替换，不可直接叠加。筛选值是新装备本身需要的总值，净增须扣旧件。允许把缺口拆至另一部位、天赋或空槽符文，必须列出尚缺的数值和牺牲，不要重复计算已镶嵌符文。三抗不要全部硬塞到一件，护盾流优先保留护盾。fire、ice、light、chaos 是总火冰电混抗，int、dex、str 是智慧敏捷力量，life 生命，es 装备护盾，esRate 护盾上限增幅，move 鞋子移速，minion 召唤等级，spirit 精魂。
 PoE2DB 的 skillLevels 给出基础技能当前和下一级数据。lv 是人物等级需求，granted 需核对装备或升华来源，不建议直接耗技能石。minion 是表列召唤物等级，mana 为表列数值，不能推算数量或精魂。supports 只标明颜色属性，不能推断兼容性。普通辅助通常每颗增加对应属性需求 5 点，summary.other 是未归类数量。PoB tier 是宝石阶级，max 是自然上限，color 是属性类别。不要把装备加级当作基础升级。资料有冲突时优先核对游戏。`;
 const labels=['目标','卡点','主技能','玩法','阶段','升华','召唤','赛季','备注','上次追问','补充'];
 // Strip bearer tokens, secrets and share links before any model call or prompt hashing.
@@ -85,10 +85,10 @@ function payload(p,input={}){
  }));
  const relevant=new Set([...p.skills.flatMap(s=>[s.name,...s.supports]),...p.skills.flatMap(s=>r.skillGap(s).missing)]);
  const poB=Object.fromEntries(Object.entries(gems).filter(([k])=>relevant.has(k)));
- const allowed=g=>tradable(g)&&!context.构筑任务.locked.includes(g.slot)&&context.构筑任务.budget!==0;
+ const allowed=g=>tradable(g)&&!r.protect(g)&&!context.构筑任务.locked.includes(g.slot)&&context.构筑任务.budget!==0;
  return {...context,玩家:who,已答记录:history,导入攻略:guide,DPS试算:dpsData(input.dps,p),天赋试算:statScenario(input.points,p,targets,floor),
   可搜索部位:r.marketGear().filter(allowed).map(g=>g.slot),已识别最低属性:floor,
-  职业:p.role,区服:p.league,等级:p.level,面板:{生命:p.life,护盾:p.es,精魂上限:p.spirit,魔力:p.mana,力敏智:[p.str,p.dex,p.int],火冰电混:p.res,物减闪避格挡:p.def},
+  职业:p.role,国服职业:job.role,保留机制装备:p.gear.filter(g=>r.protect(g)).map(g=>g.slot),区服:p.league,等级:p.level,面板:{生命:p.life,护盾:p.es,精魂上限:p.spirit,魔力:p.mana,力敏智:[p.str,p.dex,p.int],火冰电混:p.res,物减闪避格挡:p.def},
   技能:p.skills.map(({name,level,count,supports,req})=>({name,level,count,supports,req})),装备:p.gear.map(g=>({部位:g.slot,类别:g.kind,基底:g.base,词缀:g.mods.slice(0,16).map(x=>short(x,110)),属性:short(g.props),需求:g.req,符文:g.runes,已识别数值:nonzero(r.itemValues(g))})),
   玩家设定目标:Object.fromEntries(Object.entries(prefs).filter(([k])=>!['summon','price','strategy'].includes(k))),
   目标:targets,缺口:nonzero(gaps),每件崇高上限:Math.min(prefs.price||10,prefs.strategy.budget??999),灵体门槛:gm,装备召唤等级加成:job.plus,

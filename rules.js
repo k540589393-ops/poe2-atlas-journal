@@ -177,6 +177,68 @@ function actions(){
  if(gm&&gm.current>=gm.target&&gm.next&&P.int<gm.next[1])push('later','为 '+(gm.target+1)+' 级灵体预留智慧',gm.next[0]+' 级可用 · 届时还需 '+(gm.next[1]-P.int)+' 点智慧');
  return t
 }
+// Adapted from Exiled Exchange 2. See EE2-NOTICE.txt; retain upstream keys
+// so a mixed modifier contributes once to each of its affected stats.
+const RESISTANCES_INFO = [
+  {
+    ref: "#% to All Resistances",
+    elements: ["fire", "cold", "lightning"],
+    chaos: true,
+  },
+  {
+    ref: "#% to all Elemental Resistances",
+    elements: ["fire", "cold", "lightning"],
+  },
+  { ref: "#% to Fire Resistance", elements: ["fire"] },
+  { ref: "#% to Cold Resistance", elements: ["cold"] },
+  { ref: "#% to Lightning Resistance", elements: ["lightning"] },
+  {
+    ref: "#% to Fire and Lightning Resistances",
+    elements: ["fire", "lightning"],
+  },
+  { ref: "#% to Fire and Cold Resistances", elements: ["fire", "cold"] },
+  {
+    ref: "#% to Cold and Lightning Resistances",
+    elements: ["cold", "lightning"],
+  },
+  { ref: "#% to Chaos Resistance", elements: [], chaos: true },
+  {
+    ref: "#% to Fire and Chaos Resistances",
+    elements: ["fire"],
+    chaos: true,
+  },
+  {
+    ref: "#% to Cold and Chaos Resistances",
+    elements: ["cold"],
+    chaos: true,
+  },
+  {
+    ref: "#% to Lightning and Chaos Resistances",
+    elements: ["lightning"],
+    chaos: true,
+  },
+];
+
+const ATTRIBUTES_INFO = [
+  { ref: "# to all Attributes", attributes: ["str", "dex", "int"] },
+  { ref: "# to Strength", attributes: ["str"] },
+  { ref: "# to Dexterity", attributes: ["dex"] },
+  { ref: "# to Intelligence", attributes: ["int"] },
+  { ref: "# to Strength and Intelligence", attributes: ["str", "int"] },
+  { ref: "# to Strength and Dexterity", attributes: ["str", "dex"] },
+  { ref: "# to Dexterity and Intelligence", attributes: ["dex", "int"] },
+];
+const resistanceGroups=RESISTANCES_INFO.map(x=>[...x.elements.map(k=>({fire:'fire',cold:'ice',lightning:'light'})[k]),...(x.chaos?['chaos']:[])]);
+const attrGroups=ATTRIBUTES_INFO.map(x=>x.attributes);
+function rollStats(m,out,v){
+ const res=m.includes('抗性')&&!/抗性上限|最大.*抗性|穿透|暴露|宠物|敌人|诅咒/.test(m);
+ if(!res&&(/%|需求|每有/.test(m)))return;
+ const keys=res?['fire','ice','light','chaos']:['str','dex','int'];
+ const affected=res?(/所有抗性|全部抗性/.test(m)?keys:/所有元素抗性|全元素抗性/.test(m)?keys.slice(0,3):keys.filter((k,i)=>m.includes(resNames[i]))):
+  (/全属性|所有属性/.test(m)?keys:keys.filter((k,i)=>m.includes(['力量','敏捷','智慧'][i])));
+ const source=(res?resistanceGroups:attrGroups).find(g=>g.length===affected.length&&g.every(k=>affected.includes(k)));
+ for(const k of source||affected)out[k]+=v
+}
 function itemValues(g){
  const out=Object.fromEntries(Object.keys(tradeNames).map(k=>[k,0]));
  if(!g)return out;
@@ -184,8 +246,7 @@ function itemValues(g){
  for(let m of g.mods){
   if(/羁绊|每[有点个]|每\s*\d+|附近|队友|召唤生物的|期间|时，|有几率|当你/.test(m))continue;
   const v=Number(m.match(/[+-]?\d+(?:\.\d+)?/)?.[0]||0);
-  if(/抗性/.test(m)&&!m.includes('抗性上限'))rkeys.forEach((k,i)=>{if(m.includes(resNames[i])||i<3&&m.includes('所有元素抗性'))out[k]+=v});
-  if(!m.includes('%'))[['int','智慧'],['str','力量'],['dex','敏捷']].forEach(([k,t])=>{if(m.includes(t)||m.includes('全属性')||m.includes('所有属性'))out[k]+=v});
+  rollStats(m,out,v);
   if(m.includes('所有召唤生物技能等级'))out.minion+=v;
   if(m.includes('移动速度提高'))out.move+=v;
   if(m.includes('能量护盾上限提高')&&m.includes('%'))out.esRate+=v;
@@ -203,12 +264,18 @@ function marketGear(){
  const missing=['Ring','Ring2','Belt','Gloves','Boots','Helm','BodyArmour','Amulet'].filter(k=>!items.some(g=>g.slot===k));
  return [...items,...missing.map(slot=>({slot,empty:true,name:'分享未显示此部位',props:'',base:'',mods:[],runes:[]}))]
 }
+function protect(g){
+ if(g.empty)return '';
+ if(g.slot==='Offhand'&&!/法器|盾牌|轻盾|箭袋/.test(g.kind||g.props||''))return '非防具副手';
+ if(/永恒紧缩之戒/.test(g.name)||g.mods?.some(m=>/在场的友军|附近的友军|友方.*额外|获得等同于.*额外.*伤害|伤害转换|伤害转化为/.test(m)))return '流派机制';
+ return ''
+}
 function upgradePlan(){
  const {job,gaps}=buildNeeds(),attr=['int','str','dex'],cost={Ring:0,Ring2:0,Belt:5,Gloves:9,Boots:11,Helm:13,Offhand:12,BodyArmour:16,Amulet:18};
  const goals=[...rkeys.slice(0,3).sort((a,b)=>gaps[b]-gaps[a]),...attr,'chaos','es','life'].filter(k=>gaps[k]>0);
  const options=[];
  for(const g of marketGear()){
-  if(prefs().strategy?.locked?.includes(g.slot))continue;
+  if(prefs().strategy?.locked?.includes(g.slot)||protect(g))continue;
   const old=itemValues(g),slot=g.slot,ring=slot.startsWith('Ring'),jewel=ring||slot==='Amulet';
   const guard=cost[slot]-(g.empty?40:0)+(job.special&&(old.minion||old.spirit)?100:0)+(old.minion?24:0)+(old.spirit?25:0)+Math.min(14,(old.int+old.dex+old.str)*.45);
   const canShield=!!old.es||['Helm','Gloves','Boots','BodyArmour'].includes(slot)||g.kind==='法器';
@@ -256,6 +323,6 @@ function upgradePlan(){
  return {picks,goals,gaps}
 }
 
-return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear}
+return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear,protect}
 }
 if(typeof module!=="undefined")module.exports=createRules;
