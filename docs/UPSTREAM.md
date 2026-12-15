@@ -84,6 +84,10 @@
 - 便携版来自 [Node.js v22.24.0 官方 Windows x64 压缩包](https://nodejs.org/dist/v22.24.0/) 和 [SHA-256 清单](https://nodejs.org/dist/v22.24.0/SHASUMS256.txt)，随包保留运行时及第三方 LICENSE。仅 Windows x64。启动器复用 Node.js net 和 HTTP，处理本机多份解压目录的端口冲突。
 - 使用 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) 与 [Release assets](https://docs.github.com/en/rest/releases/assets) 公布的摘要及 Windows .NET ZipArchive。自有逻辑处理本项目文件白名单、版本目录和共用档案。应用来自 GitHub 上本项目的程序，摘要验证传输完整性，不替代发布者签名。网络失败保留原版本。
 
+## 技能回归
+
+复用现有 PoB2 v0.26.0 和 pob4agents2 0.2.9，未引入新依赖。上游单独运行时无法检验手记的中文技能映射、属性缺口和未覆盖伤害的显示约定。用 `node tools/check-mechanisms.cjs` 通过实际转换和试算接口验证这三项。样例和限制见[计算说明](POB.md#如何复测职业和技能)。
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。
