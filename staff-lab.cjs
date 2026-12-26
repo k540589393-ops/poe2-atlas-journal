@@ -164,11 +164,15 @@ function study(c,common,feed){
   const outcome=blocked?'blocked':!result.ok?'unknown':result.minPct>0?'higher':result.maxPct<0?'lower':
    result.minPct===0&&result.maxPct===0?'equal':'conditional';
   const comparison=!blocked&&a&&a.requirements.wearable!==false?hits.compare(a.basis,b.basis,result,c.combat.replay,c.staff.targets):null;
-  const model=expectation.compare({actor:c,common,item:a},{actor:c,common,item:b},result,comparison);
-  return {id:i+1,staff:b,price,currency,affordable,outcome,result,comparison,expectation:model,panelGainPct:a?pct(a.dps,b.dps):null,
+  const left={actor:c,common,item:a},right={actor:c,common,item:b};
+  const model=expectation.compare(left,right,result,comparison);
+  const bellTrial=expectation.compareWindow(left,right,result,comparison,model);
+  return {id:i+1,staff:b,price,currency,affordable,outcome,result,comparison,expectation:model,bellTrial,panelGainPct:a?pct(a.dps,b.dps):null,
    needsCheck:b.requirements.wearable!==true||affordable!==true||!a||a.levels.bonus!==b.levels.bonus||b.levels.bonus==null||
     comparison?.uncertain||comparison?.sensitive||comparison?.unresolvedTarget||b.risks.length>0||
-    !model||!!model.unavailable||model.assumed.some(Boolean)||model.reversed||model.conflict||
+    !model||!!model.unavailable||model.assumed.some(Boolean)||model.reversed||model.conflict||!!model.flip||
+    !!(bellTrial&&(bellTrial.reversed||bellTrial.conflict||bellTrial.unavailable||bellTrial.overLimit||bellTrial.quality==null||
+     bellTrial.cases.some(q=>q.unavailable||q.unknownElements||q.rows.some(r=>r.targets.some(t=>!t.pct)))))||
     model.rows.some(r=>r.targets.some(t=>!t.pace))}
  });
  return {current:a,rows,budget,source:feed?'market':'manual',context:{

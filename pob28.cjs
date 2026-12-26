@@ -258,6 +258,71 @@ function playerReadback(row){
  }
  return out.main||out.off||out.spell?out:undefined
 }
+const damageScope='PoB2 本体主技能的直接击中，不含持续伤害。byType 是转伤和减伤后各类型对成功命中均伤 averageHit 的贡献，已按暴击率加权。averageDamage 还计入命中与格挡。双持按实际参与的手分列，整体按引擎口径取两手平均（mean）或合计（sum）。conversions 的 pct 为来源基础伤害的最终转出百分比，不能当作成伤占比。缺项不代表未转伤。不要分摊 DPS、重复乘算或套给侍从。';
+const damageTypes=['physical',...elements];
+const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-8*Math.max(Math.abs(a),Math.abs(b));
+const positive=n=>Number.isFinite(n)&&n>0;
+function conversions(table,byType){
+ const list=[];
+ for(const from of damageTypes){
+  const line=table?.[from];
+  if(!line)continue;
+  if(!positive(line.base)||!Number.isFinite(line.remaining)||line.remaining<0||line.remaining>=1)return;
+  let total=line.remaining;
+  for(const to of damageTypes){
+   const share=line[to];
+   if(share===0)continue;
+   if(!positive(share)||share>1||from===to||!positive(byType[to]))return;
+   const pct=Math.round(share*100);
+   if(!pct||!near(share,pct/100))return;
+   total+=share;
+   list.push({from,to,pct})
+  }
+  if(!near(total,1))return
+ }
+ if(list.length)return list
+}
+function damagePass(raw,hit){
+ if(!positive(raw?.averageHit)||!positive(raw.averageDamage)||!Number.isFinite(hit.critChance))return;
+ const byType={},crit=hit.critChance/100;
+ let total=0;
+ for(const key of damageTypes){
+  const normal=raw.normal?.[key],critical=raw.critical?.[key];
+  // Each mitigation pass is independent. In particular physical armour
+  // need not reduce a critical hit by the same fraction as a normal hit.
+  if(!Number.isFinite(normal)||normal<0||!Number.isFinite(critical)||critical<0)return;
+  const amount=normal*(1-crit)+critical*crit;
+  if(amount>0)byType[key]=amount;
+  total+=amount
+ }
+ if(!positive(total)||!near(total,raw.averageHit)||!near(total*hit.hitChance/100,raw.averageDamage))return;
+ const routes=conversions(raw.conversion,byType);
+ return {averageHit:raw.averageHit,averageDamage:raw.averageDamage,byType,...(routes?{conversions:routes}:{})}
+}
+function damageReadback(row,hits){
+ const raw=row.playerHitDamage;
+ if(!hits||!raw||hits.kind!==raw.kind||!positive(raw.averageDamage))return;
+ const out={kind:hits.kind,averageDamage:raw.averageDamage};
+ let total=0;
+ for(const key of ['main','off','spell']){
+  if(!hits[key]&&raw[key]===undefined)continue;
+  if(!hits[key])return;
+  const pass=damagePass(raw[key],hits[key]);
+  if(!pass)return;
+  total+=pass.averageDamage;
+  out[key]=pass
+ }
+ if(out.main&&out.off){
+  if(!['sum','mean'].includes(raw.dualMode))return;
+  out.dualMode=raw.dualMode;
+  if(raw.dualMode==='mean')total/=2
+ }else if(raw.dualMode!==undefined)return;
+ if(!near(total,raw.averageDamage))return;
+ // The engine can expose a single-use result OR CombinedDPS. Compare
+ // only like units; never use the latter to scale the hit components.
+ if((row.showAverage||row.skillId==='TempestBellPlayer')&&!near(total,row.averageDamage))return;
+ return out
+}
 // Run after report() has applied ownership, trigger and damage-unit checks.
 // Never carry an enemy hit multiplier through to a suppressed actor.
 function enemyReadback(result){
@@ -294,19 +359,24 @@ function annotate(result,audit){
  const notes=['新版按 1.0 任务天赋结算。'];
  const enemies=enemyReadback(result);
  if(enemies)audit.enemies=enemies;
- const hits={};
+ const hits={},damage={};
  for(const phase of ['before','after']){
-  const group={};
+  const group={},components={};
   for(const [scene,expected] of [['map','None'],['boss','Boss']]){
    const row=result[phase]?.[scene];
    if(!row)continue;
    const value=row.enemy===expected&&playerReadback(row);
+   const breakdown=damageReadback(row,value);
    delete row.playerHitStats;
-   if(value)group[scene]=row.playerHitStats=value
+   delete row.playerHitDamage;
+   if(value)group[scene]=row.playerHitStats=value;
+   if(breakdown)components[scene]=row.playerHitDamage=breakdown
   }
-  if(Object.keys(group).length)hits[phase]=group
+  if(Object.keys(group).length)hits[phase]=group;
+  if(Object.keys(components).length)damage[phase]=components
  }
  if(Object.keys(hits).length)audit.hits=hits;
+ if(Object.keys(damage).length)audit.damage=damage;
  if(audit.attributes?.hasPair)notes.push(audit.attributes.scope);
  if(audit.disabled.length)notes.push('两种配置都假设关闭了'+audit.disabled.join('、')+'。');
  if(audit.tree?.oilLines)notes.push(audit.tree.unconfirmed?'部分涂油只回读到文本，未能确认授予节点。':'引擎已分配对应涂油节点，具体收益仍受机制覆盖限制。');
@@ -327,6 +397,7 @@ function summary(result){
  return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,本体属性:a.attributes,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
   ...(a.enemies?{敌人防御:a.enemies,敌人防御口径:enemyScope}:{}),
   ...(a.hits?{本体命中与暴击:a.hits,本体命中口径:hitScope}:{}),
+  ...(a.damage?{本体命中伤害:a.damage,本体伤害口径:damageScope}:{}),
   开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
 }
 module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};

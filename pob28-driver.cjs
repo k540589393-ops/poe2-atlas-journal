@@ -121,6 +121,50 @@ local function playerHitStats28(scene,skill,flags,output,result)
   if spell then return {kind="spell",spell=spell} end
  end
 end
+
+-- CalcOffence sets StoredCombinedAvg before mitigation. The later
+-- HitAverage and CritAverage fields, per pass, are the ones it actually
+-- combines for AverageHit. Never partition a DPS or damage-over-time total.
+local function playerHitDamage28(skill,flags,output,result)
+ local hits=result.playerHitStats
+ if not hits then return nil end
+ local types=skill.skillTypes
+ if types[SkillType.HasReservation] or types[SkillType.Persistent] or types[SkillType.Aura] or
+   types[SkillType.OngoingSkill] or types[SkillType.Buff] or flags.dotOnly or flags.triggered then return nil end
+ local source=safeget(skill,"socketGroup","source")
+ if type(source)=="string" and source:match("^Tree:") then return nil end
+ local elements={"Physical","Fire","Cold","Lightning","Chaos"}
+ local function pass(s)
+  local normal,critical,conversion={},{},{}
+  for _,kind in ipairs(elements) do
+   local k=kind:lower()
+   normal[k]=num(s[kind.."HitAverage"])
+   critical[k]=num(s[kind.."CritAverage"])
+   -- Final conversion fractions, not gainTable. A conversion rule alone
+   -- is insufficient evidence if this hand has no damage of that origin.
+   local table28=safeget(skill,"conversionTable",kind)
+   local base=num(s[kind.."MaxBase"])
+   if not skill.skillData.unscalableDamage and base and base>0 and table28 and num(table28.mult) and table28.mult<1 then
+    local dst={remaining=table28.mult,base=base}
+    for _,to in ipairs(elements) do
+     dst[to:lower()]=num(table28[to])
+    end
+    conversion[k]=dst
+   end
+  end
+  return {averageHit=num(s.AverageHit),averageDamage=num(s.AverageDamage),
+   normal=normal,critical=critical,conversion=next(conversion) and conversion}
+ end
+ local r={kind=hits.kind,averageDamage=num(output.AverageDamage)}
+ if hits.main then r.main=pass(output.MainHand) end
+ if hits.off then r.off=pass(output.OffHand) end
+ if hits.spell then r.spell=pass(output) end
+ if hits.main and hits.off then
+  if not flags.bothWeaponAttack then return nil end
+  r.dualMode=skill.skillData.combinesHitsWhenDualWielding and "sum" or "mean"
+ end
+ return r
+end
 `;
 function driver28(oldDriverText,perform){
  const code=typeof oldDriverText==='string'?oldDriverText.replaceAll('\r\n','\n'):'';
@@ -157,7 +201,8 @@ function driver28(oldDriverText,perform){
    '   else result.dps=num(stats.offense.CombinedDPS) end\n'+
    '  end\n'+
    '  result.enemyDefense=enemyDefense28(enemy,skill,output,result)\n'+
-   '  result.playerHitStats=playerHitStats28(enemy,skill,flags28,output,result)')
+   '  result.playerHitStats=playerHitStats28(enemy,skill,flags28,output,result)\n'+
+   '  result.playerHitDamage=playerHitDamage28(skill,flags28,output,result)')
   // CalcPerform emits a zero String marker but no number for a zero requirement.
   .replace(/num\(output\.Req(Str|Dex|Int)\)/g,'(num(output.Req$1) or (output.Req$1String==0 and 0 or nil))')
   .replace('levelRequirements=levelRequirements(),','levelRequirements=levelRequirements(), owners=owners28(output), squireGroup=isSquire28(sg) or nil,')
@@ -172,7 +217,7 @@ function driver28(oldDriverText,perform){
  if(patched.includes('data.questRewards')||!patched.includes('questNodes=questNodes')||!patched.includes('hasCustomMods=hadMods')||
   !patched.includes('owners=owners28(output)')||!patched.includes('local unsupported = isSquire28(sg)')||!patched.includes('Process attribute requirements')||
   !patched.includes('result.averageDamage=num(output.AverageDamage)')||!patched.includes('result.enemyDefense=enemyDefense28(')||
-  !patched.includes('result.playerHitStats=playerHitStats28('))
+  !patched.includes('result.playerHitStats=playerHitStats28(')||!patched.includes('result.playerHitDamage=playerHitDamage28('))
   throw Error('PoB2 v0.28.0 适配器构建失败。');
  return patched
 }

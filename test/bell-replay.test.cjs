@@ -120,3 +120,38 @@ test('MCP 复用同一份环境。AI 只收汇总，不含原始记录或时间�
  p.skills[1].linked[1].level=null;
  assert.throws(()=>report(p,{squire:a}),/有效等级/)
 });
+
+test('钟上异常逐击覆盖，每口钟独立，冷却中敲击不会把异常带给下一次',()=>{
+ const log=start+'\n540 敲 1 中 电火\n650 敲 1 空 无\n840 敲 1 中\n'+open(2,1100)+'\n1110 敲 2 中 无\n1140 敲 1 空 冰';
+ const r=replay(bell,{log,durationMs:2000,damage},'电');
+ const f=c=>c.timeline.filter(t=>t.wave).map(t=>[t.wave.elements,t.wave.contacts,t.wave.spent]);
+ assert.deepEqual(f(r.cases[0]),[['火电',1,1],['电',3,3],['无',1,1],['冰',4,4]]);
+ assert.deepEqual(f(r.cases[1]),[['火电',1,1],['电',3,2],['无',1,1],['冰',4,3]]);
+ assert.equal(r.cases[0].rhythm.emittedPerSec,2);assert.equal(r.cases[0].rhythm.landedPerSec,1.5);
+ assert.equal(r.cases[0].windowDps,(10*8+25*2+18*3)/2);
+ assert.equal(run(log).cases[0].rhythm.unknownElements,1);
+ assert.equal(run(start+'\n600 敲 1').cases[1].rhythm.landedPerSec,null);
+ for(const extra of ['火火','无电','点燃','电 火','火\n恶意指令'])assert.throws(()=>run(start+'\n540 敲 1 中 '+extra));
+ assert.throws(()=>run(start+' 火'),/只有敲钟/);
+});
+test('技能额外物理保留，侍从全局转伤守恒，同阶段额外伤害不递归',()=>{
+ const {apply}=require('../bell-effects.cjs');
+ const raw={physical:[100,200],cold:[12.5,25],chaos:[20,40],fire:[0,0],lightning:[0,0],untyped:[]};
+ const mod={extraCold:10,extraChaos:20,elemental:1.25,per:30,convert:{}};
+ assert.strictEqual(apply(raw,mod,null),raw);
+ const first=apply(raw,mod,'火电');
+ assert.deepEqual(first,{physical:[100,200],cold:[20,40],chaos:[32,64],fire:[37.5,75],lightning:[37.5,75],untyped:[]});
+ const b=apply(raw,{...mod,convert:{chaos:60,cold:40}},'火电');
+ assert.deepEqual(b,{...first,physical:[0,0],cold:[70,140],chaos:[92,184]});
+ assert.deepEqual(raw.physical,[100,200]);
+});
+test('非法转伤、品质与异常不能传入 API 或 MCP',async()=>{
+ const p=profile();
+ for(const combat of [{convert:{fire:30,cold:71}},{convert:{ice:1}},{convert:{cold:-1}},{bellStacks:11},
+  {bellElements:'触电'},{bellElements:'冰冰'},{convert:{fire:'30'}},{bellStacks:1.5}]){
+  assert.throws(()=>report(p,{squire:{combat}}));
+  assert.ok((await callTool('squire_review',{profile:p,squire:{combat}})).error)
+ }
+ p.skills[1].linked[1].quality=null;
+ assert.throws(()=>report(p,{squire:{combat:{bellStacks:2}}}),/品质未知/);
+});

@@ -1,6 +1,7 @@
 'use strict';
 const data=require('./bell-data.cjs');
 const {interval,replay}=require('./bell-replay.cjs');
+const effectsConfig=require('./bell-effects.cjs');
 const round=v=>Math.round(v*1e6)/1e6;
 function check(ok,msg){if(!ok)throw Object.assign(Error(msg),{publicMessage:msg})}
 function link(p,params){
@@ -62,6 +63,7 @@ function combat(p,skills,environment,params={}){
  }
  const whirling=gem('旋风击',data.whirlingData);
  const bell=gem('风雷钟',data.bellData);
+ const wave=effectsConfig.settings(params,bell);
  const periods=[],tests=[150,250,300,400,600];
  if(params.periodMs!=null){
   check(Number.isInteger(params.periodMs)&&params.periodMs>=10&&params.periodMs<=6000,'敲钟间隔应为 10 至 6000 毫秒。');
@@ -78,10 +80,10 @@ function combat(p,skills,environment,params={}){
  if(requested!=null)check(requested&&whirling&&bell,'回放需要启用的召唤侍从、已连接的旋风击和风雷钟，以及两种技能的有效等级。');
  const holyflame=active?link(p,params):null;
  if(!holyflame&&params.linkPct!=null)notes.push('未确认圣焰羁绊及其来源与等级，忽略覆盖输入。');
- return {model:'CN-1.0-bell/1',whirling,bell,active,notes,
+ return {model:'CN-1.0-bell/1',whirling,bell,active,notes,wave,
   supports:active?effects(skills,environment.recent,params):null,holyflame,
   periods,custom:bell&&params.periodMs!=null?interval(bell,params.periodMs):null,
-  replay:requested?replay(bell,requested):null,
+  replay:requested?replay(bell,requested,wave.elements):null,
   limit:'单钟等间隔试验从落地后一个间隔开始，存续区间左闭右开。all 表示冷却内敲钟也扣次数，ready 仅成功触发扣次数。两种假设独立展示，均非实测。旋风击动作数无法推出敲钟数，震波次数无法推出目标命中数。'}
 }
 // Do not embed a user-provided event log or trace in a model prompt.

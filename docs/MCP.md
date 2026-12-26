@@ -361,3 +361,24 @@ PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的�
 - `staff.rows[].expectation` 的 `assumed` 按现用、候选排列。true 代表全中上界。`rows[].targets[]` 与原有等级条件和敌人 ID 对应。`pace` 为计入命中、暴击、已知增幅、敌方防御与旋风击频率后的相对变化。`required` 是可超越情景所需的最小整数命中百分比的范围，`failed` 是即使全中也未严格超过的情景数，`count` 是可比较情景总数。`hit` 和 `confirmedCrit` 对应命中和确认后暴击率范围。`attempts` 的三段变化不计攻击频率。
 - 联合试穿的 `samples[].expectation` 只给旋风击的精简对照，按改变后的在场点伤、暴击增幅和羁绊重算。若 `conflict` 或 `reversed` 为真，需分别说明旧指数和命中条件造成的差异。不得声称模拟值是实战 DPS。
 - PoB2 0.28 的 `audit28.hits` 保留可确认的本体攻击主手、副手或法术读数。`accuracyHitChance` 不含敌人格挡，`hitChance` 已计入格挡。`preEffectiveCritChance` 与 `critChance` 区分暴击确认等规则结算前后。绝不能把本体命中值转给侍从。
+
+## 钟的异常与同段命中
+
+`squire_review` 和 `build_context` 都接受 `squire.combat`。例如以下内容只替换战斗条件，节杖、手套、站位等沿用之前的字段。
+
+```json
+{
+  "bellElements": "火电",
+  "bellStacks": 2,
+  "convert": { "cold": 12 },
+  "replay": {
+    "durationMs": 4000,
+    "log": "0 击\n100 击\n200 击\n300 击\n500 钟 1 中\n600 敲 1 中 火电\n720 敲 1 中\n910 敲 1 中 无\n1600 敲 1 中 火"
+  }
+}
+```
+
+- 以上是合成假设。`bellElements` 为无或按火冰电排序的非空组合，不提供表示未知。别从角色伤害类型推断钟上异常。`bellStacks` 仅指定单次震波的品质计数，回放另按每口钟计数。`convert` 只接受侍从攻击全局物理转 `fire/cold/lightning/chaos`，按百分比合计不超过 100。
+- `staff.rows[].expectation.rows[].targets[].attempts.wave` 为指定条件下的换杖百分比。`waveEffect.without` 为无异常零层的对照，`boost` 依次为现用与候选各自的变化，`flip` 表示至少一个同条件场景发生优劣反转。
+- `staff.rows[].bellTrial` 返回同段命中对照。每个耐久分支中的 `rows[].targets[].pct` 为各等级和目标下的变化区间。`overLimit` 表示接触数超过耐久，`unknownElements` 为异常状态缺失的已命中震波数，`unavailable` 列出停算原因。`conflict` 或 `reversed` 为真时应说明哪一类条件改变了判断。不得只选区间最高值。`build_context` 只向 AI 提供汇总，不包含事件文本。
+- 国服档案的 `skills[].grantSources` 仅列可能的授予部位。不要将它写成确定的 `grantedBy`，也不要据此免除宝石需求。

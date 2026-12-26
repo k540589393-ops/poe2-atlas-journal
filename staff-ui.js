@@ -156,20 +156,27 @@ const staffUI=(()=>{
   return '<details><summary>侍从命中门槛 · 按敌人闪避换算</summary>'+lines.join('')+
    '<small>按 PoB2 显示百分比取整，假定目标不格挡。门槛是考虑距离等因素后的有效命中值。请在侍从节杖里填侍从自己的数据，不能照抄本体。</small></details>'
  }
- function expectationView(x){
+ function expectationView(x,trial){
   if(!x)return '';
   if(x.unavailable)return '<p class="staffCaution">'+esc(x.unavailable)+'</p>';
   const range=(r,raw=false)=>!r?'待核':r[0]===r[1]?(raw?fmt(r[0])+'%':pct(r[0])):r.map(n=>raw?fmt(n)+'%':pct(n)).join(' 至 ');
   const assumed=['现用','候选'].filter((_,i)=>x.assumed[i]);
-  const delta=[],details=[];
+  const delta=[],details=[],waves=[],records=[];
   for(const m of x.rows)for(const t of m.targets){
    const pair=(v)=>v?v.map(r=>range(r,true)).join(' → '):'待核';
    const requirement=!t.count?'待核':t.failed===t.count?'全中也未超过':range(t.required,true)+(t.failed?' · 部分条件全中也未超过':'');
    delta.push([modes[m.mode],opponents[t.id],range(t.pace),requirement]);
    details.push([modes[m.mode],opponents[t.id],pair(t.hit),pair(t.confirmedCrit),...['strike','impact','wave'].map(k=>range(t.attempts?.[k]))])
+   if(t.waveEffect)waves.push([modes[m.mode],opponents[t.id],range(t.waveEffect.without),range(t.attempts.wave),
+    ...t.waveEffect.boost.map(r=>range(r)),t.waveEffect.flip?'有反转':'—']);
+   if(trial?.cases)records.push([modes[m.mode],opponents[t.id],...trial.cases.map(c=>{
+    const q=c.rows?.find(z=>z.mode===m.mode)?.targets.find(z=>z.id===t.id);
+    return esc(c.unavailable??q?.unavailable??range(q?.pct))
+   })])
   }
   const grid=(cols,rows)=>'<div class="sqScroll"><table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+
    rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const changes=Object.entries(x.wave?.convert||{}).map(([k,v])=>'物理转'+({fire:'火',cold:'冰',lightning:'电',chaos:'混沌'})[k]+' '+v+'%');
   return '<div class="staffBasis"><h4>计入命中、暴击和敌人防御</h4>'+
    (assumed.length?'<p class="staffCaution">'+assumed.join('和')+'未填命中，按 100% 上界试算。不能据此认定实战全中。</p>':'')+
    (x.reversed||x.conflict?'<p class="staffCaution">命中试算与原指数或不同场景的升降结论有分歧，请先核对目标和有效命中。</p>':'')+
@@ -177,7 +184,15 @@ const staffUI=(()=>{
    '<small>按'+(x.byTime?'所填站位时间加权':'四种站位分别试算')+'，计入旋风击出手频率。门槛按候选全程使用同一命中率，取严格超过现用的最小整数百分比。区间上端对应更难超过的条件。</small>'+
    '<details><summary>命中率、确认后暴击率和分段变化</summary>'+
    grid(['等级条件','敌人','命中率','命中后暴击率','旋风击','落钟','震波'],details)+
-   '<small>箭头从现用指向候选。各段按一次攻击机会比较，未乘出手频率。未提供自定闪避时，命中值无法换算。按无格挡、普通版马雷格罗手套、常规暴击确认和无转伤试算，不含实战多段次数。</small></details></div>'
+   '<small>箭头从现用指向候选。各段按一次攻击机会比较，未乘出手频率。未提供自定闪避时，命中值无法换算。按无格挡、普通版马雷格罗手套、常规暴击确认试算，不含实战多段次数。</small></details>'+
+   '<p>'+esc(changes.join('、')||'未指定侍从转伤')+'　钟上异常 '+esc(x.wave?.elements??'未知，按无参考')+'　单次品质 '+(x.wave?.stacks??0)+' 层</p>'+
+   (waves.length?'<details open><summary>钟上异常和品质对单次震波的影响</summary>'+
+    grid(['等级条件','敌人','无异常零层换杖','设定条件换杖','现用自身增幅','候选自身增幅','方向'],waves)+
+    '<small>前两项比较换杖前后，后两项对照同一把杖无异常、零层时的震波。不能重复相乘。</small></details>':'')+
+   (trial?.unavailable?'<p>'+esc(trial.unavailable)+'</p>':records.length?'<details open><summary>按同一段命中记录换杖</summary>'+
+    (trial.conflict||trial.reversed?'<p class="staffCaution">回放的升降方向有分歧，不能仅按旋风击指数换杖。</p>':'')+
+    grid(['等级条件','敌人','每次接触扣次数','仅触发扣次数'],records)+
+    '<small>'+esc(trial.scope)+'</small></details>':'')+'</div>'
  }
  function requirement(r){
   const list=Object.keys(names).filter(k=>r.short[k]>0).map(k=>names[k]+'差 '+r.short[k]).join('、');
@@ -189,8 +204,8 @@ const staffUI=(()=>{
   const cond=x?.ok?x.cases.map(q=>`<tr><td>${q.linkPct==null?'未计羁绊':'羁绊 '+q.linkPct+'%'}</td>${q.scenes.map(k=>'<td>'+pct(k.gainPct)+'</td>').join('')}<td>${pct(q.weightedPct)}</td></tr>`).join(''):'';
   return `<article class="staffCard"><div class="staffHeading"><b>${heading}</b><span>${price}</span></div>
     <p>${requirement(r)}　·　武器秒伤 ${fmt(s.dps)}${row?.panelGainPct!=null?'（'+pct(row.panelGainPct)+'）':''}　·　攻速 ${s.aps}　·　暴击率 ${s.crit}%</p>
-    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':row.comparison?.sensitive?'收益取决于敌人':row.expectation?.conflict||row.expectation?.reversed?'计入命中后需复核':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
-    ${expectationView(row?.expectation)}
+    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':row.comparison?.sensitive?'收益取决于敌人':row.expectation?.flip||row.bellTrial?.conflict||row.bellTrial?.reversed?'震波或回放需复核':row.expectation?.conflict||row.expectation?.reversed?'计入命中后需复核':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${expectationView(row?.expectation,row?.bellTrial)}
     ${row?.outcome==='blocked'?'':hitView(s.basis,row?.comparison)}
     ${cond?'<div class="sqScroll"><table><thead><tr><th>相对现用节杖</th>'+Object.values(label).map(n=>'<th>'+n+'</th>').join('')+'<th>按时间加权</th></tr></thead><tbody>'+cond+'</tbody></table></div>':''}
     ${s.extraCraft?'<p class="staffCaution">保留提供额外工艺的镶嵌物，换孔前核对依赖词缀。</p>':''}

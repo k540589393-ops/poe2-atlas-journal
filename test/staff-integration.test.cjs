@@ -606,3 +606,74 @@ test('三段普通与暴击分开过甲，实际回放和控制条件不会再�
  s.current=s.current.replace('闪电伤害: 10-262','元素伤害: 10-262');
  assert.match(model().unavailable,/元素伤害/)
 });
+
+function waveTest(){
+ const p=profile(),a=request(),s=a.squire.staff;
+ s.current=clip().replace('297-506','100-100').replace('10-262','300-300');
+ s.precision={chance:80};
+ s.candidates=[{text:clip().replace('297-506','350-350').replace('10-262','30-30'),precision:{chance:80}}];
+ s.enemy={armour:0,fire:0,cold:0,lightning:0,chaos:0};
+ const combat=a.squire.combat={bellElements:'火电',bellStacks:2,
+  replay:{durationMs:4500,log:'0 击\n100 击\n200 击\n300 击\n500 钟 1 中\n600 敲 1 中\n720 敲 1 中\n910 敲 1 中 无\n1600 敲 1 中 火'}};
+ return {p,a,s,combat,get:()=>report(p,a).staff.rows[0]}
+}
+test('双异常只反转单次震波，不改变落钟和旋风击，全部转伤另算',()=>{
+ const {get,combat}=waveTest();
+ const selected=get(),read=row=>row.expectation.rows[0].targets.at(-1);
+ const x=read(selected);
+ assert.equal(x.waveEffect.flip,true);assert.equal(selected.expectation.flip,true);assert.equal(selected.needsCheck,true);
+ assert.ok(x.waveEffect.without[1]<-18&&x.attempts.wave[0]>17);
+ combat.bellElements='无';combat.bellStacks=0;
+ const y=read(get());
+ assert.deepEqual(y.attempts.wave,x.waveEffect.without);
+ for(const k of ['impact','strike'])assert.deepEqual(x.attempts[k],y.attempts[k]);
+ combat.convert={fire:100};
+ const z=read(get());
+ for(const k of ['strike','impact','wave'])assert.notDeepEqual(y.attempts[k],z.attempts[k]);
+});
+test('同段命中不再乘手填均伤、攻速或单次层数，末次触发和冷却计数分别对照',()=>{
+ const {get,combat,s}=waveTest();
+ const r=get().bellTrial;
+ assert.deepEqual(r.cases.map(c=>c.variants),[2,4]);
+ combat.bellStacks=10;
+ combat.replay.damage={strike:1e8,impact:12,wave:44};
+ s.candidates[0].text=s.candidates[0].text.replace('1.75','2.11');
+ assert.deepEqual(get().bellTrial,r);
+ combat.replay.log+='\n1900 敲 1 中\n2200 敲 1 中\n2500 敲 1 中\n2800 敲 1 中\n3100 敲 1 中\n3400 敲 1 中';
+ assert.equal(get().bellTrial.cases[0].variants,4);
+ s.candidates[0].precision={chance:0};
+ assert.match(get().bellTrial.cases[0].rows[0].targets[0].unavailable,/零命中/);
+ combat.replay.log+='\n3900 换组';
+ assert.match(get().bellTrial.unavailable,/换组/);
+ combat.replay.log+='\n4000 挥 #2';
+ assert.match(get().bellTrial.unavailable,/出手/);
+});
+test('回放与等级上限、未知事件、关闭技能冲突时停算，时间与异常信息仅传汇总',async()=>{
+ const {p,a,s,combat,get}=waveTest();
+ combat.convert={lightning:15};
+ const local=get();
+ const tool=await callTool('squire_review',{profile:p,squire:a.squire});
+ assert.equal(tool.error,undefined);
+ assert.deepEqual(tool.staff.rows[0].bellTrial,local.bellTrial);
+ const ai=require('../ai.cjs').payload(p,a).旋风击侍从;
+ assert.deepEqual(ai.节杖对照.rows[0].bellTrial,local.bellTrial);
+ assert.doesNotMatch(JSON.stringify(ai),/敲 1 中|timeline|actionId/);
+ s.observed={whirling:18,bell:18};s.candidates[0].observed={whirling:18,bell:7};
+ combat.replay.log+='\n1700 击\n1800 击\n1900 击\n2000 击\n2100 钟 2 空';
+ assert.match(get().bellTrial.cases[0].rows.at(-1).targets[0].unavailable,/并存/);
+ combat.replay.log+='\n2200 敲 2';
+ assert.match(get().bellTrial.cases[0].unavailable,/未确认/);
+ p.skills[0].enabled=false;delete combat.replay;delete combat.bellStacks;
+ assert.equal(get().bellTrial,null)
+});
+
+test('高频敲钟超过基础耐久后，按接触累积品质的两个边界都保留且标记未实测',()=>{
+ const {combat,get}=waveTest();
+ combat.replay.log=combat.replay.log.split('\n').slice(0,5).join('\n')+
+  Array.from({length:19},(_,i)=>'\n'+(600+i*150)+' 敲 1 中').join('');
+ const result=get();
+ assert.equal(result.bellTrial.overLimit,true);assert.equal(result.needsCheck,true);
+ assert.deepEqual(result.bellTrial.cases.map(c=>c.maxContacts),[9,19]);
+ assert.equal(result.bellTrial.cases[1].variants,12);
+ assert.match(result.bellTrial.scope,/封顶和不封顶/);
+});

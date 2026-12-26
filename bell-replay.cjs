@@ -2,6 +2,7 @@
 // An input is an observation or an explicit experiment. A skill use, enemy
 // strike, contact with a bell, emitted wave and hit on the victim are distinct.
 const damage=require('./dps.js');
+const effects=require('./bell-effects.cjs');
 function check(ok,msg){if(!ok)throw Object.assign(Error(msg),{publicMessage:msg})}
 const whole=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -13,12 +14,13 @@ function contact(b,bell,ms,mode){
  if(ms-b.start>=bell.durationMs)return 'expired';
  if(b.spent>=bell.hitLimit)return 'broken';
  const ready=ms-b.last>=bell.shockwaveCooldownMs;
+ b.contacts++;
  if(ready||mode==='all')b.spent++;
  if(!ready)return 'cooldown';
  b.last=ms;
  return 'wave'
 }
-const opened=start=>({start,last:-Infinity,spent:0});
+const opened=start=>({start,last:-Infinity,spent:0,contacts:0});
 function interval(bell,periodMs,firstMs=periodMs){
  check(whole(periodMs,10,6000)&&whole(firstMs,0,6000),'敲钟间隔应为 10 至 6000 毫秒，首次延迟为 0 至 6000 毫秒。');
  const cases=modes.map(mode=>{
@@ -44,9 +46,10 @@ function parse(input){
  let previous=-1,weapon=0,strikes=0,unassignedHits=0;
  const marked=new Map();
  const events=lines.map((line,i)=>{
-  const match=/^(\d{1,5})\s+(?:(换组|击)(?:\s+#([1-9]\d{0,2}))?|挥\s+#([1-9]\d{0,2})(?:\s+(空))?|([钟敲])\s+([1-9]\d{0,2})(?:\s+(中|空))?)$/u.exec(line.trim());
+  const match=/^(\d{1,5})\s+(?:(换组|击)(?:\s+#([1-9]\d{0,2}))?|挥\s+#([1-9]\d{0,2})(?:\s+(空))?|([钟敲])\s+([1-9]\d{0,2})(?:\s+(中|空)(?:\s+([火冰电无]{1,3}))?)?)$/u.exec(line.trim());
   check(match,'第 '+(i+1)+' 行格式有误，请按示例填写毫秒、动作和钟编号。');
-  const [,time,simple,hitId,useId,miss,action,id,target]=match,ms=Number(time);
+  const [,time,simple,hitId,useId,miss,action,id,target,marker]=match,ms=Number(time);
+  check(!marker||action==='敲','第 '+(i+1)+' 行只有敲钟能标记钟上异常。');
   check(previous<=ms&&ms<input.durationMs,'第 '+(i+1)+' 行时间倒退或超出回放窗口。');
   previous=ms;
   if(useId){
@@ -70,7 +73,7 @@ function parse(input){
     return {ms,action:simple,actionId:Number(hitId)}
    }
   }
-  return {ms,action:simple||action,id:id&&Number(id),target}
+  return {ms,action:simple||action,id:id&&Number(id),target,elements:effects.validate(marker)}
  });
  const avg=input.damage;
  if(avg!=null){
@@ -88,13 +91,13 @@ function parse(input){
  };
  return {events,avg,durationMs:input.durationMs,actions}
 }
-function run(bell,parsed,mode,details){
+function run(bell,parsed,mode,defaults){
  const {events,durationMs,avg}=parsed;
  const clocks=new Map(),timeline=[];
  let stacks=0,lastCombo=-Infinity,lastDrop=-Infinity,peakBells=0;
  const totals={strike:0,drop:0,touch:0,wave:0,cooldown:0,broken:0,expired:0,reset:0,invalid:0};
  const hit={strike:0,impact:0,wave:0},unknown={impact:0,wave:0};
- for(const [i,{ms,action,id,target,actionId,actionHits}] of events.entries()){
+ for(const [i,{ms,action,id,target,actionId,actionHits,elements}] of events.entries()){
   let reason,source;
   if(stacks&&ms-lastCombo>=bell.comboExpiryMs){stacks=0;totals.reset++}
   if(action==='挥'){
@@ -127,7 +130,8 @@ function run(bell,parsed,mode,details){
    if(target==='中')hit[source]++;
    else if(!target)unknown[source]++
   }
-  if(details)timeline.push({row:i+1,ms,id:id??null,reason,combo:stacks,landed:source?(target?target==='中':null):action==='击'?true:null,
+  timeline.push({row:i+1,ms,id:id??null,reason,combo:stacks,landed:source?(target?target==='中':null):action==='击'?true:null,
+   ...(source==='wave'?{wave:effects.snapshot(clocks.get(id),elements??defaults,bell)}:{}),
    ...(actionId?{actionId}:{}),...(reason==='use'?{actionHits}:{})})
  }
  const known=!unknown.impact&&!unknown.wave&&!totals.invalid&&!parsed.actions.unresolved&&
@@ -139,11 +143,14 @@ function run(bell,parsed,mode,details){
   },'hit').total)]));
   windowDps=round(Object.keys(hit).reduce((sum,k)=>sum+avg[k]*hit[k],0)*1000/durationMs)
  }
- return {mode,totals,hit,unknown,peakBells,bySource,windowDps,...(details?{timeline}:{})}
+ const waves=timeline.filter(t=>t.wave&&t.landed);
+ const rhythm={emittedPerSec:round(totals.wave*1000/durationMs),landedPerSec:unknown.wave?null:round(hit.wave*1000/durationMs),
+  unknownElements:waves.filter(t=>!t.wave.elements).length,finalHits:waves.filter(t=>t.wave.last).length};
+ return {mode,totals,hit,unknown,peakBells,bySource,windowDps,rhythm,timeline}
 }
-function replay(bell,input){
+function replay(bell,input,defaults=null){
  const parsed=parse(input);
- const cases=modes.map(mode=>run(bell,parsed,mode,true));
+ const cases=modes.map(mode=>run(bell,parsed,mode,defaults));
  const notes=[];
  const {actions}=parsed;
  if(actions.unresolved)notes.push('有出手未记有效命中或空挥。仅用已记录的击中检查连击，暂停计算每秒命中和窗口伤害。');
@@ -151,7 +158,9 @@ function replay(bell,input){
  if(actions.marked&&!actions.unresolved&&!actions.recordedHits)notes.push('只有空挥记录，未折算伤害。');
  if(cases.some(c=>c.totals.invalid))notes.push('有放钟或敲钟事件不符合基础条件，已暂停对应分支的伤害折算。请检查连击、冷却和钟编号。');
  if(cases.some(c=>c.unknown.wave||c.unknown.impact))notes.push('部分落钟或震波未注明是否打到目标，不能当作全部命中。');
- if(!parsed.avg)notes.push('未填三项最终平均伤害，仅统计事件。');
+ if(!parsed.avg)notes.push('未填三项最终平均伤害，窗口每秒伤害留空。');
+ if(cases.some(c=>c.rhythm.unknownElements))notes.push('未标异常的命中震波仅按无异常作参考，未推断实际状态。');
+ if(cases.some(c=>c.rhythm.finalHits))notes.push('事件表假定耗尽次数的最后一击仍能触发。换杖回放另验最后一击未触发的情况。');
  if(cases.some(c=>c.totals.cooldown))notes.push('出现冷却内敲钟，结果受耐久扣除规则影响。');
  return {durationMs:parsed.durationMs,rows:parsed.events.length,actions,cases,notes,source:'用户输入或实验假设，未核验实战来源',
   average:parsed.avg?{strike:parsed.avg.strike,impact:parsed.avg.impact,wave:parsed.avg.wave}:null,

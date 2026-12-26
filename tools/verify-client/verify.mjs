@@ -34,15 +34,15 @@ async function resources(dir){
   return readFile(file)
  }});
  async function description(name){
-  const scope=['stat_descriptions','gem_stat_descriptions','active_skill_gem_stat_descriptions'].includes(name)
+  const scope=['stat_descriptions','gem_stat_descriptions','active_skill_gem_stat_descriptions','skill_stat_descriptions'].includes(name)
    ?name:'specific_skill_stat_descriptions/'+name;
   const bytes=await loader.getFileContents('Data/StatDescriptions/'+scope+'.csd');
   const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
-  return key=>{
+  return (key,keepTags=false)=>{
    const blocks=entries.filter(s=>s.split(/\r?\n/)[0].trim()==='1 '+key);
    const text=blocks[0]?.split('lang "Simplified Chinese"')[1]?.split('lang "')[0];
    check(blocks.length===1&&text,'技能说明 '+key);
-   return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
+   return (keepTags?text:text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1')).replace(/\s+/g,'')
   }
  }
  return {description,loader}
@@ -174,6 +174,23 @@ async function verifyCombat({description,effects,quality,sets,stats,skills,nodes
  const mainText=await description('tempest_bell/statset_0'),shockText=await description('tempest_bell/statset_2');
  check(mainText('bell_hit_limit').includes('次击中后损毁')&&mainText('base_skill_effect_duration').includes('钟的持续时间'),'风雷钟耐久和时长');
  check(shockText('bell_shockwave_cooldown_ms').includes('秒可以触发一次'),'震波触发间隔');
+ // The gem description specifies the recipient. Confirm the actual Gain
+ // keyword too, since translated "extra" alone would not prove its meaning.
+ const gain='tempest_bell_physical_damage_%_as_elemental_per_ailment';
+ const perHit='tempest_bell_damage_+%_final_per_time_hit';
+ const gemText=await description('active_skill_gem_stat_descriptions'),skillText=await description('skill_stat_descriptions');
+ check(skills.Description[active(bell)].includes('对风雷钟施加[ElementalAilments|元素异常状态]会使风雷钟的震波额外造成对应类型的伤害'),'元素异常施加对象');
+ check(gemText(gain,true).includes('风雷钟每受到一种[ElementalAilments|元素异常状态]影响，获得相当于[Physical|物理]伤害{0}%的对应类型的[Gain|额外]伤害'),'钟上异常额外伤害');
+ check(skillText(perHit).includes('风雷钟每受到一次击中，冲击波造成的伤害总增{0}%'),'普通品质每次受击总增');
+ // Fail closed if a future version adds a conversion or a generic damage
+ // modifier in a different stat set. Do not infer a timeline from the keys.
+ const constantKeys=i=>sets.ConstantStats[i].map(k=>stats.Id[k]).sort();
+ same(constantKeys(body),['active_skill_required_number_of_combo_stacks','base_skill_effect_duration','bell_hit_limit',
+  'dps_display_statset_index','melee_conditional_step_distance','skill_specific_stat_description_mode'],'风雷钟基础常量');
+ same(constantKeys(slam),['active_skill_base_area_of_effect_radius'],'落地不含震波的额外伤害');
+ same(constantKeys(wave),['active_skill_base_area_of_effect_radius','bell_distance_limit_for_recall','bell_shockwave_cooldown_ms',
+  'tempest_bell_area_of_effect_+%_final_per_1_unit_of_knockback',gain],'震波仅列对应元素额外伤害');
+ for(const set of [slam,wave])same(sets.ImplicitStats[set].map(k=>stats.Id[k]),['display_statset_hide_usage_stats'],'风雷钟子组隐含效果');
  const value=(i,key)=>sets.ConstantStatsValues[i][sets.ConstantStats[i].findIndex(k=>stats.Id[k]===key)];
  const base=combat.bellData(1);
  same(value(body,'active_skill_required_number_of_combo_stacks'),base.combo,'连击要求');
@@ -182,12 +199,17 @@ async function verifyCombat({description,effects,quality,sets,stats,skills,nodes
  same(constants.Value[delay]/constants.Divisor[delay],base.comboExpiryMs,'连击失效时长');
  const popup=await columns('KeywordPopups','Id Definition',true);
  const keyword=id=>popup.Definition[popup.Id.indexOf(id)]?.replace(/\s+/g,'')||'';
+ same([...keyword('ElementalAilments').matchAll(/\[([^|\]]+)\|/g)].map(m=>m[1]).filter(k=>k!=='Ailments').sort(),
+  ['Chill','Electrocute','Freeze','Ignite','Shock'],'国服元素异常类别');
+ check(keyword('Electrocute').includes('只有特定技能或效果'),'触电积蓄限制');
+ check(keyword('Gain').includes('仅能受到新伤害类型词缀的调整')&&keyword('Gain').includes('持续伤害不受获得伤害的影响')&&
+  keyword('Gain').includes('获得伤害的过程分为两步')&&keyword('Conversion').includes('技能本身的转化效果最先结算'),'额外伤害类型和结算顺序');
  check(keyword('Combo').includes('连续'+base.comboExpiryMs/1000+'秒未获得连击')&&keyword('Combo').includes('切换武器'),'连击失效条件');
  check(keyword('Isolated').includes(combat.supportData.vorana.isolationRadiusM+'米内没有友军'),'孤立条件');
  same(value(body,'base_skill_effect_duration'),base.durationMs,'钟持续时间');
  same(value(body,'bell_hit_limit'),base.hitLimit,'钟承受击中上限');
  same(value(wave,'bell_shockwave_cooldown_ms'),base.shockwaveCooldownMs,'震波间隔');
- same(value(wave,'tempest_bell_physical_damage_%_as_elemental_per_ailment'),base.physicalAsExtraPerAilmentPct,'震波物理额外元素比例');
+ same(value(wave,gain),base.physicalAsExtraPerAilmentPct,'震波物理额外元素比例');
  const advanced=nodes.PassiveSkillGraphId.indexOf(14429);
  check(nodes.Name[advanced]==='奇术深造'&&nodes.Stats[advanced].some((k,i)=>
   stats.Id[k]==='ascendancy_gemling_enable_thaumaturgy_quality_stats'&&nodes['Stat'+(i+1)+'Value'][advanced]===1),'额外品质来源');
@@ -200,7 +222,7 @@ async function verifyCombat({description,effects,quality,sets,stats,skills,nodes
   same(quality.AltApplyToStatSets[i],altIndices,'奇术深造适用组');
   return [quality.StatsValuesPermille[i][0],quality.AltStatValuesPermille[i][0]]
  }
- const bq=qualityOf(bell,'tempest_bell_damage_+%_final_per_time_hit','bell_hit_limit',[2],[0]);
+ const bq=qualityOf(bell,perHit,'bell_hit_limit',[2],[0]);
  const wq=qualityOf(whirl,'active_skill_hit_damage_stun_multiplier_+%_final','active_skill_physical_damage_+%_final',[],[]);
  same(bq,[150,250],'风雷钟品质千分值');
  same(wq,[1500,1000],'旋风击品质千分值');
@@ -220,6 +242,14 @@ async function verifyCombat({description,effects,quality,sets,stats,skills,nodes
   same(mult(effects.StatSet[whirl]),w.attackPct,label+'旋风击倍率');
   const k=part(body),pos=levels.AdditionalStats[k].findIndex(v=>stats.Id[v]==='base_number_of_tempest_bells_allowed');
   same(levels.AdditionalStatsValues[k][pos],b.maxBells,label+'最大钟数');
+  const keys=i=>[...levels.AdditionalStats[i],...levels.FloatStats[i]].map(v=>stats.Id[v]);
+  same(keys(k),['base_number_of_tempest_bells_allowed'],label+'放置逐级效果');
+  same(keys(part(slam)),[],label+'落地逐级效果');
+  const sw=part(wave);
+  same(keys(sw),['spawned_object_ailment_threshold','spawned_object_poise_threshold'],label+'震波逐级效果');
+  const threshold=levels.AdditionalStatsValues[sw][0];
+  check(Number.isInteger(threshold)&&threshold>0,label+'钟的异常阈值');
+  if(n===18||n===21)same(threshold,n===18?4016:6627,label+'钟的异常阈值样本');
   const i=row(bell,n),j=row(whirl,n);
   same([timing.Cooldown[i],timing.StoredUses[i],timing.AttackSpeedMultiplier[i],timing.AttackTime[i],timing.field23[i]],
    [b.cooldownMs,1,Math.round(100*b.attackSpeedMultiplier)-100,0,0],label+'放钟冷却和攻速');
@@ -496,6 +526,7 @@ async function run(){
  }
  console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。另核对侍从等级、品质、镶嵌属性、力量继承和 8 秒条件。仅验证静态参数。')
  console.log('旋风击与风雷钟 · 已核对各级落地和震波倍率、连击失效、钟数与耐久、冷却、品质、三颗辅助及圣焰羁绊。未验证实际命中次数。')
+ console.log('风雷钟 · 钟上每种元素异常给震波额外附加物理的 30%，18/21 级基础异常阈值为 4016/6627。未验证施加成功、首敲计数、冷却内损耗或同元素叠加。')
  console.log('侍从节杖 · 已核对武器限制、攻击与近战标签和同组等级词缀。未验证侍从获得技能等级加成或等级压缩规则。')
  console.log('溃灭之阵 · 已核对不灭传承的授予关联、每旗 60 精魂、普通旗每面 30、普通品质和辅助条件。未推断实物技能等级、实际保留或放置效果。')
 }

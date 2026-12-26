@@ -83,6 +83,39 @@ function playerHitText(hits,fmt){
  return ['本体命中与暴击 · PoB2 模拟',...rows,
   '有效暴击按已命中的攻击或法术计算，已计入伤害。无法由此推断实战命中次数、触发频率或侍从暴击。']
 }
+function playerDamageText(damage,fmt){
+ if(!damage)return [];
+ const names={physical:'物理',fire:'火焰',cold:'冰霜',lightning:'闪电',chaos:'混沌'};
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),rows=[],routes=[];
+ const number=v=>v>0&&v<0.005?'<0.01':fmt(v);
+ function add(label,data){
+  if(!data)return;
+  for(const [key,title] of [['main','主手'],['off','副手'],['spell','法术']]){
+   const part=data[key];
+   if(!part)continue;
+   const pieces=Object.entries(part.byType).sort((a,b)=>b[1]-a[1])
+    .map(([k,n])=>names[k]+' '+number(n)+'（'+number(n/part.averageHit*100)+'%）');
+   rows.push(label+' · '+title+'　命中均伤 '+number(part.averageHit)+'　'+pieces.join(' / '));
+   const path=part.conversions?.map(({from,to,pct})=>names[from]+'→'+names[to]+' '+pct+'%').join(' / ');
+   routes.push({source:label+' · '+title,path})
+  }
+  if(data.dualMode)rows.push(label+'　计入未命中后双持'+(data.dualMode==='mean'?'平均 ':'合计 ')+number(data.averageDamage))
+ }
+ const both=['before','after'].every(k=>same(damage[k]?.map,damage[k]?.boss));
+ const scenes=both?[['map','普通怪与标准首领']]:[['map','普通怪'],['boss','标准首领']];
+ for(const [key,name] of scenes){
+  const a=damage.before?.[key],b=damage.after?.[key];
+  if(same(a,b))add(name,a);
+  else{add(name+' · 改前',a);add(name+' · 改后',b)}
+ }
+ if(!rows.length)return [];
+ if(routes.some(r=>r.path)){
+  if(routes.every(r=>r.path===routes[0].path))rows.push('基础伤害转化　'+routes[0].path);
+  else for(const r of routes)if(r.path)rows.push(r.source+'　基础伤害转化 '+r.path);
+  rows.push('转化比例按来源基础伤害计算，括号内的占比按最终命中伤害计算。')
+ }
+ return ['本体命中伤害构成 · 成功命中的均伤已计暴击和敌方减伤，不含持续伤害。',...rows]
+}
 function currentPobKey(){
  return linkedPob&&linkedPob.id===identity&&linkedPob.hash===hash?linkedPob.key:undefined
 }
@@ -660,6 +693,7 @@ async function runPobTrial(event){
    rows.push(...attributeText(a.attributes,base,r.after.map));
    rows.push(...enemyDefenseText(a.enemies,fmt));
    rows.push(...playerHitText(a.hits,fmt));
+   rows.push(...playerDamageText(a.damage,fmt));
    if(a.banner){
     rows.push('战旗条件对照 · 火 / 冰 / 电。常驻效果用放置条件单独模拟，只看抗性。');
     const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');

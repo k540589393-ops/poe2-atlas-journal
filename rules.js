@@ -303,7 +303,10 @@ function marketGear(){
 }
 function protect(g){
  if(g.empty)return '';
- if(P.skills?.some(s=>grantsSkill(g,s)))return '装备授予技能';
+ // Losing a declared source is unsafe even with incomplete item details.
+ // Only grantsSkill's two-sided evidence can waive the skill requirement.
+ if(P.skills?.some(s=>s.grantedBy&&s.grantedBy===g.slot))return '装备授予技能';
+ if(P.skills?.some(s=>Array.isArray(s.grantSources)&&s.grantSources.includes(g.slot)))return '授予技能来源待核';
  const unsafe=unsafeReplacement(g);
  if(unsafe)return unsafe;
  if(['法师之血','卡兰德之触','斯瓦林','溃灭之阵','圣洁君临'].includes(g.name)||g.mods?.some(m=>/映射另一枚戒指|配置\s*庞大侍从/.test(m)))return '流派机制';

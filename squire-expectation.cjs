@@ -2,6 +2,7 @@
 // Conditional hit comparison only. Input attacks are opportunities, not
 // completed casts. Never feed final damage or replay totals into this pass.
 const target=require('./squire-targets.cjs');
+const wave=require('./bell-effects.cjs');
 const {whirlingData,bellData,supportData}=require('./bell-data.cjs');
 const kinds=['physical','fire','cold','lightning','chaos'];
 const actions=['strike','impact','wave'];
@@ -54,11 +55,11 @@ function goals(staff,level){
 }
 function coefficients(mode,i){
  const strike=whirlingData(mode.whirling[i]),bell=bellData(mode.bell[i]);
- return {strike:strike?.attackPct,impact:bell?.impactPct,wave:bell?.shockwavePct}
+ return {strike:strike?.attackPct,impact:bell?.impactPct,wave:bell?.shockwavePct,max:bell?.maxBells}
 }
 // Preserve the endpoints of the player's aura and the companion weapon.
 // Gained-as-extra types share one original pool. They cannot generate
-// another layer of extra damage from one another. No conversion assumed.
+// another layer of extra damage from one another at the same stage.
 function ranges(side,presence,banner,isolated,linked){
  const {actor,common,item}=side,mods=common.mods,tree=actor.tree;
  const {supports,holyflame}=actor.combat;
@@ -79,7 +80,9 @@ function ranges(side,presence,banner,isolated,linked){
   parts.chaos[i]+=source*(tree.extraChaos??0)/100;
   for(const k of kinds)parts[k][i]*=mult*(k==='physical'||k==='chaos'?1:elemental)
  }
- return parts
+ const {wave:input,bell}=actor.combat;
+ return {parts,mod:input?{convert:input.convert,elemental,extraCold:tree.extraCold??0,extraChaos:tree.extraChaos??0,
+  per:bell?.physicalAsExtraPerAilmentPct??0}:null}
 }
 // A partially active link is a mixture of two attacks after mitigation.
 // This preserves per-type rounding and never fractionalises armour.
@@ -90,21 +93,23 @@ function packets(side,scene,isolated,forced){
  const coverage=link?(link.linkPct??forced)/100:0;
  const shots=[];
  for(const [on,weight] of [[false,1-coverage],[true,coverage]]){
-  if(weight>0)shots.push({weight,raw:ranges(side,presence,banner,isolated,on)})
+  if(weight>0)shots.push({weight,...ranges(side,presence,banner,isolated,on)})
  }
  return {shots,banner}
 }
-function one(p,enemy,factor,crit,rate){
+function one(p,enemy,factor,crit,rate,elements){
  if(!factor||rate==null)return null;
- let value=0,linear=0,quadratic=0;
- for(const {weight,raw} of p.shots){
+ let value=0,linear=0,quadratic=0,landed=0;
+ for(const {weight,parts,mod} of p.shots){
+  const raw=wave.apply(parts,mod,elements);
   const out=target.expected(raw,factor,enemy,{chance:rate,crit,multiplier:3.5});
   if(!out)return null;
   value+=out.perAttempt*weight;
+  landed+=out.onHit*weight;
   linear+=out.normal*weight;
   quadratic+=(out.critical-out.normal)*crit/100*weight
  }
- return {value,linear,quadratic}
+ return {value,linear,quadratic,landed}
 }
 // Solve for the smallest whole percentage that beats the current weapon.
 // Roundoff at exact equality must not turn a tie into a purchase signal.
@@ -137,6 +142,10 @@ function build(before,after,scenes){
 }
 function measure(groups,sides,factors,enemy,onlyStrike){
  const byAction={strike:[],impact:[],wave:[]},pace=[],thresholds=[];
+ const {wave:config,bell}=sides[0].actor.combat;
+ const changed=!!(config&&(config.stacks||config.elements&&config.elements!=='无'));
+ const without=[],boost=[[],[]];
+ let flip=false;
  const rates=[[],[]],effective=[[],[]];
  for(const group of groups){
   let base=0,next=0,a=0,b=0;
@@ -148,8 +157,16 @@ function measure(groups,sides,factors,enemy,onlyStrike){
    }
    for(const k of onlyStrike?['strike']:actions){
     if(!factors[0][k]||!factors[1][k])continue;
-    const [x,y]=packets.map((p,i)=>one(p,enemy,factors[i][k],scene.crit[i],values[i]));
+    const active=changed&&k==='wave';
+    const scale=active?1+config.stacks*bell.morePerHitPct/100:1;
+    const [x,y]=packets.map((p,i)=>one(p,enemy,factors[i][k]*scale,scene.crit[i],values[i],active&&config.elements));
     if(!x||!y)continue;
+    if(active){
+     const [l,r]=packets.map((p,i)=>one(p,enemy,factors[i][k],scene.crit[i],values[i]));
+     without.push(gain(l.value,r.value));
+     boost[0].push(gain(l.value,x.value));boost[1].push(gain(r.value,y.value));
+     if((r.value-l.value)*(y.value-x.value)<0)flip=true
+    }
     byAction[k].push(gain(x.value,y.value));
     if(k==='strike'){
      base+=x.value*scene.uses[0]*w;next+=y.value*scene.uses[1]*w;
@@ -163,6 +180,7 @@ function measure(groups,sides,factors,enemy,onlyStrike){
  const result={id:enemy.id,pace:bounds(pace),required:bounds(possible),failed:thresholds.length-possible.length,count:thresholds.length};
  if(!onlyStrike)Object.assign(result,{hit:rates.map(bounds),confirmedCrit:effective.map(bounds),
   attempts:Object.fromEntries(actions.map(k=>[k,bounds(byAction[k])]))});
+ if(without.length)result.waveEffect={without:bounds(without),boost:boost.map(bounds),flip};
  return result
 }
 function compare(before,after,estimate,comparison,onlyStrike=false){
@@ -188,10 +206,17 @@ function compare(before,after,estimate,comparison,onlyStrike=false){
   const index=comparison.rows.find(x=>x.mode===r.mode).index;
   return index&&r.targets.some(t=>t.pace&&(index.low>0&&t.pace[0]<=0||index.high<0&&t.pace[1]>=0))
  });
- return {assumed,byTime:!!before.actor.environment.weights,rows,reversed,conflict}
+ const config=before.actor.combat.wave;
+ return {assumed,byTime:!!before.actor.environment.weights,rows,reversed,conflict,
+  ...(!onlyStrike&&config?{wave:config,flip:rows.some(r=>r.targets.some(t=>t.waveEffect?.flip))}:{})}
+}
+function compareWindow(before,after,estimate,comparison,model){
+ if(!before.actor.combat.replay||!model?.rows)return null;
+ return require('./bell-window.cjs').compare(before.actor.combat,model,comparison,
+  build(before,after,estimate.cases[0].scenes),[before,after],{bounds,gain,coefficients,chance,one})
 }
 const limits=[
  'expectation 按无格挡、常规暴击确认、马雷格罗普通版 3.5 倍暴击试算。两把杖各自使用有效命中值或固定命中率，缺失侧仅取全中上界。各段共用输入，距离和旗帜带来的命中变化须由相应读数体现。',
- '只计已识别的攻击来源。无转伤、幸运、异常、敲钟品质增伤或额外敌方易伤。先分类型计算普通和暴击再加权，未计多段次数。pace 按旋风击频率对比，不能换算为实战 DPS，不得再乘指数、回放或实际均伤。'
+ '只计已识别的攻击来源。仅计手填的侍从物理转伤。单次震波按指定品质层数和钟上异常，未知按零作参考。技能获得在先，伙伴额外冰混在后，交互未在国服实测。不含幸运、敌方异常或易伤。pace 按旋风击频率对比，不能换算为实战 DPS，不得再乘指数、回放或实际均伤。'
 ];
-module.exports={read,enemies,compare,needed,goals,limits};
+module.exports={read,enemies,compare,compareWindow,needed,goals,limits};

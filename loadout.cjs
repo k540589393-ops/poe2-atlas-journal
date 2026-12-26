@@ -31,7 +31,10 @@ function attach(p,gear,skills,jewels,str,fmt,radii){
   g.quality=a.quality;g.reservation=a.reservation;
   g.linked=(raw.socketedItems||[]).map(gem);
   const owners=p.gear.filter(e=>e.grants.includes(g.name));
-  if(raw.inventoryId==null&&owners.length===1)g.grantedBy=owners[0].slot
+  if(raw.inventoryId==null&&owners.length===1)g.grantedBy=owners[0].slot;
+  // Both weapon sets may grant the same active. Keep all potential sources
+  // protected without claiming which one owns the links or waiving a gem check.
+  if(raw.inventoryId==null&&owners.length>1)g.grantSources=owners.map(e=>e.slot)
  }
  return p
 }
