@@ -162,7 +162,7 @@ function report(response,request,changes,profile,groups){
  const {trials,checkpoints,...computed}=r;
  computed.steps=steps.summarize(r.before,staged);
  return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
-  limits:m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留、技能需求和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。属性与精魂以引擎可读字段为限，等级和实际可用性须回游戏核实。'}
+  limits:(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
 }
 let running=false;
 async function run(request,dir){
@@ -177,7 +177,9 @@ async function run(request,dir){
    child.stdin.on('error',reject);
    child.stdin.end(JSON.stringify(request)+'\n')
   });
-  return JSON.parse(raw)
+  const response=JSON.parse(raw);
+  if(response?.ok&&request.cmd==='atlas_compare'&&!request.supportMenu)steps.validateLevels(response.result,request.level);
+  return response
  }catch(e){if(e.publicMessage)throw e;requireInput(false,'引擎超时或无法完成计算，请核对 PoB2 安装和构筑版本。')}
  finally{running=false}
 }
@@ -192,27 +194,26 @@ async function compare(data,dir=root,profile,groups,gear){
   if(gear.paid){changes.paid=gear.paid;changes.quoted=gear.time}
  }
  const result=report(await run(request,dir),request,changes,profile,groups);
- if(gear||request.supports||request.runes||request.passives||changes.upgrade||request.minion||request.mods){
-  const row=result.after.map;
-  for(const x of changes.equipment||[]){
-   const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
-   requireInput(!set||set===row.weaponSet,'试算的武器组与换装方案不符，请核对武器组。')
-  }
-  result.beforeGaps=steps.deficits(result.before.map);
-  result.gaps=steps.deficits(row);
-  result.panelDifferences={};
-  if(profile){
-   const panel={Str:profile.str,Dex:profile.dex,Int:profile.int,Spirit:profile.spirit,FireResist:profile.res?.[0],ColdResist:profile.res?.[1],LightningResist:profile.res?.[2],ChaosResist:profile.res?.[3]};
-   for(const [k,n] of Object.entries(panel)){
-    const diff=result.before.map.sheet[k]-n;
-    if(Number.isFinite(diff)&&diff)result.panelDifferences[k]=diff
-   }
-  }
-  if(gear)result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。');
-  if(request.supports)result.limits+=' 只替换已有辅助，新宝石按 1 级、0 品质计算。魔耗来自引擎，不含整体循环。需要在游戏核对触发条件、材料及实际技能消耗。';
-  if(request.runes)result.limits+=' 符文按已有孔位重算，未核对材料、实际替换条件或价格。';
-  if(request.passives)result.limits+=' 仅计入逐点核验的新增普通天赋，不叠加其他假设点数。可用点数由玩家填写。'
+ // A baseline-only WeGame comparison also needs all resource warnings.
+ const row=result.after.map;
+ for(const x of changes.equipment||[]){
+  const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
+  requireInput(!set||set===row.weaponSet,'试算的武器组与换装方案不符，请核对武器组。')
  }
+ result.beforeGaps=steps.deficits(result.before.map);
+ result.gaps=steps.deficits(row);
+ result.panelDifferences={};
+ if(profile){
+  const panel={Str:profile.str,Dex:profile.dex,Int:profile.int,Spirit:profile.spirit,FireResist:profile.res?.[0],ColdResist:profile.res?.[1],LightningResist:profile.res?.[2],ChaosResist:profile.res?.[3]};
+  for(const [k,n] of Object.entries(panel)){
+   const diff=result.before.map.sheet[k]-n;
+   if(Number.isFinite(diff)&&diff)result.panelDifferences[k]=diff
+  }
+ }
+ if(gear)result.limits+=' 换装后需复核等级、力敏智、技能启用状态和精魂。'+(gear.paid?'报价仅为联查快照。':'装备由调用方指定，不提供市价或库存结论。');
+ if(request.supports)result.limits+=' 只替换已有辅助，新宝石按 1 级、0 品质计算。魔耗来自引擎，不含整体循环。需要在游戏核对触发条件、材料及实际技能消耗。';
+ if(request.runes)result.limits+=' 符文按已有孔位重算，未核对材料、实际替换条件或价格。';
+ if(request.passives)result.limits+=' 仅计入逐点核验的新增普通天赋，不叠加其他假设点数。可用点数由玩家填写。'
  return result
 }
 let catalog;
@@ -233,7 +234,7 @@ async function supportMenu(data,dir=root){
 async function resourceSnapshot(data){
  const {request,changes}=prepare(data,false,true);
  const r=report(await run(request,root),request,changes);
- const {skillId,freeSpirit,manaCost,manaRate,payable,pools,sheet,requirements}=r.before.map;
- return {skillId,freeSpirit,manaCost,manaRate,payable,mana:pools.Mana,life:pools.Life,es:pools.EnergyShield,sheet,requirements,gaps:steps.deficits(r.before.map)}
+ const {skillId,freeSpirit,manaCost,manaRate,payable,pools,sheet,requirements,levelRequirements}=r.before.map;
+ return {skillId,freeSpirit,manaCost,manaRate,payable,mana:pools.Mana,life:pools.Life,es:pools.EnergyShield,sheet,requirements,levelRequirements,gaps:steps.deficits(r.before.map)}
 }
 module.exports={resourceSnapshot,supportMenu,prepare,decode,compare,report,units,example,engine,rewardOptions,calibration};

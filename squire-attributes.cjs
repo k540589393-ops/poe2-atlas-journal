@@ -53,8 +53,18 @@ function squireAttributes(p,tree,attrs=p,manualQuality){
  const known=base==null?null:Object.fromEntries(fields.map(k=>[
   k,base+(qualityBonus??0)+fromGems[k]+(k==='str'?inheritedStr??0:0)
  ]));
+ // Compare linked active gems to the companion's own known subtotal.
+ // A deficit here may be supplied by inaccessible companion gear.
+ const checks=linked.filter(g=>g?.support===false&&!Object.hasOwn(db.supports,g.name)).map(g=>{
+  const req=requirements(g.req);
+  const keys=fields.filter(k=>req[k]>0),short={};
+  if(known)for(const key of keys)if(known[key]<req[key])short[key]=req[key]-known[key];
+  const evaluated=!!known&&keys.length>0&&gems.some(row=>row.name===g.name&&row.bonus!=null);
+  return {name:g.name,needs:Object.fromEntries(keys.map(k=>[k,req[k]])),short:evaluated?short:null,
+   covered:evaluated?Object.keys(short).length===0:null}
+ });
  const complete=!notes.length;
  notes.push('仅合计技能、普通品质、已知镶嵌和力量继承。未计侍从独立装备，不能用作穿戴上限或伤害。');
- return {level,skillLevel,base,quality,qualitySource,qualityBonus,inheritedStr,gems,fromGems,known,complete,notes}
+ return {level,skillLevel,base,quality,qualitySource,qualityBonus,inheritedStr,gems,fromGems,known,checks,complete,notes}
 }
 module.exports={squireAttributes};

@@ -35,8 +35,22 @@ function validate(request,response){
  out.available=p.available;
  out.left=p.available-p.nodes.length
 }
+function validateLevels(r,character){
+ for(const step of [r?.before,...(Array.isArray(r?.checkpoints)?r.checkpoints:[]),r?.after]){
+  for(const scene of ['map','boss'])check(step?.[scene]?.levelRequirements?.character===character,
+   '本机 PoB2 未返回匹配的等级需求，已停止试算。请重新运行「安装构筑计算组件.cmd」刷新适配器，已有组件可离线更新。')
+ }
+}
 function deficits(state){
  const gaps=[];
+ const levels=state.levelRequirements;
+ if(Number.isInteger(levels?.character)){
+  const needs=[['gem','宝石'],['item','装备']].filter(([k])=>Number.isInteger(levels[k])&&levels[k]>levels.character);
+  if(needs.length){
+   const max=Math.max(...needs.map(([k])=>levels[k]));
+   gaps.push('等级还缺 '+(max-levels.character)+'（'+needs.map(([k,label])=>label+'需 '+levels[k]+' 级').join('，')+'）')
+  }
+ }
  for(const [k,label] of [['Str','力量'],['Dex','敏捷'],['Int','智慧']]){
   const deficit=state.requirements?.[k]-state.sheet?.[k];
   if(deficit>0)gaps.push(label+'还缺 '+deficit)
@@ -68,7 +82,7 @@ function difference(a,b){
 function summarize(baseline,rows){
  let last=baseline;
  return rows.map(row=>{
-  const result={kind:row.kind,gaps:deficits(row.map),sheet:row.map.sheet,requirements:row.map.requirements,freeSpirit:row.map.freeSpirit,manaCost:row.map.manaCost,manaRate:row.map.manaRate,payable:row.map.payable};
+  const result={kind:row.kind,gaps:deficits(row.map),sheet:row.map.sheet,requirements:row.map.requirements,levelRequirements:row.map.levelRequirements,freeSpirit:row.map.freeSpirit,manaCost:row.map.manaCost,manaRate:row.map.manaRate,payable:row.map.payable};
   for(const scene of ['map','boss']){
    const x=row[scene];
    result[scene]={...difference(last[scene],x),dps:x.dps,ehp:x.pools.TotalEHP??null};
@@ -78,4 +92,4 @@ function summarize(baseline,rows){
   return result
  })
 }
-module.exports={plan,validate,stages,difference,deficits,summarize};
+module.exports={plan,validate,validateLevels,stages,difference,deficits,summarize};

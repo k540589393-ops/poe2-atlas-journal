@@ -11,7 +11,7 @@ function validate(items){
  check(Array.isArray(items)&&items.length>0&&items.length<=3,'一次可试算 1 至 3 件装备。');
  const seen=new Set();
  return items.map(x=>{
-  check(allowed(x,['slot','base','name','quality','ilvl','rarity','corrupted',...groups])&&typeof x.slot==='string'&&Object.hasOwn(slots,x.slot)&&!seen.has(x.slot),'装备部位无效或重复。');
+  check(allowed(x,['slot','base','name','quality','ilvl','levelReq','rarity','corrupted',...groups])&&typeof x.slot==='string'&&Object.hasOwn(slots,x.slot)&&!seen.has(x.slot),'装备部位无效或重复。');
   seen.add(x.slot);
   const {slot,base,name,quality=0,ilvl=1,rarity=2,corrupted=false}=x;
   check(line(base,80)&&(name===undefined||name===''||line(name,70))&&Number.isInteger(ilvl)&&ilvl>0&&ilvl<=100&&Number.isInteger(quality)&&quality>=0&&quality<=100&&[0,1,2,3].includes(rarity)&&typeof corrupted==='boolean','请核对装备底材、品质、稀有度和物品等级。');
@@ -24,6 +24,10 @@ function validate(items){
   check(count>0,'缺少可核对的装备词缀。');
   const item={inventoryId:slot,baseType:base,typeLine:base,name:name||'',frameType:rarity,ilvl,corrupted,...mods,
    properties:quality?[{name:'品质',type:6,values:[['+'+quality+'%',1]]}]:[]};
+  if(x.levelReq!==undefined){
+   check(Number.isInteger(x.levelReq)&&x.levelReq>=1&&x.levelReq<=100,'请核对装备需求等级。');
+   item.requirements=[{name:'等级',values:[[String(x.levelReq),0]]}]
+  }
   return {slot,base,count,item}
  })
 }
@@ -34,6 +38,10 @@ function fromOffer(it){
   /^[0-9a-f]{64}$/.test(it.fingerprint),'市集缺少完整装备字段，请更新扩展后重新联查。');
  let i=0;
  const x={slot:it.slot,name:it.name,base:it.base,quality:m.quality,ilvl:m.ilvl,rarity:m.rarity,corrupted:m.corrupted};
+ // Preserve the listing's explicit level gate through the isolated import.
+ // Inferring it from ilvl or the base alone would misreport some rare items.
+ const {level}=require('./transition-core.js').requirements(it.req);
+ if(level)x.levelReq=level;
  groups.forEach((g,k)=>{if(m.counts[k])x[g]=it.mods.slice(i,i+=m.counts[k])});
  return x
 }
@@ -75,6 +83,7 @@ function extract(xml,planned){
   check(start>=2&&mods.length===count&&!mods.some(l=>/[\u3400-\u9fff]/.test(l)),error);
   const quality=Number(raw.match(/^Quality: (\d+)$/m)?.[1]??0);
   check(quality===(item.properties[0]?Number(item.properties[0].values[0][0].slice(1,-1)):0),error);
+  if(item.requirements)check(raw.match(/^LevelReq: (\d+)$/m)?.[1]===item.requirements[0].values[0][0],error);
   return {slot:slots[slot],raw,count,quality}
  })
 }

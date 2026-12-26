@@ -394,6 +394,10 @@ async function importPobProfile(button){
  }catch{status.textContent='转换请求未完成，请检查本机服务和可选转换器。'}
  finally{button.disabled=false;code.readOnly=false;form.querySelector('.gold').disabled=false}
 }
+function levelText(scene){
+ const req=scene?.levelRequirements;
+ return req?'角色 '+req.character+' 级　宝石需求 '+(req.gem??'待核')+'　装备需求 '+(req.item??'待核'):'等级需求待核'
+}
 function pobGaps(row,snapshot){
  const p=row.pools,entries=[['生命',snapshot.life,p.Life],['护盾',snapshot.es,p.EnergyShield],['魔力',snapshot.mana,p.Mana],
   ...['Str','Dex','Int','Spirit'].map((k,i)=>[['力量','敏捷','智慧','精魂'][i],snapshot[k.toLowerCase()],row.sheet?.[k]]),
@@ -415,6 +419,7 @@ function renderPobTiers(form,tiers,fmt,pct){
   add(row.index?coinText(row.paid):'无需购买装备','b');
   if(option)add(option.items.map(x=>slots[x.slot]+' · '+(x.name||x.base)).join(' / '),'small');
   if(row.error){card.className='tierGap';add('未计算　'+row.error);continue}
+  add(levelText(row),'small');
   if(row.gaps.length){card.className='tierGap';add('仅理论值　'+row.gaps.join('，'))}
   else if(row.intermediate.length)add('中途有缺口，请先核对顺序。');
   for(const [key,name] of [['boss','首领'],['map','普通怪']]){
@@ -475,6 +480,8 @@ async function runPobTrial(event){
   const pct=n=>Number.isFinite(n)?'（'+(n>0?'+':'')+fmt(n)+'%）':'';
   const rows=[(r.example?'内置测试样本 · ':'')+r.level+' 级 '+r.className+' · '+base.skill+' · 武器组 '+base.weaponSet+' · 天赋 '+(base.tree||'未知'),
    r.upgrade?'主动宝石 '+r.upgrade.from+' → '+r.upgrade.to+' 级':'宝石等级不变'];
+  rows.push('等级核验　'+levelText(base));
+  if(levelText(base)!==levelText(r.after.map))rows.push('改动后　'+levelText(r.after.map));
   if(r.baseline?.length)rows.push('两套均计入的战役奖励　'+r.baseline.join('、'));
   if(r.equipped)rows.push('已试穿 '+r.equipped+' 件　'+coinText(r.changes.paid)+'（联查时）',
     r.changes.equipment.map(x=>slots[x.slot]+'「'+x.base+'」'+x.count+' 条词缀').join('　'));

@@ -45,6 +45,8 @@ const squireUI=(()=>{
    (ally?'<details><summary>侍从 '+(ally.level??'未知')+' 级 · '+(d.trial.length?'试穿后':'当前')+'已知力敏智 '+stats(ally.known)+'</summary>'+
     '<p>每项基础 '+(ally.base??'待核实')+'　品质每项 '+(ally.qualityBonus??'待核实')+'（'+esc(ally.qualitySource)+'）　继承力量 '+(ally.inheritedStr??'待核实')+'</p>'+
     '<p>镶嵌技能提供 '+stats(ally.fromGems)+'。'+ally.gems.map(g=>esc(g.name)+' '+(g.bonus==null?'需求待核':g.keys.map(k=>({str:'力量',dex:'敏捷',int:'智慧'})[k]+' +'+g.bonus).join('、'))).join('　')+'</p>'+
+    (ally.checks||[]).map(x=>'<p>'+esc(x.name)+'　侍从属性需求 '+Object.entries(x.needs).map(([k,n])=>({str:'力量',dex:'敏捷',int:'智慧'})[k]+' '+n).join(' / ')+
+     (x.covered===true?'　已知小计覆盖':x.covered===false?'　小计不足，需核对侍从自身装备':'　资料不全')+'</p>').join('')+
     '<p>'+ally.notes.map(esc).join(' ')+'</p></details>':'')+
    '<details><summary>国服规则与来源核对 · 现装精魂 '+l.spiritKnown+' / '+sp.ceiling+' · 剧情奖励 '+q.rows.length+'</summary>'+
    '<p>精魂来源　剧情 '+(q.sum.spirit||0)+'　'+l.gear.filter(x=>x.spirit).map(x=>esc(slots[x.slot]||x.slot)+' '+x.spirit).join('　')+'。'+(l.spiritGap?'待解释差额 '+signed(l.spiritGap):'已与分享上限对齐')+'。</p>'+
@@ -89,6 +91,7 @@ const squireUI=(()=>{
    <div class="sqGrid">${[['penalty','额外降低三抗',100,0],['maxPenalty','降低三抗上限',30,0],['hit','单次元素伤害',10000000,1000],['recent','过去 8 秒侍从用过几种技能',2,0],['whirling','试算旋风击等级',40,'']].map(([key,label,max,def])=>'<label>'+label+'<input type="number" name="'+key+'" min="0" max="'+max+'" value="'+esc(a.environment?.[key]??def)+'"></label>').join('')}</div>
    <p>侍从在各种位置的输出时间占比，合计 100%。没有实测可以全部留空。填写后，市集联查将排除加权攻击指数降低的组合。</p>
    <div class="sqGrid">${['在场且有战旗','仅在场','仅有战旗','两者都没有'].map((label,i)=>'<label>'+label+' %<input type="number" name="weight'+i+'" min="0" max="100" value="'+esc(a.environment?.weights?.[i]??'')+'"></label>').join('')}</div></details>
+   ${squireCombatUI.panel(a.combat)}
    <details><summary>整套试穿 · 粘贴候选装备词缀</summary>
     <p>每行一条有效词缀，含保留符文。等级与属性需求填在单独一栏，不填则只校验保留件。空白部位沿用现装。带精魂或友军词缀的权杖仅供手动查价试穿，多件联查会保护此类权杖。</p>
     <div id="sqTrial" class="sqGrid"></div></details>
@@ -107,6 +110,7 @@ const squireUI=(()=>{
   function config(){
    const a={disableFlags:el.disableFlags.checked,maligaro:el.maligaro.checked,gloveCrit:val('gloveCrit'),quality:val('sqQuality')};
    a.mapFromShare=mapFromShare;
+   a.combat=squireCombatUI.config(el,val);
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
    const weights=[0,1,2,3].map(i=>val('weight'+i));
    if(weights.some(x=>x!==undefined)){
@@ -128,12 +132,41 @@ const squireUI=(()=>{
    P.res.slice(0,3).forEach((n,i)=>{el[mode+i].value=n;el[(mode==='map'?'neutral':'map')+i].value=''});
    mapFromShare=mode==='map';el.disableFlags.checked=false;form.oninput()
   };
+  const bellView=$('#bellView');
+  function resetLog(){
+   for(const name of ['bellEvents','avgstrike','avgimpact','avgwave'])el[name].value='';
+   el.durationMs.value=8000;form.oninput()
+  }
+  $('#bellClear').onclick=resetLog;
+  $('#bellExample').onclick=()=>{
+   if(el.bellEvents.value.trim()||['avgstrike','avgimpact','avgwave'].some(k=>el[k].value!=='')){
+    bellView.textContent='已有输入。请先保留自己的记录，再点清空记录和均伤。';return
+   }
+   resetLog();el.bellEvents.value=squireCombatUI.example;
+   bellView.textContent='已填入合成示例，仅用于查看触发顺序。'
+  };
+  $('#bellRun').onclick=async()=>{
+   const current=++turn;
+   bellView.textContent='正在回放…';
+   try{
+    const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},
+     body:JSON.stringify({hash,squire:config(),strategy:saved.strategy})});
+    const d=await response.json();
+    if(current!==turn||!form.isConnected||stamp!==stateKey())return;
+    if(d.error)throw Error(d.error);
+    bellView.innerHTML=squireCombatUI.view(d.combat);
+    status.textContent='战斗回放完成。此次预览未保存，AI 仍使用原校准。'
+   }catch(e){if(turn===current)bellView.textContent=e.message}
+  };
   async function run(submit){
    const current=++turn;
    status.textContent='正在核对本体和侍从…';info.replaceChildren();
    try{
     const squire=submit?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].map(k=>[k,val(k)||0]));
-    const trial=Array.from(form.querySelectorAll('textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
+    if(submit&&squire.combat?.replay?.log===squireCombatUI.example){
+     throw Error('合成示例只供本机预览。请先点「清空记录和均伤」或换成自己的记录，再保存校准。')
+    }
+    const trial=Array.from(form.querySelectorAll('#sqTrial textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
     const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({hash,squire,trial,wallet,includeStaff:el.staff.checked,league:league(),strategy:saved.strategy,targets:{price:saved.price||10}})});
     if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
     const d=await response.json();
@@ -156,12 +189,13 @@ const squireUI=(()=>{
     let s=detail({resist:d.resistance,output:d.output,simulation:d.simulation});
     if(trial.length)s+=`<p>装备固定生命净变化 ${signed(d.net.life)}，换后力敏智估算 ${Object.values(d.attrs).join(' / ')}，混抗 ${d.chaosAfter}%</p>`+d.unmet.map(x=>`<p>${cleanText(slots[x.item]||x.item)} 缺 ${x.missing} ${({str:'力量',int:'智慧',dex:'敏捷',level:'等级'})[x.key]}</p>`).join('');
     if(d.queries.length)s+='<h3>按现装搜索 · 未复核在售</h3>'+d.queries.map(q=>`<p><a class="more" href="${cleanText(q.url)}" target="_blank" rel="noopener noreferrer">${cleanText(q.label)} ≤ ${q.price} ${coinUnits[q.currency]} ↗</a>　${cleanText(q.detail)}</p>`).join('');
+    bellView.innerHTML=squireCombatUI.view(d.combat);
     info.innerHTML=s;
     status.textContent=submit?'校准仅用于当前装备快照与武器组。试穿词缀不发送给 AI。':''
    }catch(e){if(turn===current)status.textContent=e.message}
   }
   form.onsubmit=e=>{e.preventDefault();run(true)};
-  form.oninput=()=>{turn++;info.replaceChildren();status.textContent='输入已变更，请重新试算。'};
+  form.oninput=()=>{turn++;info.replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
   run(false)
  }
  return {input,panel,init,detail}

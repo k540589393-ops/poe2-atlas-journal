@@ -45,9 +45,11 @@ const runeData=require('./pob-runes.cjs');
 const runeEdit=obj({slot:choice(...Object.keys(runeData.slots)),index:num(3,1),from:choice('None',...runeData.names.keys()),to:choice(...runeData.names.keys())});
 const passivePlan=obj({available:num(150),nodes:list(obj({id:nodeId,attribute:choice('str','dex','int')},['id']),30,1)});
 const knownMinions=new Set();
-const trialItem=obj({slot:choice(...Object.keys(require('./pob-gear.cjs').slots)),base:text(80,1),name:text(70),quality:num(100),ilvl:num(100,1),rarity:num(3),corrupted:{type:'boolean'},
+const trialItem=obj({slot:choice(...Object.keys(require('./pob-gear.cjs').slots)),base:text(80,1),name:text(70),quality:num(100),ilvl:num(100,1),levelReq:num(100,1),rarity:num(3),corrupted:{type:'boolean'},
  ...each(['implicitMods','explicitMods','runeMods','enchantMods','fracturedMods','craftedMods','desecratedMods','mutatedMods'],list(text(160,1),24))},['slot','base']);
-const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),
+const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,'number'),isolated:{type:'boolean'},
+ replay:obj({durationMs:num(60000,500),log:text(8000,1),damage:obj(each(['strike','impact','wave'],num(1e9,0,'number')))},['durationMs','log'])},[]);
+const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
@@ -57,11 +59,11 @@ const tools=[
   inputSchema:obj({code:pobCode,supports:list(obj({index:num(6,1),from:text(95,1),to:text(95,1)}),5,1),runes:list(runeEdit,6,1),passives:passivePlan,equipment:list(trialItem,3,1),minion,group:num(100,1),weaponSet:num(2,1),upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
  {name:'pob_minions',description:'按英文名、变体或动作查 PoB2 灵体目录。把确认过的 id 和动作 id 作为 pob_compare 的 minion.id 和 minion.action。不可从同名推断变体。',inputSchema:obj({query:text(100,1),offset:num(2000)},['query'])},
  {name:'build_context',description:'准备任意职业的面板、属性缺口、装备替换净收益和技能证据，供当前 AI 分析。demo 为示例，local 需要启动授权。points 为假设投入或退回的属性点数。不会请求模型。',
-  inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,answers,strategy,road:text(100),lesson:text(100),
+  inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,answers,strategy,squire,road:text(100),lesson:text(100),
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。可按同档案反复调用，结果不改变角色。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
@@ -158,7 +160,7 @@ function buildContext(a,id){
   dps={skillIndex:a.dps.skillIndex,current:current.total,currentUnits:current.units,currentUptime:current.uptime,
    candidate:candidate?.total,candidateUnits:candidate?.units,candidateUptime:candidate?.uptime}
  }
- return require('./ai.cjs').payload(p,{targets,answers,road,lesson,points,guide,dps,strategy})
+ return require('./ai.cjs').payload(p,{targets,answers,road,lesson,points,guide,dps,strategy,squire:a.squire})
 }
 function gemLookup({name,level}){
  const active=lookup.lookupGem(name),entry=active||lookup.lookupGem(name,true);

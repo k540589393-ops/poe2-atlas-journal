@@ -8,6 +8,7 @@ const {foundation}=require('./loadout.cjs');
 const {requirements}=require('./transition-core.js');
 const sim=require('./simulation.cjs');
 const {squireAttributes}=require('./squire-attributes.cjs');
+const combat=require('./squire-combat.cjs');
 const guide='https://docs.qq.com/doc/DWlVoeVNLa09UcFln';
 const elements=['fire','ice','light'],rings=['Ring','Ring2'];
 const expected=['旋风击','风雷钟','元素军械 II','沃拉娜的围城','狂噬 II'];
@@ -124,7 +125,7 @@ function setup(p,input={}){
  const grants=p.skills.filter(g=>g.grantedBy&&p.gear.some(it=>it.slot===g.grantedBy&&it.grants?.includes(g.name))).map(g=>g.name);
  if(grants.length)notes.push('装备自带技能另列 '+grants.join('、')+'。未据宝石需求判定已开启，换装备前复核来源。');
  return {set,owner,copy:copy||null,locked:[...locked],s:{...s,weaponSet:set},rates,weaponFound:!!chosen,skills,flags,grants,notes,leader,gemFan:tree.gemEnthusiast,basis,tree,baseMax,
-  companion:squireAttributes(p,tree,p,x.quality),
+  companion:squireAttributes(p,tree,p,x.quality),combat:combat.combat(p,skills,environment,x.combat),
   calibration,
   resist:{raw,map:x.disableFlags?null:map,neutral,projected,baseline,caps,source,permanent,extraMax,confirmed:baseline===map&&!fromShare,capConfirmed:!!explicitCaps&&!x.disableFlags,chaos:p.res[3]},
   environment,parameters:{weapon:x.weapon,maligaro:x.maligaro,gloveCrit:x.gloveCrit,recentSkills:environment.recent}}
@@ -207,7 +208,7 @@ function facts(p,c){
  const {ignored,...terms}=totals(p,c);
  const scenario=sim.simulate(c,balance(c.resist),compare(p,c,[]),p);
  return {参考:'原攻略第三部分 · 旋风击骑士侍从。主攻及风雷钟由侍从使用，本体权杖的友军攻击词缀与在场范围生效条件分开核对。',
-  环境试算:scenario,侍从属性:c.companion,现装战旗校准:c.calibration,
+  环境试算:scenario,侍从属性:c.companion,现装战旗校准:c.calibration,侍从战斗:combat.summary(c.combat),
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
   天赋与涂油:c.tree,珠宝:c.basis.jewels,精魂基础值:c.basis.spirit,来源核对:c.basis.ledger,已识别辅助颜色:c.basis.counts,固定属性净变化增幅百分比:c.rates,
@@ -265,6 +266,6 @@ function report(p,input={}){
  if(next.tree.sturdyAlly&&trial.length)next.tree={...next.tree,companionStrength:attrs.str};
  const queries=searches(p,c,limits,{includeStaff:input.includeStaff===true,league:input.league}).map(({query,...v})=>v);
  return {guide,set:c.set,copy:c.copy,locked:c.locked,skills:c.skills,flags:c.flags,leader:c.leader,notes:c.notes,gemFan:c.gemFan,queries,basis:c.basis,tree:next.tree,rates:c.rates,
-  trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
+  trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,combat:c.combat,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }
 module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes,resistanceRisk};

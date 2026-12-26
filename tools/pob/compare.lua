@@ -264,6 +264,25 @@ local function applySupports(req)
 end
 
 -- Both scenarios use the same character, active loadout and configuration.
+-- Use the same sources as CalcPerform's attribute checks. SkillsTab stores
+-- reqLevel on the socketed gem before bonuses, while Item.requirements.level
+-- accounts for the base and known rune requirements. Never substitute ilvl.
+local function levelRequirements()
+ local requirements=safeget(build,"calcsTab","mainEnv","requirementsTable")
+ if not requirements then return nil end
+ local result={character=num(build.characterLevel)}
+ for _,entry in ipairs(requirements) do
+  local kind,level
+  if entry.source=="Gem" then
+   kind,level="gem",num(safeget(entry,"sourceGem","reqLevel"))
+  elseif entry.source=="Item" then
+   kind,level="item",num(safeget(entry,"sourceItem","requirements","level"))
+  end
+  if level and level>(result[kind] or 0) then result[kind]=level end
+ end
+ return result
+end
+
 function handlers.atlas_compare(req)
  local baseline,err = handlers.import_build({xml=req.xml})
  if not baseline then return nil,err end
@@ -318,6 +337,7 @@ function handlers.atlas_compare(req)
   end
   local result = {
    requirements={Str=num(output.ReqStr),Dex=num(output.ReqDex),Int=num(output.ReqInt)},
+   levelRequirements=levelRequirements(),
    freeSpirit=num(output.SpiritUnreserved),
    manaCost=num(output.ManaCost),manaRate=num(output.ManaPerSecondCost),payable=num(output.ManaCostPayablePool),
    skill=effect.name, skillId=effect.id, group=build.mainSocketGroup,

@@ -135,3 +135,11 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 同时评估 [poe2-forge 固定快照](https://github.com/cboyd421-max/poe2-forge/tree/bb3c1ee36116a672f1e59f44c53bfb49cdf5633b)。该版本的装备预览没有覆盖国服多币种预算、完整多部位试穿与武器组校验。仓库 API 未标明许可，未引入代码。沿用手记的 `trade-live.verify` 和市集面板核验。`kit-lab.cjs` 负责分批枚举、多阶段快照校验与首个失败原因统计。`kit-frontier.cjs` 在预算和攻防等不同量纲中取有限个代表，不使用跨币种加权总分。
 
 回归入口为 `node --test test/kit*.test.cjs test/squire*.test.cjs test/stock*.test.cjs test/mcp.test.cjs`。合成数据验证预算、模型返回编号、回退、重放、抗性、站位和多件联查。线上货源、实际卖家行为、站位分布与侍从总伤需要分别验证。
+
+## 侍从战斗回放与需求等级 · 1.6.0-alpha.13
+
+沿用已审查的 [PoB2 v0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5)。`CalcTools.lua` 用于辨别普通品质与额外品质，`CalcPerform.lua`、`SkillsTab.lua` 和物品需求用于核验引擎的 `requirementsTable`。查阅了 [v0.28.0 源码版本](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/e149e23ace8f0af29a50b385d0703c28b3b74701) 和 [风雷钟触发问题 #2123](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/issues/2123)。未升级或宣称已验证新版运行结果。已固定的引擎无法从 WeGame 档案复现侍从 AI 的逐次敲钟与命中。
+
+使用既有 [国服离线校验](../tools/verify-client/README.md) 对照客户端 1.0 静态表，复核 [普通品质与额外品质](https://poe2db.tw/us/Version_1.0.0)、[奇术深造](https://poe2db.tw/cn/Advanced_Thaumaturgy)、[风雷钟](https://poe2db.tw/cn/Tempest_Bell)、[连击](https://poe2db.tw/us/Combo)、[圣焰羁绊](https://poe2db.tw/us/Holyflame_Link) 和 [侍从属性变更](https://poe2db.tw/us/Version_1.0.1)。网页用于交叉核对，插件与客户端文件不随手记发布。未获得服务器结算代码。
+
+`bell-replay.cjs` 只补足按事件顺序处理连击、冷却、并存与命中判定，沿用 `dps.js` 汇总已有最终均伤。`squire-combat.cjs` 将技能和条件比较提供给网页及 MCP。未知的耐久扣除方式保留两个分支。运行 `node --test test/bell-data.test.cjs test/bell-replay.test.cjs test/pob-levels.test.cjs` 可复核静态值、合成事件、模型输入裁剪与实际引擎的等级要求。未模拟寻路和服务器帧，不将实验记录当作自动采集数据。

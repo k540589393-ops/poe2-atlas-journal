@@ -7,6 +7,7 @@ import campaign from '../../campaign.js';
 import squire from '../../squire.cjs';
 import attrs from '../../squire-attributes.cjs';
 import simulation from '../../simulation.cjs';
+import combat from '../../bell-data.cjs';
 const rewardKeys={
  'ailment_threshold_+%':'ailment',base_spirit:'spirit','maximum_mana_+%':'manaPct',
  base_maximum_life:'life','mana_regeneration_rate_+%':'manaRegen','base_lightning_damage_resistance_%':'light',
@@ -22,7 +23,7 @@ function check(ok,label){if(!ok)throw Object.assign(Error(),{label})}
 function same(a,b,label){check(a!=null&&isDeepStrictEqual(a,b),label)}
 // The stat ID alone doesn't say that a single-attribute gem counts twice.
 // Check the matching localised stat entries as well as the numeric tables.
-async function companionText(dir){
+async function descriptions(dir){
  const {FileLoader}=await import('pathofexile-dat/bundles.js');
  const root=await realpath(dir);
  const loader=await FileLoader.create({async fetchFile(name){
@@ -31,19 +32,19 @@ async function companionText(dir){
   check(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'侍从说明目录');
   return readFile(file)
  }});
- const bytes=await loader.getFileContents('Data/StatDescriptions/specific_skill_stat_descriptions/squire_companion.csd');
- const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
- return key=>{
-  const blocks=entries.filter(s=>s.split(/\r?\n/)[0].trim()==='1 '+key);
-  const text=blocks[0]?.split('lang "Simplified Chinese"')[1]?.split('lang "')[0];
-  check(blocks.length===1&&text,'侍从说明 '+key);
-  return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
+ return async name=>{
+  const bytes=await loader.getFileContents('Data/StatDescriptions/specific_skill_stat_descriptions/'+name+'.csd');
+  const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
+  return key=>{
+   const blocks=entries.filter(s=>s.split(/\r?\n/)[0].trim()==='1 '+key);
+   const text=blocks[0]?.split('lang "Simplified Chinese"')[1]?.split('lang "')[0];
+   check(blocks.length===1&&text,'技能说明 '+key);
+   return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
+  }
  }
 }
-async function verifyCompanion(dir,columns,sets,stats,skills,nodes){
- const text=await companionText(dir);
- const effects=await columns('GrantedEffects','Id StatSet ActiveSkill');
- const quality=await columns('GrantedEffectQualityStats','GrantedEffect Stats StatsValuesPermille');
+async function verifyCompanion({description,effects,quality,sets,stats,skills,nodes}){
+ const text=await description('squire_companion');
  const id='SquireCompanionPlayer',e=effects.Id.indexOf(id),s=effects.StatSet[e];
  same(sets.Id[s],id,'侍从数值表');
  same(skills.DisplayedName[effects.ActiveSkill[e]],'召唤侍从','侍从技能名称');
@@ -57,6 +58,7 @@ async function verifyCompanion(dir,columns,sets,stats,skills,nodes){
  same(per,25,'侍从每种属性加成');
  const recent='dynamic_minion_skills_used_in_8_seconds_damage_+%_final';
  check(text(recent).includes('过去8秒内每使用一种不同的技能')&&value(recent)===20,'侍从近期技能条件');
+ same(value('active_skill_minion_damage_taken_+%_final'),-80,'侍从基础承伤修正');
  const q=quality.GrantedEffect.indexOf(e);
  check(q>=0&&quality.GrantedEffect.lastIndexOf(e)===q,'侍从普通品质行');
  same(quality.Stats[q].map(k=>stats.Id[k]),['additional_all_attributes'],'侍从品质属性');
@@ -73,6 +75,115 @@ async function verifyCompanion(dir,columns,sets,stats,skills,nodes){
  same(sample.qualityBonus,20*quality.StatsValuesPermille[q][0]/1000,'品质计算');
  same(sample.fromGems,{str:per,dex:per*2,int:per},'单属性、双属性与辅助排除');
  same(sample.inheritedStr,p.str,'力量继承计算')
+}
+async function verifyCombat({description,effects,quality,sets,stats,skills,nodes,levels,timing,columns}){
+ const find=id=>{
+  const e=effects.Id.indexOf(id);
+  check(e>=0&&sets.Id[effects.StatSet[e]]===id,'技能效果 '+id);
+  return e
+ };
+ const bell=find('TempestBellPlayer'),whirl=find('WhirlingAssaultPlayer');
+ const [body,slam,wave]=[effects.StatSet[bell],...effects.AdditionalStatSets[bell]];
+ same(effects.AdditionalStatSets[bell].map(i=>sets.Id[i]),['TempestBellSlamPlayer','TempestBellShockwavePlayer'],'风雷钟冲击和震波序号');
+ const active=e=>effects.ActiveSkill[e];
+ same(skills.DisplayedName[active(bell)],'风雷钟','风雷钟技能');
+ same(skills.DisplayedName[active(whirl)],'旋风击','旋风击技能');
+ check(skills.Description[active(bell)].includes('其他技能')&&skills.Description[active(bell)].includes('连击'),'连击条件');
+ const flags=sets.ImplicitStats[body].map(k=>stats.Id[k]);
+ check(['base_deal_no_damage','cannot_damage_bell_or_anvil','combo_only_stacks_from_hits_with_weapon_restriction'].every(k=>flags.includes(k)),'风雷钟基础组与连击限制');
+ const mainText=await description('tempest_bell/statset_0'),shockText=await description('tempest_bell/statset_2');
+ check(mainText('bell_hit_limit').includes('次击中后损毁')&&mainText('base_skill_effect_duration').includes('钟的持续时间'),'风雷钟耐久和时长');
+ check(shockText('bell_shockwave_cooldown_ms').includes('秒可以触发一次'),'震波触发间隔');
+ const value=(i,key)=>sets.ConstantStatsValues[i][sets.ConstantStats[i].findIndex(k=>stats.Id[k]===key)];
+ const base=combat.bellData(1);
+ same(value(body,'active_skill_required_number_of_combo_stacks'),base.combo,'连击要求');
+ const constants=await columns('GameConstants','Id Value Divisor');
+ const delay=constants.Id.indexOf('BaseComboStacksDecayDelayMs');
+ same(constants.Value[delay]/constants.Divisor[delay],base.comboExpiryMs,'连击失效时长');
+ const popup=await columns('KeywordPopups','Id Definition',true);
+ const keyword=id=>popup.Definition[popup.Id.indexOf(id)]?.replace(/\s+/g,'')||'';
+ check(keyword('Combo').includes('连续'+base.comboExpiryMs/1000+'秒未获得连击')&&keyword('Combo').includes('切换武器'),'连击失效条件');
+ check(keyword('Isolated').includes(combat.supportData.vorana.isolationRadiusM+'米内没有友军'),'孤立条件');
+ same(value(body,'base_skill_effect_duration'),base.durationMs,'钟持续时间');
+ same(value(body,'bell_hit_limit'),base.hitLimit,'钟承受击中上限');
+ same(value(wave,'bell_shockwave_cooldown_ms'),base.shockwaveCooldownMs,'震波间隔');
+ same(value(wave,'tempest_bell_physical_damage_%_as_elemental_per_ailment'),base.physicalAsExtraPerAilmentPct,'震波物理额外元素比例');
+ const advanced=nodes.PassiveSkillGraphId.indexOf(14429);
+ check(nodes.Name[advanced]==='奇术深造'&&nodes.Stats[advanced].some((k,i)=>
+  stats.Id[k]==='ascendancy_gemling_enable_thaumaturgy_quality_stats'&&nodes['Stat'+(i+1)+'Value'][advanced]===1),'额外品质来源');
+ function qualityOf(e,normal,extra,indices,altIndices){
+  const i=quality.GrantedEffect.indexOf(e);
+  check(i>=0&&quality.GrantedEffect.lastIndexOf(e)===i,'唯一品质行');
+  same(quality.Stats[i].map(k=>stats.Id[k]),[normal],'普通品质效果');
+  same(quality.AltStats[i].map(k=>stats.Id[k]),[extra],'奇术深造效果');
+  same(quality.ApplyToStatSets[i],indices,'普通品质适用组');
+  same(quality.AltApplyToStatSets[i],altIndices,'奇术深造适用组');
+  return [quality.StatsValuesPermille[i][0],quality.AltStatValuesPermille[i][0]]
+ }
+ const bq=qualityOf(bell,'tempest_bell_damage_+%_final_per_time_hit','bell_hit_limit',[2],[0]);
+ const wq=qualityOf(whirl,'active_skill_hit_damage_stun_multiplier_+%_final','active_skill_physical_damage_+%_final',[],[]);
+ same(bq,[150,250],'风雷钟品质千分值');
+ same(wq,[1500,1000],'旋风击品质千分值');
+ for(let q=0;q<=100;q++)for(const alt of [false,true]){
+  const b=combat.bellData(18,q,alt),w=combat.whirlingData(18,q,alt);
+  const granted=k=>Math.trunc(k*q/1000);
+  same([b.morePerHitPct,b.hitLimit,w.stunMorePct,w.physicalMorePct],
+   [granted(bq[0]),base.hitLimit+(alt?granted(bq[1]):0),granted(wq[0]),alt?granted(wq[1]):0],'品质计算 '+q)
+ }
+ const row=(effect,n)=>timing.GrantedEffect.findIndex((id,i)=>id===effect&&timing.Level[i]===n);
+ for(let n=1;n<=40;n++){
+  const b=combat.bellData(n),w=combat.whirlingData(n),label='等级 '+n+' · ';
+  const part=key=>levels.StatSet.findIndex((v,i)=>v===key&&levels.GemLevel[i]===n);
+  const mult=key=>(10000+levels.BaseMultiplier[part(key)])/100;
+  same(mult(slam),b.impactPct,label+'风雷钟落地');
+  same(mult(wave),b.shockwavePct,label+'风雷钟震波');
+  same(mult(effects.StatSet[whirl]),w.attackPct,label+'旋风击倍率');
+  const k=part(body),pos=levels.AdditionalStats[k].findIndex(v=>stats.Id[v]==='base_number_of_tempest_bells_allowed');
+  same(levels.AdditionalStatsValues[k][pos],b.maxBells,label+'最大钟数');
+  const i=row(bell,n),j=row(whirl,n);
+  same([timing.Cooldown[i],timing.StoredUses[i],timing.AttackSpeedMultiplier[i],timing.AttackTime[i],timing.field23[i]],
+   [b.cooldownMs,1,Math.round(100*b.attackSpeedMultiplier)-100,0,0],label+'放钟冷却和攻速');
+  // field23 is unnamed in the pinned schema. Only the PoB2 comparison
+  // supplies its interpretation, and neither source supplies hit times.
+  same([timing.Cooldown[j],timing.AttackSpeedMultiplier[j],timing.AttackTime[j],timing.field23[j]],
+   [0,0,0,w.additionalAttackTimeMs],label+'旋风击动作参数')
+ }
+ const {vorana,elementalArmament,feedingFrenzy}=combat.supportData;
+ for(const [name,expected,cost,allowed,excluded] of [
+  ['SupportVoranasSiege',{'base_skill_area_of_effect_+%':vorana.areaIncPct,
+   'support_voranas_siege_hit_damage_+%_final_vs_isolated_enemies':vorana.isolatedHitMorePct},100,[7,14,69,6,0,69,70],[]],
+  ['SupportElementalArmamentPlayerTwo',{'support_attack_skills_elemental_damage_+%_final':elementalArmament.elementalAttackMorePct},120,[0,6,70],[]],
+  ['SupportFeedingFrenzyPlayerTwo',{'feeding_frenzy_minion_damage_taken_+%_final':feedingFrenzy.minionTakenMorePct,
+   'feeding_frenzy_minion_damage_+%_final':feedingFrenzy.minionDamageMorePct},100,[73],[203]]
+ ]){
+  const e=find(name);
+  same([effects.IsSupport[e],timing.CostMultiplier[row(e,1)],effects.AllowedActiveSkillTypes[e],effects.ExcludedActiveSkillTypes[e]],
+   [true,cost,allowed,excluded],name+' 辅助类型及费用');
+  for(const [key,n] of Object.entries(expected))same(value(effects.StatSet[e],key),n,name+' '+key)
+ }
+ const types=e=>skills.ActiveSkillTypes[active(e)];
+ check([bell,whirl].every(e=>[0,6,7].every(t=>types(e).includes(t)))&&types(whirl).includes(17),'攻击、击中、区域与打击标签');
+ const pet=types(find('SquireCompanionPlayer'));
+ check(pet.includes(73)&&!pet.includes(203),'召唤可受伤生物标签');
+ const link=find('HolyflameLinkPlayer'),ls=effects.StatSet[link],text=await description('holyflame_link');
+ const lifeKey='flame_link_added_fire_attack_damage_from_life_%',defence='flame_link_minions_take_damage_+%_final';
+ same(skills.DisplayedName[active(link)],'圣焰羁绊','羁绊技能');
+ check(text(lifeKey).includes('你生命上限')&&text(lifeKey).includes('攻击附加火焰伤害')&&keyword('Link').includes('一定距离内'),'羁绊火伤与范围条件');
+ const h=combat.holyflameData(1);
+ same(sets.ImplicitStats[ls].some(k=>stats.Id[k]==='link_skills_can_target_minions'),h.canLinkMinions,'羁绊目标');
+ same(value(ls,lifeKey),h.lifePct,'羁绊生命比例');
+ same(value(ls,'link_grace_period_ms_override'),h.graceMs,'羁绊宽限参数');
+ const qi=quality.GrantedEffect.indexOf(link);
+ check(qi>=0&&quality.GrantedEffect.lastIndexOf(link)===qi,'羁绊品质行');
+ same(quality.Stats[qi].map(k=>stats.Id[k]),[defence],'羁绊品质只影响承伤');
+ same(quality.StatsValuesPermille[qi],[250],'羁绊品质正向原值');
+ for(let n=1;n<=40;n++){
+  const i=levels.StatSet.findIndex((v,j)=>v===ls&&levels.GemLevel[j]===n),f=combat.holyflameData(n,20);
+  same(levels.FloatStats[i].map(k=>stats.Id[k]),['flame_link_minimum_fire_attack_damage','flame_link_maximum_fire_attack_damage'],'羁绊点伤顺序');
+  same(levels.BaseResolvedValues[i],[f.minFire,f.maxFire],'羁绊基础点火 '+n);
+  same(levels.AdditionalStatsValues[i][levels.AdditionalStats[i].findIndex(k=>stats.Id[k]===defence)],-f.baseMinionTakenLessPct,'羁绊基础承伤 '+n);
+  same(f.qualityTakenModPct,Math.trunc(quality.StatsValuesPermille[qi][0]*f.quality/1000),'羁绊品质承伤修正')
+ }
 }
 function verifyRewards(nodes,stats){
  const seen=new Set();
@@ -131,11 +242,17 @@ async function run(){
  const nodes=await columns('PassiveSkills','Id Name PassiveSkillGraphId Stats Stat1Value Stat2Value Stat3Value Stat4Value Stat5Value Stat6Value Stat7Value',true);
  const passives=verifyRewards(nodes,stats);
  const sets=await columns('GrantedEffectStatSets','Id ImplicitStats ConstantStats ConstantStatsValues');
- const levels=await columns('GrantedEffectStatSetsPerLevel','StatSet GemLevel AdditionalStats AdditionalStatsValues BaseMultiplier');
+ const levels=await columns('GrantedEffectStatSetsPerLevel','StatSet GemLevel AdditionalStats AdditionalStatsValues BaseMultiplier FloatStats BaseResolvedValues');
  const whirling=sets.Id.indexOf('WhirlingAssaultPlayer');
  check(whirling>=0,'旋风击标识');
- const skills=await columns('ActiveSkills','Id DisplayedName Description',true);
- await verifyCompanion(dir,columns,sets,stats,skills,nodes);
+ const skills=await columns('ActiveSkills','Id DisplayedName Description ActiveSkillTypes',true);
+ const description=await descriptions(dir);
+ const effects=await columns('GrantedEffects','Id StatSet AdditionalStatSets ActiveSkill IsSupport AllowedActiveSkillTypes ExcludedActiveSkillTypes');
+ const quality=await columns('GrantedEffectQualityStats','GrantedEffect Stats StatsValuesPermille ApplyToStatSets AltStats AltStatValuesPermille AltApplyToStatSets');
+ const timing=await columns('GrantedEffectsPerLevel','GrantedEffect Level Cooldown StoredUses AttackSpeedMultiplier AttackTime field23 CostMultiplier');
+ const tables={description,effects,quality,sets,stats,skills,nodes,levels,timing,columns};
+ await verifyCompanion(tables);
+ await verifyCombat(tables);
  const i=skills.Id.indexOf('enduring_legacy_reservation');
  check(skills.DisplayedName[i]==='不灭传承'&&skills.Description[i].includes('无需放置旗帜'),'不灭传承说明');
  const table=new Map();
@@ -173,6 +290,7 @@ async function run(){
   }
  }
  console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。另核对侍从等级、品质、镶嵌属性、力量继承和 8 秒条件。仅验证静态参数。')
+ console.log('旋风击与风雷钟 · 已核对各级落地和震波倍率、连击失效、钟数与耐久、冷却、品质、三颗辅助及圣焰羁绊。未验证实际命中次数。')
 }
 run().catch(e=>{
  const hint=e.code==='ERR_MODULE_NOT_FOUND'?'缺少工具依赖':e.message?.startsWith('schema release')?'schema 摘要不符':e.label||'请核对路径、schema 版本与客户端表结构';
