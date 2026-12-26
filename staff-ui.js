@@ -9,6 +9,8 @@ const staffUI=(()=>{
  const pct=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n)+'%':'待核';
  const span=x=>x.minPct===x.maxPct?pct(x.minPct):pct(x.minPct)+' 至 '+pct(x.maxPct);
  const ids=[0,1,2];
+ const opponents={map:'普通怪',boss:'标准首领',custom:'自定敌人'};
+ const enemyFields={armour:'护甲',fire:'火抗',cold:'冰抗',lightning:'电抗',chaos:'混抗'};
  const modes={fixed:'固定分享等级',extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'};
  const observedFields=(suffix,values)=>'<div class="staffTools">'+[['whirling','旋风击'],['bell','风雷钟']].map(([k,n])=>
   '<label>'+n+'有效等级<input type="number" min="1" max="40" name="staffLevel_'+k+suffix+'" placeholder="可留空" value="'+esc(values?.[k])+'"></label>').join('')+'</div>';
@@ -19,6 +21,12 @@ const staffUI=(()=>{
    <label>现用节杖<textarea name="staffCurrent" rows="4" maxlength="8192" spellcheck="false" placeholder="物品类别: 节杖">${esc(saved.current)}</textarea></label>
    <p>粘贴后可直接看旋风击、落钟和震波的武器基数。若能看到侍从穿这把杖时的有效等级，可逐项填写。换杖文字变化时会清空该杖的实填等级。</p>
    ${observedFields('',saved.observed)}
+   <details class="staffOpponent" ${saved.enemy||saved.targetLevel?'open':''}><summary>敌人防御 · 普通怪与标准首领</summary>
+    <p>两组 PoB 预设共用怪物等级，默认跟随角色，最高 85。已知具体敌人的防御时可再加一组，不要填自己的抗性。</p>
+    <div class="sqGrid"><label>对照怪物等级<input name="staffTargetLevel" type="number" min="1" max="85" placeholder="跟随角色" value="${esc(saved.targetLevel)}"></label>
+     ${Object.entries(enemyFields).map(([k,label])=>'<label>自定敌人'+label+(k==='armour'?'':' %')+'<input name="staffEnemy_'+k+'" type="number" '+(k==='armour'?'min="0" max="10000000"':'min="-200" max="90"')+' placeholder="可留空" value="'+esc(saved.enemy?.[k])+'"></label>').join('')}</div>
+    <small>自定五项需全部填写，抗性填生效值，未填则只用两组预设。只比较已命中的非暴击武器部分。</small>
+   </details>
    <p>现用原文优先于上方手填面板。要算攻击指数，请在「校准异界抗性与侍从节杖」确认马雷格罗手套，站位时间和羁绊覆盖可在相邻面板填写。</p>
    <div class="sqGrid">${fields.map(k=>'<label>卸下节杖后侍从'+names[k]+'<input name="staff_'+k+'" type="number" min="0" max="100000" placeholder="未知留空" value="'+esc(saved.panel?.[k]??'')+'"></label>').join('')}</div>
    <p>属性未填时只对照已知小计。下方每次查一种通货。另填「按原攻略查国服市集」预算后，两处取较低上限，总预算未启用的币种停用。保存校准会记录实际可用上限。</p>
@@ -53,6 +61,19 @@ const staffUI=(()=>{
    return Object.keys(observed).length?{observed}:{}
   };
   const read=levels('',current);
+  if(el.staffTargetLevel?.value){
+   read.targetLevel=val('staffTargetLevel');
+   if(!Number.isInteger(read.targetLevel)||read.targetLevel<1||read.targetLevel>85)throw Error('对照怪物等级请填 1 至 85 的整数。')
+  }
+  const inputs=Object.keys(enemyFields);
+  if(inputs.some(k=>el['staffEnemy_'+k]?.value)){
+   read.enemy={};
+   for(const k of inputs){
+    const v=el['staffEnemy_'+k]&&val('staffEnemy_'+k);
+    if(!Number.isInteger(v)||(k==='armour'?v<0||v>1e7:v< -200||v>90))throw Error('自定敌人请填全护甲和四抗。护甲为 0 至 1000 万，抗性为 -200 至 90，均取整数。');
+    read.enemy[k]=v
+   }
+  }
   const panel=Object.fromEntries(fields.filter(k=>val('staff_'+k)!=null).map(k=>[k,val('staff_'+k)]));
   const coins=Object.keys(coinNames),hasWallet=coins.some(k=>val(k)!=null);
   const budget={};
@@ -67,7 +88,7 @@ const staffUI=(()=>{
    const actual=levels(i,text);
    return text?[{text,...actual,...(price!=null?{price,currency}:{})}]:[]
   });
-  if(!current&&!Object.keys(panel).length&&!Object.keys(budget).length&&!candidates.length)return;
+  if(!current&&!read.targetLevel&&!read.enemy&&!Object.keys(panel).length&&!Object.keys(budget).length&&!candidates.length)return;
   return {...read,...(current?{current}:{}),...(Object.keys(panel).length?{panel}:{}),...(Object.keys(budget).length?{budget}:{}),candidates}
  }
  function hitView(basis,comparison){
@@ -78,6 +99,16 @@ const staffUI=(()=>{
   const rows=basis.rows.map(x=>[modes[x.mode],fmt(x.whirling)+' / '+fmt(x.bell),...sections.map(k=>fmt(x.mean[k]))]);
   const deltas=comparison?.rows||[];
   const replay=deltas.some(d=>d.replay);
+  const labels={strike:'旋风击',impact:'落钟',wave:'震波',all:'回放（全部接触）',ready:'回放（仅触发）'};
+  const flips=[...new Set(deltas.flatMap(d=>d.flips||[]))].map(k=>labels[k]).filter(Boolean);
+  const rowsByEnemy=deltas.flatMap(d=>(d.vs||[]).map(x=>[modes[d.mode],opponents[x.id],...sections.map(k=>pct(x.gains[k])),
+   ...(replay?[(x.replay||[]).map(h=>pct(h.pct)).join(' / ')]:[])]));
+  const defence=rowsByEnemy.length?
+   (flips.length?'<p class="staffCaution">换敌人后升降反转 · '+flips.join('、')+'。先按目标场景选杖。</p>':'')+
+   '<details '+(flips.length?'open':'')+'><summary>敌人减伤后 · 非暴击武器基数变化</summary>'+
+   grid(['等级条件','敌人','旋风击','落钟','震波',...(replay?['同段记录 · 双耐久假设']:[])],rowsByEnemy)+
+   (comparison.unresolvedTarget?'<p class="staffCaution">部分结果待核。请检查现装与候选的元素分项及基准值。</p>':'')+
+   '<small>各类型伤害上下限分别取整，再按单段物理均伤算护甲，元素和混沌各按对应抗性结算。未计其他增伤、转伤、破甲或穿透。不能与指数相乘。</small></details>':'';
   return '<div class="staffBasis"><b>每次命中的武器基数</b>　面板均值 '+fmt(basis.total)+'。仅乘技能倍率，不含其他加成和敌人减伤。'+
    grid(['等级条件','旋风 / 钟','旋风击','落钟','震波'],rows)+
    (basis.secondsPerUse?'<small>单看节杖攻速，旋风击每次 '+fmt(basis.secondsPerUse)+' 秒。一轮可多次命中，三种伤害不能直接相加。</small>':'')+
@@ -87,7 +118,7 @@ const staffUI=(()=>{
       ...(replay?[(d.replay||[]).map(x=>pct(x.pct)).join(' / ')]:[])]))+
     (replay?'<small>只用已确认的击中数，按全部接触扣次数 / 仅触发扣次数排列。未使用手填均伤。</small>':'')+
     (comparison.uncertain?'<p class="staffCaution">等级假设会改变升级判断。先核实两把杖下旋风击的有效等级。</p>':''):'')+
-   '<small>分享未计杖时分别加各自的词缀，已计原杖时先扣原杖再加候选。实填等级不再叠加。以上均不代表实战 DPS。</small></div>'
+   defence+'<small>分享未计杖时分别加各自的词缀，已计原杖时先扣原杖再加候选。实填等级不再叠加。以上均不代表实战 DPS。</small></div>'
  }
  function requirement(r){
   const list=Object.keys(names).filter(k=>r.short[k]>0).map(k=>names[k]+'差 '+r.short[k]).join('、');
@@ -99,7 +130,7 @@ const staffUI=(()=>{
   const cond=x?.ok?x.cases.map(q=>`<tr><td>${q.linkPct==null?'未计羁绊':'羁绊 '+q.linkPct+'%'}</td>${q.scenes.map(k=>'<td>'+pct(k.gainPct)+'</td>').join('')}<td>${pct(q.weightedPct)}</td></tr>`).join(''):'';
   return `<article class="staffCard"><div class="staffHeading"><b>${heading}</b><span>${price}</span></div>
     <p>${requirement(r)}　·　武器秒伤 ${fmt(s.dps)}${row?.panelGainPct!=null?'（'+pct(row.panelGainPct)+'）':''}　·　攻速 ${s.aps}　·　暴击率 ${s.crit}%</p>
-    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':row.comparison?.sensitive?'收益取决于敌人':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
     ${row?.outcome==='blocked'?'':hitView(s.basis,row?.comparison)}
     ${cond?'<div class="sqScroll"><table><thead><tr><th>相对现用节杖</th>'+Object.values(label).map(n=>'<th>'+n+'</th>').join('')+'<th>按时间加权</th></tr></thead><tbody>'+cond+'</tbody></table></div>':''}
     ${s.extraCraft?'<p class="staffCaution">保留提供额外工艺的镶嵌物，换孔前核对依赖词缀。</p>':''}
@@ -115,7 +146,8 @@ const staffUI=(()=>{
  function view(d,numbers=[]){
   if(!d)return '';
   const a=d.context,live=d.source==='market';
-  return (d.current?card(d.current,'现用'):'<p>缺少现用节杖，暂时只列候选面板和需求。</p>')+
+  const enemies=(a.targets||[]).map(t=>opponents[t.id]+(t.level?' '+fmt(t.level)+' 级':'')+' · 护甲 '+fmt(t.armour)+' · 火 / 冰 / 电 / 混 '+[t.fire,t.cold,t.lightning,t.chaos].map(v=>fmt(v)+'%').join(' / '));
+  return (d.rows.some(r=>r.comparison)&&enemies.length?'<div class="staffGain"><b>敌人假设 · PoB 0.28 预设与手填值</b><br>'+enemies.join('<br>')+'</div>':'')+(d.current?card(d.current,'现用'):'<p>缺少现用节杖，暂时只列候选面板和需求。</p>')+
    d.rows.map(r=>card(r.staff,live?'报价 '+r.id:'候选 '+(numbers[r.id-1]??r.id),r.price!=null?r.price+' '+coinNames[r.currency]:'价格未填',r,live)).join('')+
    '<details><summary>换杖对照的输入与边界</summary><p>伙伴额外冰霜 '+a.extraCold+'%，额外混沌 '+a.extraChaos+'%。元素军械为攻击元素部分提供 '+a.elementalMore+'% 总增。在场点伤均值 '+fmt(a.allyFlat)+'，其中元素 '+fmt(a.allyElemental)+'。'+
    (a.gloveCrit==null?'手套未核。':'手套暴击提高 '+a.gloveCrit+'%'+(a.gloveDefault?'（按低值假设）':'')+'。')+'条件或未识别词缀 '+a.ignored+' 条。</p>'+d.limits.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>'

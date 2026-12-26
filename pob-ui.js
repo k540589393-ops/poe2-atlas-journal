@@ -19,6 +19,35 @@ function pobDamagePair(a,b,d,fmt,pct){
  if(first?.label!==last?.label)return pobDamageText(a,fmt)+' → '+pobDamageText(b,fmt)+'（口径不同，未比较）';
  return first.label+'　'+fmt(a[first.key])+' → '+fmt(b[first.key])+pct(d[first.key+'Pct'])
 }
+function enemyDefenseText(enemies,fmt){
+ if(!enemies)return [];
+ const rows=[],types=[['fire','火'],['cold','冰'],['lightning','电'],['chaos','混']];
+ const list=(record,keys,suffix)=>keys.filter(([key])=>Number.isFinite(record?.[key]))
+  .map(([key,name])=>name+fmt(record[key])+suffix).join(' / ');
+ let hits=false;
+ function add(label,data){
+  if(!data)return;
+  const base=data.base||{},parts=[];
+  if(Number.isFinite(data.level))parts.push(fmt(data.level)+' 级');
+  if(Number.isFinite(base.armour))parts.push('基础护甲 '+fmt(base.armour));
+  if(Number.isFinite(base.evasion))parts.push('基础闪避 '+fmt(base.evasion));
+  if(Number.isFinite(base.physicalReduction))parts.push('配置物理减伤 '+fmt(base.physicalReduction)+'%');
+  const raw=list(base,types,'%'),res=list(data.resist,types,'%');
+  if(raw)parts.push('配置抗性 '+raw);
+  if(res)parts.push('通用抗性 '+res);
+  if(parts.length)rows.push(label+'　'+parts.join('　'));
+  const hit=list(data.playerHit,[['physical','物理'],...types],' 倍');
+  if(hit){hits=true;rows.push(label+'　本体非暴击命中倍率　'+hit)}
+ }
+ for(const [key,name] of [['map','普通怪'],['boss','标准首领']]){
+  const a=enemies.before?.[key],b=enemies.after?.[key];
+  if(JSON.stringify(a)===JSON.stringify(b))add(name,a);
+  else{add(name+' · 改前',a);add(name+' · 改后',b)}
+ }
+ if(!rows.length)return [];
+ return ['敌人防御 · PoB2 模拟。通用抗性已计减抗与上限，未计技能穿透。缺项未知。',...rows,
+  ...(hits?['命中倍率包含减伤与易伤，已计入本体伤害。不要重复套用或用于侍从。']:[])]
+}
 function currentPobKey(){
  return linkedPob&&linkedPob.id===identity&&linkedPob.hash===hash?linkedPob.key:undefined
 }
@@ -594,6 +623,7 @@ async function runPobTrial(event){
    if(a.tree?.granted?.length)rows.push('引擎确认已分配的涂油　'+a.tree.granted.map(x=>(passiveCore.lookup(x.id,P.role)?.name||x.name)+' #'+x.id).join('、'));
    if(a.tree?.unconfirmed)rows.push('还有 '+a.tree.unconfirmed+' 条涂油未确认生效，暂不据此判断收益。');
    rows.push(...attributeText(a.attributes,base,r.after.map));
+   rows.push(...enemyDefenseText(a.enemies,fmt));
    if(a.banner){
     rows.push('战旗条件对照 · 火 / 冰 / 电。常驻效果用放置条件单独模拟，只看抗性。');
     const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');

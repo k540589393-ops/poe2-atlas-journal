@@ -2,6 +2,7 @@
 // The only item here is the companion's finished weapon, never a player
 // weapon or a copied PoB player output. All components are pre-mitigation.
 const {whirlingData,bellData}=require('./bell-data.cjs');
+const targets=require('./squire-targets.cjs');
 const round=n=>Math.round(n*1e6)/1e6;
 const valid=n=>Number.isInteger(n)&&n>=1&&n<=40;
 const actions=['strike','impact','wave'];
@@ -28,15 +29,16 @@ function read(item,c,bonuses){
   const n=shared[key];
   levels[key]=n==null?null:item.observed?.[key]??null
  }
- const average={};
+ const average={},ranges={};
  for(const k of ['physical','fire','cold','lightning','chaos','untyped']){
   const range=item[k];
   if(!Array.isArray(range)||range.length!==2||!range.every(v=>Number.isFinite(v)&&v>=0)||range[0]>range[1])return null;
-  average[k]=(range[0]+range[1])/2
+  average[k]=(range[0]+range[1])/2;
+  ranges[k]=k==='untyped'?(range[1]?item.untypedRanges??[range]:[]):range
  }
  const total=Object.values(average).reduce((n,v)=>n+v,0);
  if(!(total>0&&Number.isFinite(item.aps)&&item.aps>0))return null;
- const basis={shared,observed:levels,bonus:bonuses,average,total};
+ const basis={shared,observed:levels,bonus:bonuses,average,ranges,total};
  const strike=whirlingData(shared.whirling),bell=bellData(shared.bell);
  const windup=strike?1/item.aps+strike.additionalAttackTimeMs/1000:null;
  return {...basis,secondsPerUse:windup?round(windup):null,usesPerSecond:windup?round(1/windup):null,
@@ -92,21 +94,44 @@ function adjusted(estimate,left,right){
  const lo=byTime?Math.min(...weighted):estimate.minPct,hi=byTime?Math.max(...weighted):estimate.maxPct;
  return {byTime,low:adjust(lo),high:adjust(hi)}
 }
-function compare(a,b,estimate,replay){
+function against(basis,skill,target){
+ const mean=Object.fromEntries(actions.map(k=>[k,targets.hit(basis.ranges,skill.factor[k],target)]));
+ return {mean,maxBells:skill.maxBells}
+}
+function diff(left,right,replay){
+ const gains={};
+ for(const k of actions)gains[k]=left.mean[k]!=null&&right.mean[k]!=null?pct(left.mean[k],right.mean[k]):null;
+ return {gains,replay:replayDelta(left,right,replay)}
+}
+function compare(a,b,estimate,replay,opponents=[]){
  const rows=[];
+ let unresolvedTarget=false;
  for(const mode of variants(a,b)){
   const left=view(a,mode,a.bonus),right=view(b,mode,a.bonus);
-  const gains={};
-  for(const k of actions)gains[k]=left.mean[k]!=null&&right.mean[k]!=null?pct(left.mean[k],right.mean[k]):null;
-  rows.push({mode,whirling:[left.whirling,right.whirling],bell:[left.bell,right.bell],gains,
-   index:adjusted(estimate,left,right),replay:replayDelta(left,right,replay)})
+  const neutral=diff(left,right,replay);
+  const vs=opponents.map(t=>{
+   const d=diff(against(a,left,t),against(b,right,t),replay);
+   if(actions.some(k=>neutral.gains[k]!=null&&d.gains[k]==null))unresolvedTarget=true;
+   return {id:t.id,...d}
+  });
+  // Check each skill and each replay rule independently. A bonus-level
+  // change between modes must never be attributed to the opponent.
+  const reversed=values=>values.some(v=>v<0)&&values.some(v=>v>0);
+  const flips=actions.filter(k=>reversed(vs.map(v=>v.gains[k])));
+  for(const hit of neutral.replay||[]){
+   if(reversed(vs.map(v=>v.replay?.find(r=>r.mode===hit.mode)?.pct)))flips.push(hit.mode)
+  }
+  rows.push({mode,whirling:[left.whirling,right.whirling],bell:[left.bell,right.bell],...neutral,
+   index:adjusted(estimate,left,right),vs,flips})
  }
  const test=rows.filter(r=>r.index);
  const sign=x=>x.low>0?1:x.high<0?-1:0;
  const uncertain=test.length>1&&test.some(x=>sign(x.index)!==sign(test[0].index));
- return {rows,uncertain,unknownBonus:a?.bonus==null||b?.bonus==null}
+ return {rows,uncertain,sensitive:rows.some(x=>x.flips.length>0),unresolvedTarget,unknownBonus:a?.bonus==null||b?.bonus==null}
 }
 const limits=[
+ '敌人对照沿用 PoB2 0.28 普通怪与标准首领假设，等级未指定时取角色等级与 85 的较小值。自定抗性按生效值。只对非暴击武器分段按类型取整后减伤，不含破甲、穿透或额外减伤。并非国服特定怪物实测。',
+ 'vs 单独对照武器基数，清图与首领的站位、暴击和技能加成都不能从此推算。不得再套用到旋风击指数、实际均伤或 PoB 输出。',
  '武器基数只取当前镶嵌下各类面板均值乘技能倍率。未计天赋、支援、羁绊、暴击、减伤、命中、异常、震波品质或其他装备。各段不能直接相加。',
  '同一段回放只比较已确认命中的武器基数，保持次数和窗口不变。不会重算出手次数，也不会把玩家录入的最终均伤再乘倍率。',
  '旋风击指数另按等级倍率比修正，沿用原指数的站位、增幅和频率。未确定等级时保留所有可算假设。实填等级只用于对应节杖，不叠加等级词缀。结果均不能当成侍从总 DPS。'

@@ -86,9 +86,11 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
  if(c.tree.stale||c.leader==null)notes.push('天赋同步状态需核对');
  if(attack.mods.ignored.length||before.mods.ignored.length)notes.push('存在未计入的条件词缀');
  const spread=distribution(estimate);
- const comparison=choice?hits.compare(current.basis,b.basis,estimate):null;
+ const comparison=choice?hits.compare(current.basis,b.basis,estimate,c.combat.replay,c.staff.targets):null;
  const levels=comparison?.rows.filter(x=>x.index&&x.mode!=='fixed').map(({mode,index,whirling})=>({mode,whirling,...index}));
  if(comparison?.uncertain)notes.push('旋风击等级口径改变升级结论，暂不据此换杖');
+ if(comparison?.sensitive)notes.push('节杖分段收益随敌人防御反转，请对照普通怪和首领。整套指数未扣敌人减伤');
+ if(comparison?.unresolvedTarget)notes.push('节杖缺少元素分项，部分敌人的减伤结果无法确认');
  // Quote the extra spend against exactly the same body, only if retaining
  // the original staff passed that outfit's requirements and defense checks.
  let marginal=null;

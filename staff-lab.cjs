@@ -6,6 +6,7 @@ const {weaponRules}=require('./squire-weapon-rules.cjs');
 const {compareSquireOutput,coverage}=require('./squire-output.cjs');
 const {supportData}=require('./bell-data.cjs');
 const hits=require('./squire-hits.cjs');
+const targets=require('./squire-targets.cjs');
 const own=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
 const check=(ok,msg)=>{if(!ok)throw Object.assign(Error(msg),{publicMessage:msg})};
 const currencies=['divine','exalted','chaos'];
@@ -25,7 +26,7 @@ function limits(input,strategy,values){
  }
  return allowed
 }
-function prepare(input,strategy){
+function prepare(input,strategy,playerLevel){
  const raw=input.squire?.staff;
  if(raw==null)return null;
  check(own(raw)&&(!raw.panel||own(raw.panel))&&(!raw.budget||own(raw.budget)),'请检查侍从节杖输入。');
@@ -48,7 +49,8 @@ function prepare(input,strategy){
    '节杖报价请同时提供正数价格与崇高石、混沌石或神圣石。');
   return {item:{...parseStaff(x.text),observed:hits.observed(x.observed)},currency:x.currency??null,price:x.price??null}
  });
- return {current,options,budget,panel:raw.panel==null?undefined:Object.fromEntries(['str','dex','int'].map(k=>[k,raw.panel[k]]))}
+ return {current,options,budget,targets:targets.prepare(raw,playerLevel),
+  panel:raw.panel==null?undefined:Object.fromEntries(['str','dex','int'].map(k=>[k,raw.panel[k]]))}
 }
 function describe(item,c){
  const r=weaponRules({companion:c.companion,panel:c.staff?.panel,req:item,mods:item.mods,skills:c.skills});
@@ -159,13 +161,13 @@ function study(c,common,feed){
   const result=reason?{ok:false,reason}:joint(c,c,common,common,a,b);
   const outcome=blocked?'blocked':!result.ok?'unknown':result.minPct>0?'higher':result.maxPct<0?'lower':
    result.minPct===0&&result.maxPct===0?'equal':'conditional';
-  const comparison=!blocked&&a&&a.requirements.wearable!==false?hits.compare(a.basis,b.basis,result,c.combat.replay):null;
+  const comparison=!blocked&&a&&a.requirements.wearable!==false?hits.compare(a.basis,b.basis,result,c.combat.replay,c.staff.targets):null;
   return {id:i+1,staff:b,price,currency,affordable,outcome,result,comparison,panelGainPct:a?pct(a.dps,b.dps):null,
    needsCheck:b.requirements.wearable!==true||affordable!==true||!a||a.levels.bonus!==b.levels.bonus||b.levels.bonus==null||
-    comparison?.uncertain||b.risks.length>0}
+    comparison?.uncertain||comparison?.sensitive||comparison?.unresolvedTarget||b.risks.length>0}
  });
  return {current:a,rows,budget,source:feed?'market':'manual',context:{
-  weights:c.environment.weights,extraCold:c.tree.extraCold||0,extraChaos:c.tree.extraChaos||0,
+  targets:c.staff?.targets||[],weights:c.environment.weights,extraCold:c.tree.extraCold||0,extraChaos:c.tree.extraChaos||0,
   elementalMore:c.combat.supports?.elemental?supportData.elementalArmament.elementalAttackMorePct:0,
   gloveCrit:c.parameters.maligaro===true?c.parameters.gloveCrit??20:null,gloveDefault:c.parameters.maligaro===true&&c.parameters.gloveCrit==null,
   allyFlat:common.mods.allyFlat,allyElemental:common.elementalFlat,link:c.combat.holyflame?.added??null,

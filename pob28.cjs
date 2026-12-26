@@ -215,8 +215,45 @@ function compareBanner(base,trial){
  a.banner={before:pairs[0],after:pairs[1]};
  base.limits+=' 战旗抗性另用引擎放置条件模拟。该条件还会触发近期使用荣耀技能，不计入主结果的 DPS 和承伤。总抗来自引擎，不能叠加到分享值或实测值。'
 }
+const elements=['fire','cold','lightning','chaos'];
+const enemyScope='普通怪和标准首领是 PoB2 敌人配置，非国服实测。base 为配置原值，resist 为通用抗性（含减抗与上限，未计技能穿透）。playerHit 是本体技能非暴击命中的结算倍率，含减伤与易伤，已计入伤害，不可重复套用或转给侍从。缺项未知。';
+// Run after report() has applied ownership, trigger and damage-unit checks.
+// Never carry an enemy hit multiplier through to a suppressed actor.
+function enemyReadback(result){
+ const enemies={};
+ for(const phase of ['before','after']){
+  const group={};
+  for(const [scene,expected] of [['map','None'],['boss','Boss']]){
+   const row=result[phase]?.[scene],raw=row?.enemyDefense;
+   if(raw===undefined)continue;
+   delete row.enemyDefense;
+   if(row.enemy!==expected||!raw||typeof raw!=='object')continue;
+   const out={};
+   if(Number.isSafeInteger(raw.level)&&raw.level>0)out.level=raw.level;
+   const copy=(key,fields)=>{
+    const values={};
+    for(const name of fields){
+     const n=raw[key]?.[name];
+     if(!Number.isFinite(n))continue;
+     if(n<0&&(key==='playerHit'||name==='armour'||name==='evasion'))continue;
+     values[name]=n
+    }
+    if(Object.keys(values).length)out[key]=values
+   };
+   copy('base',['armour','evasion','physicalReduction',...elements]);
+   copy('resist',elements);
+   if(row.unsupported===false&&!row.unit&&!row.squireGroup&&!row.triggerUnverified&&!row.triggered&&
+     [row.dps,row.averageDamage].some(x=>Number.isFinite(x)&&x>0))copy('playerHit',['physical',...elements]);
+   if(Object.keys(out).length)group[scene]=row.enemyDefense=out
+  }
+  if(Object.keys(group).length)enemies[phase]=group
+ }
+ return Object.keys(enemies).length?enemies:undefined
+}
 function annotate(result,audit){
  const notes=['新版按 1.0 任务天赋结算。'];
+ const enemies=enemyReadback(result);
+ if(enemies)audit.enemies=enemies;
  if(audit.attributes?.hasPair)notes.push(audit.attributes.scope);
  if(audit.disabled.length)notes.push('两种配置都假设关闭了'+audit.disabled.join('、')+'。');
  if(audit.tree?.oilLines)notes.push(audit.tree.unconfirmed?'部分涂油只回读到文本，未能确认授予节点。':'引擎已分配对应涂油节点，具体收益仍受机制覆盖限制。');
@@ -235,6 +272,7 @@ function summary(result){
  const a=result.audit28;
  if(!a)return;
  return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,本体属性:a.attributes,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
+  ...(a.enemies?{敌人防御:a.enemies,敌人防御口径:enemyScope}:{}),
   开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
 }
 module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};

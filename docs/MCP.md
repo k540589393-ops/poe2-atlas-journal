@@ -335,3 +335,20 @@
 - `basis.rows` 列出每段武器基数，顺序由 `strike`、`impact`、`wave` 表示旋风击、落钟、震波。`secondsPerUse` 是仅用武器攻速的旋风击动作时间，`bellAnimationSeconds` 是不含连击、冷却和帧取整的放置动作时间。
 - `comparison.rows` 中 `fixed` 固定分享等级，`extra` 假设分享未含节杖，`included` 假设分享已含原杖，`observed` 只比较两侧实填的同一种技能。`gains` 为每段基数变化，`index` 为对应等级下的旋风击指数变化，`replay` 为相同已知击中次数下的基数变化。三者均以百分比表示，不能相加。`uncertain` 表示有假设会改变指数的升降判断。
 - 联合试穿的 `samples[].levels` 为不同等级情景下整套的旋风击指数变化。主排序固定等级。对照假设有冲突时先核实对应等级。单次平均伤害由 `averageDamage` 单独提供，`dps` 未覆盖时不得反推。
+
+## 敌人防御与不同场景的换杖结果
+
+`squire_review` 的 `squire.staff` 可在原有字段旁加以下两项。省略两项仍计算 PoB 普通怪与标准首领，默认等级取角色等级与 85 的较小值。如无法读到角色等级，可显式指定。
+
+```json
+{
+  "targetLevel": 80,
+  "enemy": {"armour": 1300, "fire": 75, "cold": 40, "lightning": -15, "chaos": 0}
+}
+```
+
+`targetLevel` 在 1 至 85 之间。可选的 `enemy` 新增第三个独立对手，必须同时提供非负护甲和四种有效抗性。均取整数，护甲最多一千万，抗性在 -200 至 90 之间。不要把玩家校准的 `squire.map` 写到这里。
+
+`staff.context.targets` 列出场景。`rows[].comparison.rows[].vs` 按 `id` 对应 map、boss 和可选 custom。每个场景包含独立的 `gains` 和 `replay` 百分比。`flips` 列出同一等级假设中出现正负反转的攻击或回放规则。`sensitive` 表示至少出现一次反转。`unresolvedTarget` 表示存在无法计算的场景，缺值不算零。只有在场景、等级、武器和命中记录相同时才可比较。指数、PoB 玩家输出、实填最终均伤与此表不能相乘。
+
+PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的引擎读数。`base` 是配置值，`resist` 是通用抗性，`playerHit` 仅含支持的玩家技能的非暴击命中倍率。没有对应数据的字段省略，不能套给侍从。

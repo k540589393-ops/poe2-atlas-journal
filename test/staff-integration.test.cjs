@@ -425,3 +425,71 @@ test('技能关闭、等级不明、材料冲突、超过 40 级及缺少手套�
  }
  s.observed={bell:18};delete s.current;assert.throws(get,/现用节杖/)
 });
+
+test('同杖同等级按目标分段，旋风和震波反转，落钟不反转。AI、MCP 和普通表单一致',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ s.current=clip('命中值提高 10%').replace('297-506','390-410').replace('10-262','20-40');
+ s.candidates=[{text:s.current.replace('390-410','290-310').replace('20-40','110-130'),price:2,currency:'divine'}];
+ const result=report(p,input).staff,r=result.rows[0],d=r.comparison.rows[0];
+ assert.deepEqual(result.context.targets.map(x=>[x.id,x.level,x.armour,x.cold]),[['map',80,4803,0],['boss',80,4803,30]]);
+ assert.deepEqual(d.flips,['strike','wave']);
+ assert.equal(r.comparison.sensitive,true);assert.equal(r.needsCheck,true);
+ assert.ok(d.vs[0].gains.strike>5&&d.vs[1].gains.strike< -5);
+ assert.ok(d.vs.every(x=>x.gains.impact<0));
+ assert.deepEqual(facts(p,setup(p,input)).节杖对照.rows[0].comparison,r.comparison);
+ assert.deepEqual(callTool('squire_review',{profile:p,...input}).staff,result);
+ const vm=require('node:vm'),fs=require('node:fs');
+ const ui=vm.runInNewContext(fs.readFileSync(require.resolve('../staff-ui.js'),'utf8')+'\nstaffUI',{coinNames:{divine:'神圣石'},cleanText:String});
+ assert.match(ui.view(result),/换敌人后升降反转 · 旋风击、震波/);
+ const el=Object.fromEntries(['staffCurrent','staffItem0','staffItem1','staffItem2','staffCoin0','staffCoin1','staffCoin2','staffTargetLevel'].map(k=>[k,{value:''}]));
+ el.staffCurrent.value=s.current;el.staffTargetLevel.value='68';
+ const config=()=>ui.config(el,k=>el[k]?.value?Number(el[k].value):undefined);
+ el.staffEnemy_armour={value:'0'};
+ assert.throws(config,/填全/);
+ for(const k of ['fire','cold','lightning','chaos'])el['staffEnemy_'+k]={value:k==='cold'?'-25':'0'};
+ const cfg=config();assert.equal(cfg.enemy.armour,0);assert.equal(cfg.enemy.cold,-25);assert.equal(cfg.targetLevel,68);
+ assert.match(ui.panel(cfg),/staffEnemy_cold[^>]*value="-25"/);
+ s.candidates[0].price=18;
+ assert.equal(report(p,input).staff.rows[0].comparison,null)
+});
+
+test('敌人自定值、元素不分项、回放和预算互不污染',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ p.level=96;
+ s.candidates=[{text:clip().replace('闪电伤害: 10-262','元素伤害: 5-21, 11-223')}];
+ const read=()=>report(p,input).staff;
+ assert.equal(read().context.targets[0].level,85);
+ s.targetLevel=1;
+ s.enemy={armour:0,fire:-10,cold:30,lightning:0,chaos:0};
+ const log='0 击\n150 击\n300 击\n450 击\n600 钟 1 中\n700 敲 1 中';
+ input.squire.combat={replay:{durationMs:2000,log,damage:{strike:88888,impact:1,wave:2}}};
+ const r=read(),v=r.rows[0].comparison;
+ assert.equal(r.context.targets[0].armour,3);assert.equal(v.unresolvedTarget,true);
+ assert.ok(v.rows[0].vs[0].replay.every(x=>Number.isFinite(x.pct)));
+ const custom=v.rows[0].vs[2];assert.equal(custom.gains.strike,null);
+ assert.ok(custom.replay.every(x=>x.pct===null));
+ delete input.squire.combat.replay.damage;assert.deepEqual(read().rows[0].comparison,v);
+ s.enemy.cold=s.enemy.fire=0;
+ const next=read().rows[0].comparison;
+ assert.equal(next.unresolvedTarget,false);assert.ok(Number.isFinite(next.rows[0].vs[2].gains.strike));
+ assert.deepEqual(next.rows[0].index,v.rows[0].index);
+ assert.deepEqual(callTool('squire_review',{profile:p,...input}).staff,read());
+ for(const e of [{},{...s.enemy,alias:'untrusted'},{...s.enemy,cold:'0'},{...s.enemy,fire:91},{...s.enemy,armour:-1},{...s.enemy,chaos:-201}]){
+  s.enemy=e;assert.throws(read,/自定敌人/)
+ }
+ delete s.enemy;
+ for(const level of [0,86,1.3,'85']){s.targetLevel=level;assert.throws(read,/怪物等级/)}
+});
+
+test('PoB 固定版基准 · 先按类型取整再单次过甲，忽略非物理对护甲的影响',()=>{
+ const {prepare,hit}=require('../squire-targets.cjs'),[e,b]=prepare({},80);
+ const zero=[0,0],staff={physical:[282,480],untyped:[],fire:zero,cold:zero,lightning:zero,chaos:zero};
+ assert.ok(Math.abs(hit(staff,141,e)-283.853654942)<1e-8);
+ const v={...staff,lightning:[30,80],chaos:[10,20]};
+ assert.ok(Math.abs(hit(v,100,e)-hit(staff,100,e)-70)<1e-9);
+ assert.ok(Math.abs(hit(v,100,b)-hit(staff,100,b)-53.5)<1e-9);
+ assert.equal(hit({...staff,physical:[2,6]},100,e),1);
+ assert.equal(hit({...staff,physical:zero,untyped:[[1,1],[1,1]]},141,e),2);
+ assert.equal(hit(v,null,b),null);
+ assert.deepEqual(prepare({},undefined),[])
+});

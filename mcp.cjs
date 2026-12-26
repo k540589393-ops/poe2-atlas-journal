@@ -53,6 +53,7 @@ const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,
  replay:obj({durationMs:num(60000,500),log:text(8000,1),damage:obj(each(['strike','impact','wave'],num(1e9,0,'number')))},['durationMs','log'])},[]);
 const observed=obj({whirling:num(40,1),bell:num(40,1)},[]);
 const staff=obj({current:text(8192,1),observed,panel:obj(each(['str','dex','int'],num(100000)),[]),
+ targetLevel:num(85,1),enemy:obj({armour:num(1e7),...each(['fire','cold','lightning','chaos'],num(90,-200))}),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
  candidates:list(obj({text:text(8192,1),observed,currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
 const squire=obj({sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
@@ -69,7 +70,7 @@ const tools=[
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。targetLevel 指普通怪和标准首领等级，enemy 可另填敌方护甲和火冰电混生效抗性。vs 只对非暴击武器基数比较各段减伤，flips 为随敌人变化而正负反转的段，不能叠乘指数。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},

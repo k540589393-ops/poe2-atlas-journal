@@ -187,3 +187,12 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 - 静态基础值复用 `bell-data.cjs`、`simulation.cjs` 和[国服静态核对](../tools/verify-client/README.md)。对照 [PoB2 技能数据](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Data/Skills/act_int.lua)、[旋风击](https://poe2db.tw/us/Whirling_Assault)、[风雷钟](https://poe2db.tw/us/Tempest_Bell) 与[召唤侍从](https://poe2db.tw/us/Summon_Squire)。三段 1 至 40 级基础倍率按 stat set 分开核对。客户端与引擎均不能证明特定侍从已经继承某条词缀。
 - 运行 `node tools/probe-squire-bases.cjs` 对照 10 个合成样本。空天赋独立玩家、相同月光节杖与手套，核验武器读数、等级、攻速、命中、暴击及普通怪与首领两个场景。分别对照 18 级、18 级配 +3 攻击等级、21 级与震波品质。18 + 3 与 21 级对应输出相等。合成人物继承玩家模型的命中、暴击和等级，不能套用到侍从。与 `node tools/probe-native-squire.cjs` 的归属反例配套使用。
 - 国服扩展沿用[既有 EE2 适配](#国服市集)、查询标识及只读两批抽样限制。`test/trade-quote-window.test.cjs` 用内存响应覆盖首批失效和双条件秒伤漏查，未额外调用交易账号或登录接口。
+
+## 0.28.0 敌人模型与换杖交叉验证
+
+固定 [PoB2 v0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.28.0) 的 e149e23a，许可和署名见 [POB-NOTICE](../POB-NOTICE.txt)。继承[国服静态校验](../tools/verify-client/README.md)得到的技能倍率和授予来源。PoB 本体试穿和独立侍从换杖仍分开计算。
+
+- 0.28 驱动从主场景的敌方 ModDB 读取有来源的配置。按 [ConfigOptions](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/ConfigOptions.lua#L1996) 和 [CalcOffence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcOffence.lua#L845-L858) 核对通用抗性。非暴击的本体命中倍率直接读取该引擎的结果，不从面板反推。隔离测试见 `test/pob-enemies.test.cjs`。
+- 侍从无法在本体试穿中可靠复现。`squire-targets.cjs` 仅接入对手预设和普通武器击中的减伤，复用 [Misc.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Data/Misc.lua#L12) 的等级护甲表、[CalcDefence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcDefence.lua#L57-L65) 和 [CalcOffence 物减](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcOffence.lua#L4591-L4608)。未模拟负护甲、抗性反转、暴击与其他攻击增幅叠加。预设为明确建模假设，驱动回读时则保留无来源字段的缺失状态。
+- `node tools/probe-squire-enemies.cjs` 在隔离副本核对 1 至 85 级共 170 组预设、20 个普通命中和 11 个独立对照。探针先分开计算普通和暴击再加权，对照上游独立玩家模型，再核对适配层的普通命中。该探针使用合成角色，不能证明玩家和侍从共享属性。
+- 市集延用原有 EE2 适配和官方查询批次。1.5.2 扩展只为抽查过但未确认的挂单补充编号。跨槽位重复返回按编号、价格、币种、指纹去重并作废过时记录。`test/trade-quote-window.test.cjs` 通过合成网络回放检查，不新增第三方依赖。实际自然下架与临时改价尚待国服验证。

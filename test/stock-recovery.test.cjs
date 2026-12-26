@@ -126,7 +126,7 @@ test('不同组合分别缺一件时可保留交叉复核通过的部位，并�
 
 test('左右戒搜索出现相同编号时，复核只保留实际验证的报价和部位',async()=>{
  const {card,retry}=await prepare(['Ring2','Ring','Belt'],[
-  [row('ringOK','chaos')],[row('ringOK','chaos',2,95),row('second','chaos')],[row('beltOld','chaos')]
+  [row('ringOK','chaos')],[row('ringOK','chaos'),row('second','chaos')],[row('beltOld','chaos')]
  ],{...pair(0,2),choices:[{id:0},{id:2},{id:3}]},['beltOld']);
  assert.deepEqual(retry.queries.map(q=>q.slot),['Belt']);
  const result=await replace(card,retry,async()=>({...pair(0,1),choices:[{id:0},{id:1},{id:2}]}),[row('newbelt','chaos')]);

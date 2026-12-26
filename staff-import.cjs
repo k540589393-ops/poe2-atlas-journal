@@ -132,6 +132,7 @@ function parseStaff(text){
  const {current:dps,aps}=weaponAudit({lines:panel},'dps',0);
  check(dps>=0.01&&dps<=1e6,panelError);
  for(const k of Object.values(damageTypes))ranges[k]??=[0,0];
- return {name,base,rarity,states:[...states],...parseRequirements(reqText,warnings),sockets,aps,crit,...ranges,dps,mods,warnings}
+ const untypedRanges=ranges.untyped[1]?allElements.map(r=>r.split('-').map(Number)):[];
+ return {name,base,rarity,states:[...states],...parseRequirements(reqText,warnings),sockets,aps,crit,...ranges,...(untypedRanges.length?{untypedRanges}:{}),dps,mods,warnings}
 }
 module.exports={parseStaff};

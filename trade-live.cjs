@@ -110,15 +110,43 @@ function buildQueries(ctx,answer){
  return queries
 }
 function candidates(ctx,queries,batches){
+ return readQuotes(ctx,queries,batches).pool
+}
+const sameQuote=(a,b)=>a.price===b.price&&a.currency===b.currency&&a.fingerprint===b.fingerprint;
+function readQuotes(ctx,queries,batches){
  check(Array.isArray(batches)&&batches.length===queries.length,'市集返回不完整，已停止。');
- const pool=[],seen=new Set();
+ const unconfirmed=new Map(),observed=new Map();
  for(const [i,batch] of batches.entries()){
-  const q=queries[i];
   check(batch?.status!==429&&!batch?.rateLimited&&!batch?.retryAfter,'市集限流，已停止查询，请按市集提示稍后重试。');
   check(!batch?.error&&!batch?.failed&&batch?.ok!==false&&(batch?.status==null||batch.status===200),'市集查询失败，未把失败记录视为缺货。');
   check(typeof batch?.queryId==='string'&&/^[\w-]{1,128}$/.test(batch.queryId)&&Array.isArray(batch.items)&&batch.items.length<=8,'市集返回数据格式有误。');
+  // Preserve the last failed observation across overlapping searches
+  // (both rings may return the same listing). A later valid quote can
+  // still be considered at its own price with its own fingerprint.
+  if(batch.unconfirmed!==undefined){
+   const ids=batch.unconfirmed;
+   check(Array.isArray(ids)&&Number.isSafeInteger(batch.inspected)&&batch.inspected<=16&&
+    ids.length+batch.items.length===batch.inspected&&new Set(ids).size===ids.length&&
+    ids.every(id=>typeof id==='string'&&/^[\w-]{6,160}$/.test(id)&&!batch.items.some(it=>it?.id===id)),
+    '市集未确认报价记录不完整，请重新查询。');
+   for(const id of ids)unconfirmed.set(id,i)
+  }
+  for(const it of batch.items){
+   if(typeof it?.id!=='string')continue;
+   const prev=observed.get(it.id);
+   // A later price, currency or item supersedes *all* earlier slots.
+   // In a single response there is no order to resolve a conflict.
+   if(it.gone)unconfirmed.set(it.id,i);
+   else if(prev&&!sameQuote(prev.item,it))unconfirmed.set(it.id,prev.index===i?i:i-1);
+   observed.set(it.id,{index:i,item:it})
+  }
+ }
+ const pool=[],seen=new Set();
+ for(const [i,batch] of batches.entries()){
+  const q=queries[i];
   for(const it of batch.items){
    if(!plain(it)||!Number.isFinite(it.price)||it.price<0.001||it.price>q.price||it.currency!==q.currency||typeof it.id!=='string'||!/^[\w-]{6,160}$/.test(it.id))continue;
+   if(unconfirmed.get(it.id)>=i)continue;
    const key=q.slot+'|'+it.id;
    if(seen.has(key))continue;
    const audit=market.panel.inspect(it.weapon,market.panel.rule(q.query,q.panelMin));
@@ -136,7 +164,7 @@ function candidates(ctx,queries,batches){
    pool.push({...item,id:pool.length,listing:it.id,queryId:batch.queryId,price:it.price,currency:it.currency,values:Object.fromEntries(Object.entries(values).filter(([,n])=>n))})
   }
  }
- return pool
+ return {pool,unconfirmed,observed}
 }
 function verify(ctx,queries,pool,answer,cache,joint){
  const {facts,limits,stats,target,r,allowed}=ctx,used=new Set(),paid={},items=[];
@@ -412,12 +440,23 @@ async function live(card,input,call=runStructured){
   state.ctx.checkEvidence?.();
   if(state.selection)return await recover(state,input.batches);
   const {ctx,queries}=state;
-  const fresh=candidates(ctx,queries,input.batches).filter(it=>!state.lost||(!state.lost.has(it.listing)&&it.fingerprint));
-  let kept=(state.kept||[]).filter(it=>!fresh.some(x=>x.slot===it.slot&&x.listing===it.listing));
+  const quotes=readQuotes(ctx,queries,input.batches);
+  const fresh=quotes.pool.filter(it=>!state.lost||(!state.lost.has(it.listing)&&it.fingerprint));
+  let kept=(state.kept||[]).filter(it=>{
+   if(quotes.unconfirmed.has(it.listing))return false;
+   if(!quotes.observed.has(it.listing))return true;
+   // Only a verified equal quote on the opposite slot can coexist.
+   // Same-slot updates replace the row, including the search identifier.
+   const updates=fresh.filter(x=>x.listing===it.listing);
+   return updates.length>0&&updates.every(x=>x.slot!==it.slot&&sameQuote(x,it))
+  });
   if(state.kitRetry){
-   // A returned quote supersedes the old one even if it now fails a check.
-   const replaced=new Set(input.batches.flatMap(b=>b.items.map(it=>it?.id)));
-   kept=kept.filter(it=>!replaced.has(it.listing));
+   for(const [i,b] of input.batches.entries()){
+    if(b.unconfirmed!==undefined||!(b.inspected>b.items.length))continue;
+    const q=queries[i];
+    check(!kept.some(it=>it.slot===q.slot&&it.currency===q.currency),
+     '补查时存在未确认的报价，请重新加载 1.5.2 或更新版市集扩展并刷新官方页面。')
+   }
    // kit-lab bounds the cross product at 27^3. Reserve room for all new
    // rows, then retain the cheapest previous rows per currency in turns.
    kept=[...new Set(kept.map(x=>x.slot))].flatMap(slot=>{
@@ -429,7 +468,8 @@ async function live(card,input,call=runStructured){
   }
   const pool=[...kept,...fresh];
   pool.forEach((it,i)=>{it.id=i});
-  const absent=ctx.allowed.filter(g=>queries.some(q=>q.slot===g.slot)&&!pool.some(i=>i.slot===g.slot));
+  const filtersUsed=state.original||queries;
+  const absent=ctx.allowed.filter(g=>filtersUsed.some(q=>q.slot===g.slot)&&!pool.some(i=>i.slot===g.slot));
   if(absent.length&&state.relax){
    // Retry a complete empty search or a sample of confirmed panel misses.
    const retry=[];
@@ -453,7 +493,6 @@ async function live(card,input,call=runStructured){
    check(!card.failed&&card.archive.hash===hash,'角色已变化或同步失败，请重新同步。');
    check(Date.now()-state.at<planTTL,'查询已过期，请重新联查。')
   };
-  const filtersUsed=state.original||queries;
   const examples=state.relax?new Map():null;
   const exam=await evaluate(ctx,filtersUsed,pool,freshState,examples);
   const {samples,summary}=exam.report;

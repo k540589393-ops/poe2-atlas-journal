@@ -62,7 +62,7 @@ function staticCaps(p,set,jewels){
 }
 function setup(p,input={}){
  const s=strategy(p,input.strategy),x=input.squire||{},environment=sim.options(x.environment);
- const staff=staffLab.prepare(input,s);
+ const staff=staffLab.prepare(input,s,p.level);
  check(!staff?.current||x.weapon==null,'已有节杖原文，请清空旧的三项手填面板，避免重复。');
  check(x.quality==null||Number.isInteger(x.quality)&&x.quality>=0&&x.quality<=100,'请核对召唤侍从本身的普通品质。');
  const staffs=p.gear.filter(g=>/^Weapon2?$/.test(g.slot)&&/权杖|短杖/.test(g.kind||g.base));

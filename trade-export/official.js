@@ -103,10 +103,22 @@
     const page=ids.slice(start,start+8);
     const rows=await request('fetch/'+page.join(',')+'?query='+data.id);
     batch.inspected+=page.length;
+    // Exact duplicates count once. A conflicting price, item or availability
+    // in the same response is ambiguous regardless of record order.
+    const found=new Map();
     for(const entry of rows.result){
+     const id=entry?.id;
+     if(!page.includes(id)||found.get(id)===null)continue;
      const item=entry?.item,posted=entry?.listing?.price;
-     if(entry?.gone||!item||!posted||!page.includes(entry.id)||batch.items.some(x=>x.id===entry.id)||posted.currency!==currency||!Number.isFinite(posted.amount)||!(posted.amount>0&&posted.amount<=price))continue;
-     const candidate={id:entry.id,price:posted.amount,currency,...await project(item)};
+     if(entry.gone||!item||posted?.currency!==currency||!Number.isFinite(posted.amount)||!(posted.amount>0&&posted.amount<=price)){
+      found.set(id,null);continue
+     }
+     const old=found.get(id),candidate={id,price:posted.amount,currency,...await project(item)};
+     found.set(id,old&&(old.price!==candidate.price||old.fingerprint!==candidate.fingerprint)?null:candidate)
+    }
+    for(const id of page){
+     const candidate=found.get(id);
+     if(!candidate)continue;
      batch.items.push(candidate);
      const audit=atlasWeaponPanel.inspect(candidate.weapon,rule);
      if(audit?.reason)rejected.push(candidate);else passed.push(candidate)
@@ -120,6 +132,11 @@
     const keep=new Set([...passed,...rejected].slice(0,8));
     batch.items=batch.items.filter(it=>keep.has(it))
    }
+   // A retry may revisit a listing which disappeared, changed currency or
+   // exceeded the cap. Its old price must not survive merely because the
+   // filtered response no longer contains a quote. No seller data is sent.
+   const unconfirmed=ids.slice(0,batch.inspected).filter(id=>!batch.items.some(it=>it.id===id));
+   if(unconfirmed.length)batch.unconfirmed=unconfirmed
   }
   return {batches}
  }
