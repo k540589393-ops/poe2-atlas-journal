@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto'),rules=require('./rules.js'),market=require('./market-core.js');
 const {payload}=require('./ai.cjs');
-const {checkRequirements,sequence:swapSequence}=require('./squire-sequence.cjs');
+const {checkRequirements,sequence:swapSequence,attributeModel}=require('./squire-sequence.cjs');
 const knight=require('./squire.cjs');
 const lab=require('./kit-lab.cjs');
 async function runStructured(prompt,schema,revision){
@@ -48,7 +48,9 @@ function context(p,input,joint=false){
  const data=payload(p,input),s=data.构筑任务,limits=budget(input);
  const r=rules(p,()=>({strategy:s}));
  const c=data.旋风击侍从&&s.mode==='improve'?knight.setup(p,input):null;
- const {allowed,group}=market.liveGear(p,r,c?.locked||s.locked);
+ const {allowed:open,group}=market.liveGear(p,r,c?.locked||s.locked);
+ const model=attributeModel(p,group,c,r);
+ const allowed=model?.keepAmulet?open.filter(g=>g.slot!=='Amulet'):open;
  if(c)for(const g of r.marketGear()){
   if(g.empty&&['Ring','Ring2','Belt'].includes(g.slot)&&!c.locked.includes(g.slot))allowed.push(g)
  }
@@ -74,7 +76,21 @@ function context(p,input,joint=false){
   }
  }
  const flat=Object.fromEntries(['str','dex','int'].map(k=>[k,(data.天赋试算?.[k]?.假设节点变化||0)*5]));
- return {r,allowed,facts,limits,stats,target,desired,p,c,flat,league:input.league}
+ if(model){
+  Object.assign(stats,model.project(flat));
+  if(facts.旋风击侍从){
+   if(model.bySet[group])facts.旋风击侍从.固定属性净变化增幅百分比=model.bySet[group];
+   else delete facts.旋风击侍从.固定属性净变化增幅百分比
+  }
+  facts.净属性变化={各组固定增幅百分比:model.bySet,保留属性涂油项链:model.keepAmulet,
+   说明:'对装备和天赋平值净变化合计后按增幅向下取整，不重复放大面板。自动组在同一已知面板上取保守变化，切组后的真实面板需游戏核对。'};
+  for(const [k,point] of Object.entries(facts.天赋试算||{})){
+   point.试算值=stats[k];
+   point.目标差额=Math.max(0,target[k]-stats[k]);
+   point.低于当前装备技能要求=Math.max(0,facts.已识别需求[k]-stats[k])
+  }
+ }
+ return {r,allowed,facts,limits,stats,target,desired,p,c,flat,project:model?.project,league:input.league}
 }
 function effective(ctx,g){
  const v=ctx.r.itemValues(g);
@@ -188,7 +204,8 @@ function verify(ctx,queries,pool,answer,cache,joint){
  for(const k of Object.keys(paid))paid[k]/=1000;
  const requirementsInUse=cache?.requirements||r.activeRequirements();
  const flat=Object.fromEntries(['str','dex','int'].map(k=>[k,after[k]-stats[k]+(ctx.flat?.[k]||0)]));
- if(ctx.c)Object.assign(after,knight.attributes(ctx.p,flat,ctx.c));
+ if(ctx.project)Object.assign(after,ctx.project(flat));
+ else if(ctx.c)Object.assign(after,knight.attributes(ctx.p,flat,ctx.c));
  checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat,joint?.choice);
  const sequence=swapSequence(ctx,requirementsInUse,items,cache,joint?.choice);
  const missing={},goals={...target,...ctx.desired};
@@ -326,7 +343,8 @@ function direction(ctx,items,cause){
   for(const g of reqs){
    if(!g.req[k])continue;
    const v=delta(k)-Math.max(0,g.values?.[k]||0);
-   const available=ctx.c?knight.attributes(ctx.p,{[k]:v+ctx.flat[k]},ctx.c)[k]:ctx.stats[k]+v;
+   const raw={[k]:v+ctx.flat[k]};
+   const available=ctx.project?ctx.project(raw)[k]:ctx.c?knight.attributes(ctx.p,raw,ctx.c)[k]:ctx.stats[k]+v;
    const n=g.req[k]-available;
    if(n>0&&n>(deficit[k]||0))deficit[k]=n
   }

@@ -79,6 +79,48 @@ local function enemyDefense28(scene,skill,output,result)
  end
  return {level=num(env.enemyLevel),base=next(base) and base,resist=next(resist) and resist,playerHit=next(hit) and hit}
 end
+
+-- CalcTriggers.isTriggered and isUseSource distinguish a triggerable
+-- player skill (e.g. Spark) from a trigger, proxy or socketed meta spell.
+local function indirect28(skill,output)
+ local types,data=skill.skillTypes or {},skill.skillData or {}
+ if types[SkillType.UsedByProxy] or types[SkillType.OtherThingUsesSkill] or types[SkillType.InbuiltTrigger] or
+  types[SkillType.Triggered] or data.triggeredByUnique or data.triggered or data.triggeredOnDeath or
+  data.triggerSourceUUID or output.SkillTriggerRate or skill.activeEffect.grantedEffect.triggered or
+  safeget(skill,"activeEffect","srcInstance","triggered") then return true end
+ for _,gem in ipairs(safeget(skill,"socketGroup","gemList") or {}) do
+  if gem.enabled and safeget(gem,"gemData","grantedEffect","skillTypes",SkillType.Meta) then return true end
+ end
+ return false
+end
+local function playerHitStats28(scene,skill,flags,output,result)
+ local env=build.calcsTab.mainEnv
+ local types=skill.skillTypes
+ if result.unsupported or result.squireGroup or output.Minion or skill.actor~=env.player or not env.mode_effective or
+  env.mode~="MAIN" or env.configInput.enemyIsBoss~=scene or not flags.hit or flags.fakeHit or flags.monsterExplode or
+  not types or not types[SkillType.Hit] or types[SkillType.Minion] or types[SkillType.Meta] then return nil end
+ if not ((result.dps and result.dps>0) or (result.averageDamage and result.averageDamage>0)) then return nil end
+ -- CalcOffence combines HitChance and CritChance in different ways for
+ -- dual wield. A spell's AccuracyHitChance is a placeholder, even if
+ -- Accuracy is populated. Read each actual damage pass and nothing else.
+ local function pass(s)
+  if not s or not num(s.AverageHit) or s.AverageHit<=0 or not num(s.HitChance) then return nil end
+  local r={hitChance=s.HitChance,enemyBlockChance=num(s.enemyBlockChance),
+   preEffectiveCritChance=num(s.PreEffectiveCritChance),critChance=num(s.CritChance)}
+  if r.critChance and r.critChance>0 then r.critMultiplier=num(s.CritMultiplier) end
+  if flags.attack then r.accuracy=num(s.Accuracy) r.accuracyHitChance=num(s.AccuracyHitChance) end
+  return r
+ end
+ if flags.attack and not flags.spell and types[SkillType.Attack] then
+  local main=flags.weapon1Attack and pass(output.MainHand) or nil
+  local off=flags.weapon2Attack and pass(output.OffHand) or nil
+  if (flags.weapon1Attack and not main) or (flags.weapon2Attack and not off) or not (main or off) then return nil end
+  return {kind="attack",main=main,off=off}
+ elseif flags.spell and not flags.attack and types[SkillType.Spell] then
+  local spell=pass(output)
+  if spell then return {kind="spell",spell=spell} end
+ end
+end
 `;
 function driver28(oldDriverText,perform){
  const code=typeof oldDriverText==='string'?oldDriverText.replaceAll('\r\n','\n'):'';
@@ -104,7 +146,7 @@ function driver28(oldDriverText,perform){
   .replace('if not unsupported then result.dps=stats.offense.CombinedDPS end',()=>
    'local data28=skill.skillData\n'+
    '  local flags28=safeget(skill,"activeEffect","statSet","skillFlags") or {}\n'+
-   '  if not data28 or data28.triggered or flags28.triggered or flags28.disable or flags28.minion or flags28.totem or flags28.mine or flags28.trap then result.unsupported=true end\n'+
+   '  if not data28 or indirect28(skill,output) or flags28.triggered or flags28.disable or flags28.minion or flags28.totem or flags28.mine or flags28.trap then result.unsupported=true end\n'+
    '  if not result.unsupported then\n'+
    '   result.showAverage=data28.showAverage and true or false\n'+
    // Bell placement cooldown cannot stand in for the actual striking rate.
@@ -114,7 +156,8 @@ function driver28(oldDriverText,perform){
    '   elseif result.showAverage then result.averageDamage=num(output.AverageDamage)\n'+
    '   else result.dps=num(stats.offense.CombinedDPS) end\n'+
    '  end\n'+
-   '  result.enemyDefense=enemyDefense28(enemy,skill,output,result)')
+   '  result.enemyDefense=enemyDefense28(enemy,skill,output,result)\n'+
+   '  result.playerHitStats=playerHitStats28(enemy,skill,flags28,output,result)')
   // CalcPerform emits a zero String marker but no number for a zero requirement.
   .replace(/num\(output\.Req(Str|Dex|Int)\)/g,'(num(output.Req$1) or (output.Req$1String==0 and 0 or nil))')
   .replace('levelRequirements=levelRequirements(),','levelRequirements=levelRequirements(), owners=owners28(output), squireGroup=isSquire28(sg) or nil,')
@@ -128,7 +171,8 @@ function driver28(oldDriverText,perform){
    'applied=0, supports=supports,upgrade=upgrade, hasCustomMods=hadMods');
  if(patched.includes('data.questRewards')||!patched.includes('questNodes=questNodes')||!patched.includes('hasCustomMods=hadMods')||
   !patched.includes('owners=owners28(output)')||!patched.includes('local unsupported = isSquire28(sg)')||!patched.includes('Process attribute requirements')||
-  !patched.includes('result.averageDamage=num(output.AverageDamage)')||!patched.includes('result.enemyDefense=enemyDefense28('))
+  !patched.includes('result.averageDamage=num(output.AverageDamage)')||!patched.includes('result.enemyDefense=enemyDefense28(')||
+  !patched.includes('result.playerHitStats=playerHitStats28('))
   throw Error('PoB2 v0.28.0 适配器构建失败。');
  return patched
 }

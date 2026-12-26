@@ -48,6 +48,41 @@ function enemyDefenseText(enemies,fmt){
  return ['敌人防御 · PoB2 模拟。通用抗性已计减抗与上限，未计技能穿透。缺项未知。',...rows,
   ...(hits?['命中倍率包含减伤与易伤，已计入本体伤害。不要重复套用或用于侍从。']:[])]
 }
+function playerHitText(hits,fmt){
+ if(!hits)return [];
+ const rows=[],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ function add(label,data){
+  if(!data)return;
+  for(const [key,title] of [['main','主手'],['off','副手'],['spell','法术']]){
+   const h=data[key];
+   if(!h)continue;
+   const parts=[];
+   if(Number.isFinite(h.accuracy))parts.push('命中值 '+fmt(h.accuracy));
+   if(h.enemyBlockChance>0){
+    if(Number.isFinite(h.accuracyHitChance))parts.push('格挡前命中 '+fmt(h.accuracyHitChance)+'%');
+    parts.push('敌方格挡 '+fmt(h.enemyBlockChance)+'%')
+   }
+   parts.push((h.enemyBlockChance>0?'格挡后命中 ':'命中率 ')+fmt(h.hitChance)+'%');
+   if(Number.isFinite(h.critChance)){
+    if(Number.isFinite(h.preEffectiveCritChance)&&fmt(h.preEffectiveCritChance)!==fmt(h.critChance))
+     parts.push('初判暴击 '+fmt(h.preEffectiveCritChance)+'%');
+    parts.push('有效暴击 '+fmt(h.critChance)+'%')
+   }
+   if(Number.isFinite(h.critMultiplier))parts.push('暴击伤害 '+fmt(h.critMultiplier)+' 倍');
+   rows.push(label+' · '+title+'　'+parts.join('　'))
+  }
+ }
+ const both=['before','after'].every(k=>same(hits[k]?.map,hits[k]?.boss));
+ const scenes=both?[['map','普通怪与标准首领']]:[['map','普通怪'],['boss','标准首领']];
+ for(const [key,name] of scenes){
+  const a=hits.before?.[key],b=hits.after?.[key];
+  if(same(a,b))add(name,a);
+  else{add(name+' · 改前',a);add(name+' · 改后',b)}
+ }
+ if(!rows.length)return [];
+ return ['本体命中与暴击 · PoB2 模拟',...rows,
+  '有效暴击按已命中的攻击或法术计算，已计入伤害。无法由此推断实战命中次数、触发频率或侍从暴击。']
+}
 function currentPobKey(){
  return linkedPob&&linkedPob.id===identity&&linkedPob.hash===hash?linkedPob.key:undefined
 }
@@ -624,6 +659,7 @@ async function runPobTrial(event){
    if(a.tree?.unconfirmed)rows.push('还有 '+a.tree.unconfirmed+' 条涂油未确认生效，暂不据此判断收益。');
    rows.push(...attributeText(a.attributes,base,r.after.map));
    rows.push(...enemyDefenseText(a.enemies,fmt));
+   rows.push(...playerHitText(a.hits,fmt));
    if(a.banner){
     rows.push('战旗条件对照 · 火 / 冰 / 电。常驻效果用放置条件单独模拟，只看抗性。');
     const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');

@@ -30,10 +30,15 @@ function modsFromLines(lines,typed){
    const m=/^(.+?)(提高|降低)(\d{1,4}(?:\.\d+)?)%$/.exec(t);
    const key=m&&forms.get(m[1]);
    if(key){mods[key]+=Number(m[3])*(m[2]==='提高'?1:-1);continue}
-   const flat=/^在场的友军附加(\d{1,5})(?:-|–|至)(\d{1,5})攻击(?:物理|闪电|冰霜|火焰|混沌)伤害$/.exec(t);
+   const flat=/^在场的友军附加(\d{1,5})(?:-|–|至)(\d{1,5})攻击(物理|闪电|冰霜|火焰|混沌)伤害$/.exec(t);
    if(flat&&+flat[2]>=+flat[1]){
     const value=(+flat[1]+ +flat[2])/2;
     mods.allyFlat+=value;
+    if(typed){
+     const key={物理:'physical',闪电:'lightning',冰霜:'cold',火焰:'fire',混沌:'chaos'}[flat[3]];
+     const range=((typed.ranges??={})[key]??=[0,0]);
+     range[0]+=Number(flat[1]);range[1]+=Number(flat[2])
+    }
     if(typed&&/攻击(?:火焰|冰霜|闪电)伤害$/.test(t))typed.elemental=(typed.elemental||0)+value;
     continue
    }

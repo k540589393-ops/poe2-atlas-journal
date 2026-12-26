@@ -10,6 +10,7 @@ const sim=require('./simulation.cjs');
 const {squireAttributes}=require('./squire-attributes.cjs');
 const combat=require('./squire-combat.cjs');
 const staffLab=require('./staff-lab.cjs');
+const expectation=require('./squire-expectation.cjs');
 const guide='https://docs.qq.com/doc/DWlVoeVNLa09UcFln';
 const elements=['fire','ice','light'],rings=['Ring','Ring2'];
 const expected=['旋风击','风雷钟','元素军械 II','沃拉娜的围城','狂噬 II'];
@@ -157,6 +158,10 @@ function totals(p,c,items=[],cache,typed){
   const split={};
   const part=cache?.get(g.mods)||modsFromLines(g.mods,split);
   if(typed)typed.elemental+=(split.elemental||0)*copies(p,slot);
+  if(typed)for(const [k,r] of Object.entries(split.ranges||{})){
+   const range=(typed.ranges[k]??=[0,0]);
+   for(const i of [0,1])range[i]+=r[i]*copies(p,slot)
+  }
   cache?.set(g.mods,part);
   for(let n=0;n<copies(p,slot);n++)for(const key in total){
    if(key==='ignored')total.ignored.push(...part.ignored);
@@ -169,8 +174,8 @@ const offenseKeys=['minionDamage','minionSpeed','minionCrit','allyDamage','allyS
 const combine=(terms,tree)=>Object.fromEntries(Object.entries(terms).map(([k,v])=>[k,k==='ignored'?[...v,...(tree.mods?.ignored||[])]:v+(tree.mods?.[k]||0)]));
 const banner=x=>x.resist.permanent&&x.tree.banner?.allies?x.tree.banner.effects:{};
 function attackContext(p,c,items=[]){
- const typed={elemental:0},mods=combine(totals(p,c,items,null,typed),c.tree);
- return {mods,elementalFlat:typed.elemental,banner:banner(c)}
+ const typed={elemental:0,ranges:{}},mods=combine(totals(p,c,items,null,typed),c.tree);
+ return {mods,elementalFlat:typed.elemental,allyRanges:typed.ranges,banner:banner(c)}
 }
 function staffReview(p,c,feed){
  return staffLab.study(c,attackContext(p,c),feed)
@@ -247,6 +252,7 @@ function facts(p,c){
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
   天赋与涂油:c.tree,珠宝:c.basis.jewels,精魂基础值:c.basis.spirit,来源核对:c.basis.ledger,已识别辅助颜色:c.basis.counts,固定属性净变化增幅百分比:c.rates,
+  侍从命中参照:expectation.goals(c.staff,p.level),
   ...(c.staff?{节杖对照:staffLab.summary(staffReview(p,c))}:{}),
   ...(c.sceptre?{仅试换本体权杖:trialReport(p,{},structuredClone(c),{}).sceptre}:{}),
   限制:'已计映射。召唤暴击率提高不是最终暴击率。友军抗性不算本体。侍从独立装备只以另行提供的资料为准，禁止用本体或节杖面板冒充实战总 DPS。'}
@@ -322,6 +328,7 @@ function trialReport(p,input,c,limits){
  const sceptre=c.sceptre&&require('./sceptre-lab.cjs').audit(p,c,r,trial,next,{attrs,unmet,resistance,risk,output,net});
  return {guide,set:c.set,copy:c.copy,locked:c.locked,skills:c.skills,flags:c.flags,leader:c.leader,notes:c.notes,gemFan:c.gemFan,queries,basis:c.basis,tree:next.tree,rates:c.rates,
   ...(sceptre?{sceptre}:{}),
+  hitGoals:expectation.goals(c.staff,p.level),
   ...(c.staff?{staff:staffReview(p,c)}:{}),
   trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,combat:c.combat,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }

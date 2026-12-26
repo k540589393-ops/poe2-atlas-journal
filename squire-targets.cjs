@@ -1,7 +1,7 @@
 'use strict';
 // Pinned PoB2 0.28.0 e149e23, MIT (POB-NOTICE.txt). Data/Misc.lua
-// monsterArmourTable, ConfigOptions.lua None/Boss, CalcDefence.lua
-// armourReductionF and CalcOffence.lua. Assumes a normal landed hit.
+// monsterArmourTable/monsterEvasionTable, ConfigOptions.lua None/Boss,
+// CalcDefence.lua hitChance/armourReductionF and CalcOffence.lua.
 // The Squire actor is unavailable in the upstream time model.
 const armourByLevel=[
  3,6,8,10,13,16,19,22,26,30,34,39,43,49,54,60,67,73,81,89,97,106,116,126,
@@ -9,6 +9,13 @@ const armourByLevel=[
  547,585,624,666,711,758,808,861,917,976,1039,1105,1176,1250,1329,1412,1500,
  1594,1692,1796,1906,2023,2146,2276,2413,2558,2712,2874,3044,3225,3416,3617,
  3829,4053,4290,4540,4803,5081,5375,5684,6011,6355
+];
+const evasionByLevel=[
+ 24,30,36,43,49,56,63,70,77,84,91,98,105,113,120,128,136,144,152,160,
+ 168,176,185,193,202,211,220,229,238,247,257,266,276,286,296,306,316,326,337,347,
+ 358,369,380,391,403,414,426,438,449,462,474,486,499,511,524,537,551,564,578,591,
+ 605,619,634,648,663,677,692,708,723,738,754,770,786,803,819,836,853,870,887,905,
+ 923,941,959,977,996
 ];
 const elements=['fire','cold','lightning','chaos'];
 const keys=['armour',...elements];
@@ -20,7 +27,7 @@ function prepare(raw,playerLevel){
  const list=[];
  if(level!=null){
   check(Number.isInteger(level)&&level>=1&&level<=85,'对照怪物等级请填 1 至 85 的整数。');
-  const base={level,armour:armourByLevel[level-1],chaos:0};
+  const base={level,armour:armourByLevel[level-1],evasion:evasionByLevel[level-1],chaos:0};
   for(const id of ['map','boss']){
    const resist=id==='map'?0:30;
    list.push({id,...base,fire:resist,cold:resist,lightning:resist})
@@ -36,8 +43,9 @@ function prepare(raw,playerLevel){
  }
  return list
 }
-function hit(ranges,factor,target){
- if(!Number.isFinite(factor)||factor<=0)return null;
+function hit(ranges,factor,target,multiplier=1){
+ if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(multiplier)||multiplier<1)return null;
+ if(!Array.isArray(ranges?.untyped)||!keys.every(k=>Number.isFinite(target?.[k]))||target.armour<0)return null;
  const {armour,fire,cold,lightning}=target;
  // Mixed unnamed elemental damage is usable only when all three
  // multipliers are identical. Never assume that a coloured line is fire.
@@ -45,11 +53,32 @@ function hit(ranges,factor,target){
  const scale=factor/100;
  // The PoB hit pass rounds each endpoint per damage type before
  // computing the mean. Rounding a combined elemental roll can differ.
- const mean=([lo,hi])=>(Math.floor(lo*scale+.5)+Math.floor(hi*scale+.5))/2;
+ // Apply crit to the rounded endpoints, then mitigate the larger hit.
+ const mean=r=>Array.isArray(r)&&r.length===2&&Number.isFinite(r[0])&&Number.isFinite(r[1])&&r[0]>=0&&r[0]<=r[1]?
+  (Math.floor(r[0]*scale+.5)+Math.floor(r[1]*scale+.5))/2*multiplier:NaN;
  const physical=mean(ranges.physical);
  const reduction=physical?Math.min(.75,armour/(armour+10*physical)):0;
  let total=physical*(1-reduction)+ranges.untyped.reduce((n,r)=>n+mean(r),0)*(1-fire/100);
  for(const k of elements)total+=mean(ranges[k])*(1-target[k]/100);
  return Number.isFinite(total)?total:null
 }
-module.exports={prepare,hit};
+// Effective accuracy already includes any distance adjustment. A skill
+// which cannot be evaded should use 100 directly, outside this formula.
+function accuracyChance(accuracy,evasion){
+ if(!Number.isFinite(accuracy)||!Number.isFinite(evasion)||accuracy<0||evasion<0||(!accuracy&&!evasion))return null;
+ const chance=accuracy*1.25/(accuracy+evasion*.3)*100;
+ return Number.isFinite(chance)?Math.max(5,Math.min(100,Math.round(chance))):null
+}
+// No block, lucky rolls or special crit rules. PoB confirms a rolled
+// critical with accuracy. Failure leaves an ordinary landed hit. Only
+// attempts (not an observed count of landed hits) pay for misses as well.
+function expected(ranges,factor,target,options){
+ const {chance,crit,multiplier}=options||{};
+ if(![chance,crit].every(n=>Number.isFinite(n)&&n>=0&&n<=100)||!Number.isFinite(multiplier)||multiplier<1)return null;
+ const normal=hit(ranges,factor,target),critical=hit(ranges,factor,target,multiplier);
+ if(normal==null||critical==null)return null;
+ const critEffective=crit*chance/100,p=critEffective/100;
+ const onHit=normal*(1-p)+critical*p,perAttempt=onHit*(chance/100);
+ return Number.isFinite(onHit)?{normal,critical,critEffective,onHit,perAttempt}:null
+}
+module.exports={prepare,hit,accuracyChance,expected};

@@ -6,7 +6,7 @@ const {weaponRules}=require('./squire-weapon-rules.cjs');
 const {compareSquireOutput,coverage}=require('./squire-output.cjs');
 const {supportData}=require('./bell-data.cjs');
 const hits=require('./squire-hits.cjs');
-const targets=require('./squire-targets.cjs');
+const expectation=require('./squire-expectation.cjs');
 const own=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
 const check=(ok,msg)=>{if(!ok)throw Object.assign(Error(msg),{publicMessage:msg})};
 const currencies=['divine','exalted','chaos'];
@@ -35,6 +35,8 @@ function prepare(input,strategy,playerLevel){
  const current=raw.current==null?null:parseStaff(raw.current);
  check(current||raw.observed==null,'填写当前侍从技能等级时请同时粘贴现用节杖。');
  if(current)current.observed=hits.observed(raw.observed);
+ check(current||raw.precision==null,'填写侍从命中数据前请粘贴现用节杖。');
+ if(current)current.precision=expectation.read(raw.precision);
  const budget=limits(input,strategy,raw.budget??input.wallet);
  if(input.wallet)for(const k of currencies){
   if(budget[k]!=null){
@@ -47,9 +49,9 @@ function prepare(input,strategy,playerLevel){
   check(own(x),'请按件粘贴节杖。');
   if(x.currency!=null||x.price!=null)check(currencies.includes(x.currency)&&Number.isFinite(x.price)&&x.price>0&&x.price<=99999,
    '节杖报价请同时提供正数价格与崇高石、混沌石或神圣石。');
-  return {item:{...parseStaff(x.text),observed:hits.observed(x.observed)},currency:x.currency??null,price:x.price??null}
+  return {item:{...parseStaff(x.text),observed:hits.observed(x.observed),precision:expectation.read(x.precision)},currency:x.currency??null,price:x.price??null}
  });
- return {current,options,budget,targets:targets.prepare(raw,playerLevel),
+ return {current,options,budget,targets:expectation.enemies(raw,playerLevel),
   panel:raw.panel==null?undefined:Object.fromEntries(['str','dex','int'].map(k=>[k,raw.panel[k]]))}
 }
 function describe(item,c){
@@ -71,7 +73,7 @@ function describe(item,c){
   warnings.push('发现额外工艺词缀。先保留镶嵌，换掉提供工艺的镶嵌物可能影响已有词缀。')
  }
  return {...panel(item),name:item.name,base:item.base,physical:average(item.physical),elemental,chaos:average(item.chaos),
-  basis:hits.read(item,c,r.bonus),
+  basis:hits.read(item,c,r.bonus),precision:item.precision??null,
   sockets:item.sockets??null,rarity:item.rarity,states:item.states,risks,extraCraft,warnings,
   requirements:{needs:r.needs,available:r.available,source:r.source,short:r.short,wearable:r.wearable},
   levels:{attack:r.attackLevel,melee:r.meleeLevel,bonus:r.bonus,verified:false,possibilities:r.skills.map(x=>({
@@ -162,9 +164,12 @@ function study(c,common,feed){
   const outcome=blocked?'blocked':!result.ok?'unknown':result.minPct>0?'higher':result.maxPct<0?'lower':
    result.minPct===0&&result.maxPct===0?'equal':'conditional';
   const comparison=!blocked&&a&&a.requirements.wearable!==false?hits.compare(a.basis,b.basis,result,c.combat.replay,c.staff.targets):null;
-  return {id:i+1,staff:b,price,currency,affordable,outcome,result,comparison,panelGainPct:a?pct(a.dps,b.dps):null,
+  const model=expectation.compare({actor:c,common,item:a},{actor:c,common,item:b},result,comparison);
+  return {id:i+1,staff:b,price,currency,affordable,outcome,result,comparison,expectation:model,panelGainPct:a?pct(a.dps,b.dps):null,
    needsCheck:b.requirements.wearable!==true||affordable!==true||!a||a.levels.bonus!==b.levels.bonus||b.levels.bonus==null||
-    comparison?.uncertain||comparison?.sensitive||comparison?.unresolvedTarget||b.risks.length>0}
+    comparison?.uncertain||comparison?.sensitive||comparison?.unresolvedTarget||b.risks.length>0||
+    !model||!!model.unavailable||model.assumed.some(Boolean)||model.reversed||model.conflict||
+    model.rows.some(r=>r.targets.some(t=>!t.pace))}
  });
  return {current:a,rows,budget,source:feed?'market':'manual',context:{
   targets:c.staff?.targets||[],weights:c.environment.weights,extraCold:c.tree.extraCold||0,extraChaos:c.tree.extraChaos||0,
@@ -175,11 +180,11 @@ function study(c,common,feed){
   limits:['固定本体、旋风击等级、目标状态和近期技能种数，只有侍从节杖变化。单独对照现装，未合并试穿的本体词缀。',
    '指数按基础击中期望与旋风击使用频率相乘。只比较已识别来源，假设全中、无转伤和敌方减伤，未计震波次数、技能实际命中段数及侍从其余装备。',
    '主指数固定技能等级，另列换杖后的等级对照。武器面板已含当前镶嵌。未实测羁绊时分别列出全无和全有，不代表实战。',
-   ...hits.limits,
+   ...hits.limits,...expectation.limits,
    '已知小计不保证可穿。未核穿戴、孔位、特殊工艺和库存前不建议购买。各候选互斥，币种不换算。']}
 }
 function summary(study){
- const trim=s=>s?{...panel(s),physical:s.physical,elemental:s.elemental,chaos:s.chaos,extraCraft:s.extraCraft,sockets:s.sockets,
+ const trim=s=>s?{...panel(s),precision:s.precision,physical:s.physical,elemental:s.elemental,chaos:s.chaos,extraCraft:s.extraCraft,sockets:s.sockets,
   rarity:s.rarity,states:s.states,risks:s.risks,requirements:s.requirements,levels:s.levels,
   basis:s.basis?{average:s.basis.average,secondsPerUse:s.basis.secondsPerUse,observed:s.basis.observed,
    rows:s.basis.rows.map(({mode,whirling,bell,mean})=>({mode,whirling,bell,mean}))}:null}:null;

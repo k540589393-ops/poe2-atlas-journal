@@ -12,6 +12,14 @@ const staffUI=(()=>{
  const opponents={map:'普通怪',boss:'标准首领',custom:'自定敌人'};
  const enemyFields={armour:'护甲',fire:'火抗',cold:'冰抗',lightning:'电抗',chaos:'混抗'};
  const modes={fixed:'固定分享等级',extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'};
+ const precisionKeys=['accuracy','bannerAccuracy','chance'];
+ function precisionFields(suffix,x){
+  return '<details '+(x?'open':'')+'><summary>侍从命中 · '+(suffix===''?'现用':'候选 '+(suffix+1))+'</summary>'+
+   '<small>填这把杖下侍从的有效命中值，或只填固定命中率。已计距离和加成，有旗值留空时沿用无旗值。三段共用，未知可留空。</small>'+
+   '<div class="staffTools">'+precisionKeys.map((key,i)=>'<label>'+['无旗命中值','有旗命中值','或固定命中率 %'][i]+
+    '<input type="number" min="0" '+(i===2?'max="100" step="any"':'max="10000000"')+' name="staffPrecision_'+key+suffix+
+    '" placeholder="可留空" value="'+esc(x?.[key])+'"></label>').join('')+'</div></details>'
+ }
  const observedFields=(suffix,values)=>'<div class="staffTools">'+[['whirling','旋风击'],['bell','风雷钟']].map(([k,n])=>
   '<label>'+n+'有效等级<input type="number" min="1" max="40" name="staffLevel_'+k+suffix+'" placeholder="可留空" value="'+esc(values?.[k])+'"></label>').join('')+'</div>';
  function panel(saved={}){
@@ -19,13 +27,15 @@ const staffUI=(()=>{
   return `<details class="staffLab bellLab"><summary>侍从节杖 · 换杖对照与国服报价</summary>
    <p>在侍从装备栏悬停节杖，按 Ctrl+C，粘贴完整物品文字。保留当前镶嵌。只想看报价可以先留空。</p>
    <label>现用节杖<textarea name="staffCurrent" rows="4" maxlength="8192" spellcheck="false" placeholder="物品类别: 节杖">${esc(saved.current)}</textarea></label>
-   <p>粘贴后可直接看旋风击、落钟和震波的武器基数。若能看到侍从穿这把杖时的有效等级，可逐项填写。换杖文字变化时会清空该杖的实填等级。</p>
+   <p>粘贴后可直接看旋风击、落钟和震波的武器基数。改动节杖原文会清空该杖的实填等级和命中数据。</p>
    ${observedFields('',saved.observed)}
+   ${precisionFields('',saved.precision)}
    <details class="staffOpponent" ${saved.enemy||saved.targetLevel?'open':''}><summary>敌人防御 · 普通怪与标准首领</summary>
     <p>两组 PoB 预设共用怪物等级，默认跟随角色，最高 85。已知具体敌人的防御时可再加一组，不要填自己的抗性。</p>
     <div class="sqGrid"><label>对照怪物等级<input name="staffTargetLevel" type="number" min="1" max="85" placeholder="跟随角色" value="${esc(saved.targetLevel)}"></label>
      ${Object.entries(enemyFields).map(([k,label])=>'<label>自定敌人'+label+(k==='armour'?'':' %')+'<input name="staffEnemy_'+k+'" type="number" '+(k==='armour'?'min="0" max="10000000"':'min="-200" max="90"')+' placeholder="可留空" value="'+esc(saved.enemy?.[k])+'"></label>').join('')}</div>
-    <small>自定五项需全部填写，抗性填生效值，未填则只用两组预设。只比较已命中的非暴击武器部分。</small>
+    <label>自定敌人闪避值<input name="staffEnemyEvasion" type="number" min="0" max="10000000" placeholder="按命中值计算时填写" value="${esc(saved.enemyEvasion)}"></label>
+    <small>自定护甲和四抗需全部填写，抗性填生效值。仅当填写侍从命中值时需要额外提供闪避值。</small>
    </details>
    <p>现用原文优先于上方手填面板。要算攻击指数，请在「校准异界抗性与侍从节杖」确认马雷格罗手套，站位时间和羁绊覆盖可在相邻面板填写。</p>
    <div class="sqGrid">${fields.map(k=>'<label>卸下节杖后侍从'+names[k]+'<input name="staff_'+k+'" type="number" min="0" max="100000" placeholder="未知留空" value="'+esc(saved.panel?.[k]??'')+'"></label>').join('')}</div>
@@ -38,6 +48,7 @@ const staffUI=(()=>{
    <details id="staffManual" ${candidates.length?'open':''}><summary>粘贴候选 · 最多三把</summary>
     <div class="sqGrid">${ids.map(i=>`<div><label>候选 ${i+1}<textarea name="staffItem${i}" maxlength="8192" rows="4" placeholder="一件节杖的 Ctrl+C 文本" spellcheck="false">${esc(candidates[i]?.text)}</textarea></label>
      ${observedFields(i,candidates[i]?.observed)}
+     ${precisionFields(i,candidates[i]?.precision)}
      <div class="staffTools"><label>单价<input type="number" name="staffPrice${i}" step="any" min="0.000001" max="99999" placeholder="可留空" value="${esc(candidates[i]?.price)}"></label>
      <label>币种<select name="staffCoin${i}">${currency(candidates[i]?.currency)}</select></label></div></div>`).join('')}</div>
    </details>
@@ -58,7 +69,18 @@ const staffUI=(()=>{
     if(!text||!Number.isInteger(n)||n<1||n>40)throw Error('请先粘贴对应节杖，再填 1 至 40 的侍从技能有效等级。');
     observed[k]=n
    }
-   return Object.keys(observed).length?{observed}:{}
+   const precision={};
+   for(const k of precisionKeys){
+    const name='staffPrecision_'+k+suffix;
+    if(!el[name]||el[name].value==='')continue;
+    const n=val(name);
+    if(!text||!Number.isFinite(n)||n<0||(k==='chance'?n>100:!Number.isInteger(n)||n>1e7))
+     throw Error('请粘贴对应节杖，命中值须为 0 至 1000 万的整数，命中率须在 0 至 100 之间。');
+    precision[k]=n
+   }
+   if(precision.chance!=null&&Object.keys(precision).length!==1)throw Error('同一把杖只能选择命中值或固定命中率。');
+   if(precision.bannerAccuracy!=null&&precision.accuracy==null)throw Error('请同时提供无旗命中值。');
+   return {...(Object.keys(observed).length?{observed}:{}),...(Object.keys(precision).length?{precision}:{})}
   };
   const read=levels('',current);
   if(el.staffTargetLevel?.value){
@@ -73,6 +95,11 @@ const staffUI=(()=>{
     if(!Number.isInteger(v)||(k==='armour'?v<0||v>1e7:v< -200||v>90))throw Error('自定敌人请填全护甲和四抗。护甲为 0 至 1000 万，抗性为 -200 至 90，均取整数。');
     read.enemy[k]=v
    }
+  }
+  if(el.staffEnemyEvasion?.value){
+   read.enemyEvasion=val('staffEnemyEvasion');
+   if(!read.enemy||!Number.isInteger(read.enemyEvasion)||read.enemyEvasion<0||read.enemyEvasion>1e7)
+    throw Error('请填全自定敌人，再提供 0 至 1000 万的整数闪避值。')
   }
   const panel=Object.fromEntries(fields.filter(k=>val('staff_'+k)!=null).map(k=>[k,val('staff_'+k)]));
   const coins=Object.keys(coinNames),hasWallet=coins.some(k=>val(k)!=null);
@@ -120,6 +147,38 @@ const staffUI=(()=>{
     (comparison.uncertain?'<p class="staffCaution">等级假设会改变升级判断。先核实两把杖下旋风击的有效等级。</p>':''):'')+
    defence+'<small>分享未计杖时分别加各自的词缀，已计原杖时先扣原杖再加候选。实填等级不再叠加。以上均不代表实战 DPS。</small></div>'
  }
+ function goalsView(goals){
+  const lines=goals.rows.filter(x=>x.id!=='boss').map(x=>{
+   const who=x.id==='custom'?'自定敌人':fmt(x.level)+' 级普通怪和标准首领';
+   const input=x.current?'　现用杖无旗 / 有旗 '+x.current.map(n=>n==null?'待核':fmt(n)+'%').join(' / '):'';
+   return '<p>'+who+' · 闪避 '+fmt(x.evasion)+'　90% 命中需 '+fmt(x.at90)+'　100% 命中需 '+fmt(x.at100)+input+'</p>'
+  });
+  return '<details><summary>侍从命中门槛 · 按敌人闪避换算</summary>'+lines.join('')+
+   '<small>按 PoB2 显示百分比取整，假定目标不格挡。门槛是考虑距离等因素后的有效命中值。请在侍从节杖里填侍从自己的数据，不能照抄本体。</small></details>'
+ }
+ function expectationView(x){
+  if(!x)return '';
+  if(x.unavailable)return '<p class="staffCaution">'+esc(x.unavailable)+'</p>';
+  const range=(r,raw=false)=>!r?'待核':r[0]===r[1]?(raw?fmt(r[0])+'%':pct(r[0])):r.map(n=>raw?fmt(n)+'%':pct(n)).join(' 至 ');
+  const assumed=['现用','候选'].filter((_,i)=>x.assumed[i]);
+  const delta=[],details=[];
+  for(const m of x.rows)for(const t of m.targets){
+   const pair=(v)=>v?v.map(r=>range(r,true)).join(' → '):'待核';
+   const requirement=!t.count?'待核':t.failed===t.count?'全中也未超过':range(t.required,true)+(t.failed?' · 部分条件全中也未超过':'');
+   delta.push([modes[m.mode],opponents[t.id],range(t.pace),requirement]);
+   details.push([modes[m.mode],opponents[t.id],pair(t.hit),pair(t.confirmedCrit),...['strike','impact','wave'].map(k=>range(t.attempts?.[k]))])
+  }
+  const grid=(cols,rows)=>'<div class="sqScroll"><table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+
+   rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  return '<div class="staffBasis"><h4>计入命中、暴击和敌人防御</h4>'+
+   (assumed.length?'<p class="staffCaution">'+assumed.join('和')+'未填命中，按 100% 上界试算。不能据此认定实战全中。</p>':'')+
+   (x.reversed||x.conflict?'<p class="staffCaution">命中试算与原指数或不同场景的升降结论有分歧，请先核对目标和有效命中。</p>':'')+
+   grid(['等级条件','敌人','旋风击相对指数','候选超过现用所需命中率'],delta)+
+   '<small>按'+(x.byTime?'所填站位时间加权':'四种站位分别试算')+'，计入旋风击出手频率。门槛按候选全程使用同一命中率，取严格超过现用的最小整数百分比。区间上端对应更难超过的条件。</small>'+
+   '<details><summary>命中率、确认后暴击率和分段变化</summary>'+
+   grid(['等级条件','敌人','命中率','命中后暴击率','旋风击','落钟','震波'],details)+
+   '<small>箭头从现用指向候选。各段按一次攻击机会比较，未乘出手频率。未提供自定闪避时，命中值无法换算。按无格挡、普通版马雷格罗手套、常规暴击确认和无转伤试算，不含实战多段次数。</small></details></div>'
+ }
  function requirement(r){
   const list=Object.keys(names).filter(k=>r.short[k]>0).map(k=>names[k]+'差 '+r.short[k]).join('、');
   return r.wearable===true?'已填需求满足':r.wearable===false?'不可穿 · '+list:list?'小计'+list+'，待核':'穿戴待核'
@@ -130,7 +189,8 @@ const staffUI=(()=>{
   const cond=x?.ok?x.cases.map(q=>`<tr><td>${q.linkPct==null?'未计羁绊':'羁绊 '+q.linkPct+'%'}</td>${q.scenes.map(k=>'<td>'+pct(k.gainPct)+'</td>').join('')}<td>${pct(q.weightedPct)}</td></tr>`).join(''):'';
   return `<article class="staffCard"><div class="staffHeading"><b>${heading}</b><span>${price}</span></div>
     <p>${requirement(r)}　·　武器秒伤 ${fmt(s.dps)}${row?.panelGainPct!=null?'（'+pct(row.panelGainPct)+'）':''}　·　攻速 ${s.aps}　·　暴击率 ${s.crit}%</p>
-    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':row.comparison?.sensitive?'收益取决于敌人':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':row.comparison?.sensitive?'收益取决于敌人':row.expectation?.conflict||row.expectation?.reversed?'计入命中后需复核':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${expectationView(row?.expectation)}
     ${row?.outcome==='blocked'?'':hitView(s.basis,row?.comparison)}
     ${cond?'<div class="sqScroll"><table><thead><tr><th>相对现用节杖</th>'+Object.values(label).map(n=>'<th>'+n+'</th>').join('')+'<th>按时间加权</th></tr></thead><tbody>'+cond+'</tbody></table></div>':''}
     ${s.extraCraft?'<p class="staffCaution">保留提供额外工艺的镶嵌物，换孔前核对依赖词缀。</p>':''}
@@ -146,7 +206,7 @@ const staffUI=(()=>{
  function view(d,numbers=[]){
   if(!d)return '';
   const a=d.context,live=d.source==='market';
-  const enemies=(a.targets||[]).map(t=>opponents[t.id]+(t.level?' '+fmt(t.level)+' 级':'')+' · 护甲 '+fmt(t.armour)+' · 火 / 冰 / 电 / 混 '+[t.fire,t.cold,t.lightning,t.chaos].map(v=>fmt(v)+'%').join(' / '));
+  const enemies=(a.targets||[]).map(t=>opponents[t.id]+(t.level?' '+fmt(t.level)+' 级':'')+' · 护甲 '+fmt(t.armour)+' · 闪避 '+fmt(t.evasion)+' · 火 / 冰 / 电 / 混 '+[t.fire,t.cold,t.lightning,t.chaos].map(v=>fmt(v)+'%').join(' / '));
   return (d.rows.some(r=>r.comparison)&&enemies.length?'<div class="staffGain"><b>敌人假设 · PoB 0.28 预设与手填值</b><br>'+enemies.join('<br>')+'</div>':'')+(d.current?card(d.current,'现用'):'<p>缺少现用节杖，暂时只列候选面板和需求。</p>')+
    d.rows.map(r=>card(r.staff,live?'报价 '+r.id:'候选 '+(numbers[r.id-1]??r.id),r.price!=null?r.price+' '+coinNames[r.currency]:'价格未填',r,live)).join('')+
    '<details><summary>换杖对照的输入与边界</summary><p>伙伴额外冰霜 '+a.extraCold+'%，额外混沌 '+a.extraChaos+'%。元素军械为攻击元素部分提供 '+a.elementalMore+'% 总增。在场点伤均值 '+fmt(a.allyFlat)+'，其中元素 '+fmt(a.allyElemental)+'。'+
@@ -155,6 +215,10 @@ const staffUI=(()=>{
  function init(form,config,stateKey){
   const el=form.elements,box=$('#staffMarket'),result=$('#staffResult');
   const clearLevels=suffix=>{
+   for(const key of precisionKeys){
+    const field=el['staffPrecision_'+key+suffix];
+    if(field)field.value=''
+   }
    for(const key of ['whirling','bell']){
     const field=el['staffLevel_'+key+suffix];
     if(field)field.value=''
@@ -168,6 +232,7 @@ const staffUI=(()=>{
   const tracked=new Map(),sources=$('#staffSources');
   const reason={price:'价格或币种变化',item:'物品发生变化',gone:'挂单已失效'};
   const scope=()=>JSON.stringify([stateKey(),identity,hash,league(),saved.strategy,saved.price,
+   ...precisionKeys.map(k=>el['staffPrecision_'+k]?.value),el.staffEnemyEvasion?.value,
    ...['staffCurrent','staffCoin',...fields.map(k=>'staff_'+k),
     ...Object.keys(coinNames).flatMap(k=>[k,'staffCap_'+k])].map(k=>el[k].value)]);
   const matches=(i,x)=>el['staffItem'+i].value.trim()===x.offer.text&&
@@ -359,5 +424,5 @@ const staffUI=(()=>{
   return {reset(){serial++;current();showSources();box.replaceChildren();box.onclick=null;result.textContent='输入已变化，请重新比较。'},
    show(data){result.innerHTML=renderManual(data)}}
  }
- return {panel,config,init,view}
+ return {panel,config,init,view,goalsView}
 })();

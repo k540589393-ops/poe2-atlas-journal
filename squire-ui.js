@@ -65,6 +65,7 @@ const squireUI=(()=>{
    (sp.details.length?'<details><summary>每面旗的保留效能与基础半径</summary>'+sp.details.map(g=>'<p>'+esc(g.name)+'　'+(g.level??'待核')+' 级　普通品质保留效能 '+pct(g.efficiencyPct)+'　基础半径 '+(g.rawRadiusM==null?'待核':g.rawRadiusM+' 米')+'</p>').join('')+
     '<small>半径尚未计入传承和范围修正。各旗的品质不直接相加，侍从能否吃到战旗还要看站位。</small></details>':'')+
    (d.calibration?.prediction?'<p>现装常驻总抗估算 '+fmt(d.calibration.prediction)+(d.calibration.delta?'　实测 '+fmt(d.calibration.observed)+'　实测减估算 '+d.calibration.delta.map(signed).join(' / ')+' 个百分点。':'　等待实测对照。')+'</p>':'')+
+   (d.hitGoals?.rows?.length?staffUI.goalsView(d.hitGoals):'')+
    (ally?'<details><summary>侍从 '+(ally.level??'未知')+' 级 · '+(d.trial.length?'试穿后':'当前')+'已知力敏智 '+stats(ally.known)+'</summary>'+
     '<p>每项基础 '+(ally.base??'待核实')+'　品质每项 '+(ally.qualityBonus??'待核实')+'（'+esc(ally.qualitySource)+'）　继承力量 '+(ally.inheritedStr??'待核实')+'</p>'+
     '<p>镶嵌技能提供 '+stats(ally.fromGems)+'。'+ally.gems.map(g=>esc(g.name)+' '+(g.bonus==null?'需求待核':g.keys.map(k=>({str:'力量',dex:'敏捷',int:'智慧'})[k]+' +'+g.bonus).join('、'))).join('　')+'</p>'+

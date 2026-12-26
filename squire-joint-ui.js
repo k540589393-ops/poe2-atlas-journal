@@ -49,9 +49,16 @@ const jointUI=(()=>{
    const m=x.marginal;
    const byLevel=(x.levels||[]).map(v=>'<p>整套旋风击指数 · '+({extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'})[v.mode]+
     '　'+v.whirling.join(' → ')+' 级　'+sign(v.low)+(v.low===v.high?'':' 至 '+sign(v.high))+'</p>').join('');
+   const check=x.expectation;
+   const conditions=check?.rows?.flatMap(r=>r.targets.map(t=>{
+    const target={map:'普通怪',boss:'标准首领',custom:'自定敌人'}[t.id],mode={fixed:'固定分享等级',extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'}[r.mode];
+    const value=t.pace?sign(t.pace[0])+(t.pace[0]===t.pace[1]?'':' 至 '+sign(t.pace[1])):'待核';
+    return '<p>'+mode+' · '+target+'　'+value+'</p>'
+   })).join('');
    return `<details class="jointPick"><summary><span>${escape(title(x))}　${escape(cost)}</span> <b class="${x.outcome}">固定等级 ${tags[x.outcome]} · ${score}</b>${x.needsCheck?'　待核':''}</summary>
     ${m?'<p class="staffGain">其他装备相同，再花 '+m.price+' '+coinNames[m.currency]+' 换杖，指数变化 '+sign(m.low)+(m.low===m.high?'':' 至 '+sign(m.high))+'。'+(!m.levelComparable?'节杖技能等级差异未计入。':'')+'</p>':''}
     ${byLevel}
+    ${conditions?'<details><summary>整套旋风击 · 计入命中、暴击与减伤</summary>'+conditions+'<small>保留设定的命中条件。未填命中时该侧仅为全中上界。只比较同等攻击机会的相对指数，未计多段次数和异常。</small></details>':''}
     <p>试算总抗　火 / 冰 / 电 / 混　${join(['fire','ice','light','chaos'].map(k=>x.after[k]))}%，元素上限 ${join(x.caps)}%。额外地图惩罚下缺 ${join(x.stress||['待核'])}。</p>
     <p>固定生命词缀净变化 ${x.loss.life||0}，装备护盾净变化 ${x.loss.es||0}。${x.lifeAfter?'实测生命 '+x.lifeAfter+'。':''}</p>
     <ol>${x.sequence.map(v=>'<li>'+escape(slot(v.slot))+'　力敏智 '+join([v.str,v.dex,v.int])+(v.squireStr==null?'':'，卸杖力量 '+v.squireStr)+'</li>').join('')}</ol>

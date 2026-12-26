@@ -159,4 +159,4 @@ function passiveFacts(p={},set='auto'){
  r.limits.push('使用 1.0.0 预览树，仅计可确认的天赋和涂油。珠宝范围改写、元素转换与游戏实际面板需另核对。');
  return r
 }
-module.exports={passiveFacts};
+module.exports={passiveFacts,equipped};

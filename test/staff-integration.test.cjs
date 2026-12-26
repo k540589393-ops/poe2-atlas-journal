@@ -493,3 +493,116 @@ test('PoB 固定版基准 · 先按类型取整再单次过甲，忽略非物理
  assert.equal(hit(v,null,b),null);
  assert.deepEqual(prepare({},undefined),[])
 });
+
+test('旋风击按每次攻击机会计暴击确认，命中 69% 在两类目标的换杖结论反转',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ s.precision={chance:80};
+ s.candidates=[{text:clip().replace('297-506','400-600'),price:3,currency:'divine',precision:{chance:69}}];
+ const run=()=>report(p,input).staff.rows[0],r=run(),x=r.expectation;
+ assert.deepEqual(x.assumed,[false,false]);assert.ok(x.conflict&&x.reversed&&r.needsCheck);
+ assert.ok(r.result.minPct>17);
+ const [map,boss]=x.rows[0].targets;
+ assert.deepEqual(map.confirmedCrit,[[13.2,13.2],[11.385,11.385]]);
+ assert.deepEqual(map.required,[70,70]);assert.deepEqual(boss.required,[69,69]);
+ assert.ok(map.pace[1]<0&&boss.pace[0]>0);
+ assert.ok(map.attempts.wave[1]<0);
+ assert.deepEqual(facts(p,setup(p,input)).节杖对照.rows[0].expectation,x);
+ assert.deepEqual(callTool('squire_review',{profile:p,...input}).staff.rows[0].expectation,x);
+ s.candidates[0].precision.chance=70;
+ assert.ok(run().expectation.rows[0].targets[0].pace[0]>0);
+ s.candidates[0].text=clip();s.candidates[0].precision.chance=80;
+ for(const t of run().expectation.rows[0].targets){
+  assert.deepEqual(t.pace,[0,0]);assert.deepEqual(t.required,[81,81])
+ }
+ s.candidates[0].price=18;
+ assert.equal(run().expectation,null);
+ s.candidates[0].price=3;delete input.squire.maligaro;
+ assert.equal(run().expectation,null)
+});
+
+test('有效命中值与有旗读数分别结算，MCP 支持两种结构，自定敌人闪避未知时停算',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ s.precision={accuracy:400,bannerAccuracy:1000};
+ s.candidates=[{text:clip(),precision:{chance:80}}];
+ s.enemy={armour:0,fire:10,cold:25,lightning:-15,chaos:0};
+ const r=report(p,input),m=callTool('squire_review',{profile:p,...input});
+ assert.deepEqual(m.staff,r.staff);
+ const x=r.staff.rows[0].expectation.rows[0].targets;
+ assert.deepEqual(x[0].hit,[[74,98],[80,80]]);
+ assert.deepEqual(r.hitGoals.rows[0].current,[74,98]);
+ assert.equal(x[2].missing,true);assert.equal(r.hitGoals.rows[2].at100,null);
+ s.enemyEvasion=0;
+ const updated=callTool('squire_review',{profile:p,...input});
+ assert.deepEqual(updated.staff.rows[0].expectation.rows[0].targets[2].hit[0],[100,100]);
+ input.squire.environment.weights=[0,100,0,0];
+ assert.deepEqual(report(p,input).staff.rows[0].expectation.rows[0].targets[0].hit[0],[74,74]);
+ input.squire.environment.weights=[0,0,100,0];
+ assert.deepEqual(report(p,input).staff.rows[0].expectation.rows[0].targets[0].hit[0],[98,98]);
+ for(const v of [{},{chance:101},{chance:50,accuracy:3},{bannerAccuracy:5},{accuracy:12.9},{accuracy:99,extra:true},{chance:0,secret:true}]){
+  s.precision=v;
+  assert.throws(()=>report(p,input),/命中/);
+  assert.ok(callTool('squire_review',{profile:p,...input}).error)
+ }
+ delete s.precision;delete s.enemy;
+ assert.throws(()=>report(p,input),/闪避/)
+});
+
+test('合成市集候选不继承现用命中，命中不足与全中也无法超过分开显示',()=>{
+ const input=request(),s=input.squire.staff;
+ s.precision={chance:100};
+ const r=search(input,'divine','primary',batch(offer()));
+ const x=r.staff.rows[0].expectation;
+ assert.deepEqual(x.assumed,[false,true]);
+ const map=x.rows[0].targets[0];assert.equal(map.required,null);assert.ok(map.failed===map.count&&map.count>0);
+ const vm=require('node:vm'),fs=require('node:fs');
+ const ui=vm.runInNewContext(fs.readFileSync(require.resolve('../staff-ui.js'),'utf8')+'\nstaffUI',{coinNames:{divine:'神圣石'},cleanText:String});
+ const page=ui.view(r.staff);
+ assert.match(page,/候选未填命中/);assert.match(page,/全中也未超过/);
+ const el=Object.fromEntries(['staffCurrent','staffItem0','staffItem1','staffItem2','staffCoin0','staffCoin1','staffCoin2',
+  'staffPrecision_accuracy','staffPrecision_bannerAccuracy','staffPrecision_chance','staffPrecision_chance0'].map(k=>[k,{value:''}]));
+ el.staffCurrent.value=s.current;el.staffItem0.value=clip();
+ el.staffPrecision_accuracy.value='580';el.staffPrecision_bannerAccuracy.value='710';el.staffPrecision_chance0.value='82.5';
+ const config=()=>ui.config(el,k=>el[k]?.value?Number(el[k].value):undefined);
+ const saved=config();assert.equal(saved.precision.bannerAccuracy,710);assert.equal(saved.candidates[0].precision.chance,82.5);
+ assert.match(ui.panel(saved),/staffPrecision_bannerAccuracy[^>]*value="710"/);
+ el.staffPrecision_chance.value='80';assert.throws(config,/只能选择/);
+ const goals=report(profile(),{}).hitGoals;
+ assert.match(ui.goalsView(goals),/100% 命中需 1060/);
+ assert.equal(goals.rows[0].current,null)
+});
+
+test('命中门槛逐级取显示整数最小值，不能因相等或浮点误差报提升',()=>{
+ const {goals,needed}=require('../squire-expectation.cjs');
+ const {accuracyChance}=require('../squire-targets.cjs');
+ for(let n=1;n<=85;n++){
+  for(const x of goals(null,n).rows){
+   for(const percent of [90,100]){
+    const v=x['at'+percent];
+    assert.ok(accuracyChance(v,x.evasion)>=percent);
+    assert.ok(accuracyChance(v-1,x.evasion)<percent)
+   }
+  }
+ }
+ assert.equal(needed(125,100,25),null);assert.equal(needed(100*.8+25*.64,100,25),81);
+ assert.equal(needed(15,20,0),76);
+ assert.equal(needed(0,100,25),null)
+});
+
+test('三段普通与暴击分开过甲，实际回放和控制条件不会再次乘进期望',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ input.squire.combat={isolated:false};
+ input.squire.environment.weights=[0,0,0,100];
+ s.precision={chance:80};
+ s.candidates=[{text:clip().replace('10.00%','15.00%'),precision:{chance:80}}];
+ const model=()=>report(p,input).staff.rows[0].expectation;
+ const base=model();
+ const row=base.rows[0].targets[0];
+ assert.deepEqual(row.confirmedCrit,[[13.2,13.2],[19.8,19.8]]);
+ assert.ok(row.attempts.wave[0]!==row.attempts.impact[0]);
+ input.squire.combat.replay={durationMs:2000,log:'0 击\n150 击\n300 击\n450 击\n600 钟 1 中',damage:{strike:99999,impact:3,wave:2}};
+ assert.deepEqual(model(),base);
+ p.skills.push(group('圣焰羁绊',[]));input.squire.combat.linkPct=100;
+ assert.notDeepEqual(model(),base);
+ s.current=s.current.replace('闪电伤害: 10-262','元素伤害: 10-262');
+ assert.match(model().unavailable,/元素伤害/)
+});

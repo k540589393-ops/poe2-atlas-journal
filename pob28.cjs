@@ -217,6 +217,47 @@ function compareBanner(base,trial){
 }
 const elements=['fire','cold','lightning','chaos'];
 const enemyScope='普通怪和标准首领是 PoB2 敌人配置，非国服实测。base 为配置原值，resist 为通用抗性（含减抗与上限，未计技能穿透）。playerHit 是本体技能非暴击命中的结算倍率，含减伤与易伤，已计入伤害，不可重复套用或转给侍从。缺项未知。';
+const hitScope='PoB2 本体模拟，攻击按主手 main 与副手 off 分列。accuracy 是命中值，accuracyHitChance 是格挡前命中率，hitChance 已计敌方格挡。法术不做攻击准确判定。preEffectiveCritChance 是确认与幸运等修正前的暴击率，critChance 是命中后的有效暴击率，critMultiplier 是暴击伤害倍数。概率单位为 %。这些因素已计入伤害。不要再次相乘、推算触发频率或套给侍从。';
+function playerCovered(row){
+ return row.unsupported===false&&!row.unit&&!row.squireGroup&&!row.triggerUnverified&&!row.triggered&&
+  !/^(?:SquireCompanionPlayer|SummonSpectrePlayer|MetaCastOn)/.test(row.skillId)&&
+  [row.dps,row.averageDamage].some(x=>Number.isFinite(x)&&x>0)
+}
+function hitPass(raw,attack){
+ const chance=n=>Number.isFinite(n)&&n>=0&&n<=100;
+ if(!chance(raw?.hitChance)||!chance(raw.enemyBlockChance))return;
+ const out={hitChance:raw.hitChance,enemyBlockChance:raw.enemyBlockChance};
+ if(attack){
+  if(!chance(raw.accuracyHitChance))return;
+  out.accuracyHitChance=raw.accuracyHitChance;
+  if(Number.isSafeInteger(raw.accuracy)&&raw.accuracy>=0)out.accuracy=raw.accuracy
+ }
+ // Cross-check the engine's post-block value. Do not reconstruct missing
+ // chances or infer effective crit from accuracy: lucky rolls can follow.
+ const expected=(attack?raw.accuracyHitChance:100)*(1-raw.enemyBlockChance/100);
+ if(Math.abs(expected-raw.hitChance)>1e-7)return;
+ if(chance(raw.critChance)){
+  out.critChance=raw.critChance;
+  if(chance(raw.preEffectiveCritChance))out.preEffectiveCritChance=raw.preEffectiveCritChance;
+  if(raw.critChance>0&&Number.isFinite(raw.critMultiplier)&&raw.critMultiplier>=1)out.critMultiplier=raw.critMultiplier
+ }
+ return out
+}
+function playerReadback(row){
+ const raw=row.playerHitStats;
+ if(!raw||!playerCovered(row)||typeof row.skillId!=='string'||!row.skillId||typeof row.showAverage!=='boolean')return;
+ const attack=raw.kind==='attack';
+ if(attack&&raw.spell!==undefined)return;
+ if(!attack&&(raw.kind!=='spell'||raw.main!==undefined||raw.off!==undefined))return;
+ const out={kind:raw.kind};
+ for(const hand of attack?['main','off']:['spell']){
+  if(raw[hand]===undefined)continue;
+  const value=hitPass(raw[hand],attack);
+  if(!value)return;
+  out[hand]=value
+ }
+ return out.main||out.off||out.spell?out:undefined
+}
 // Run after report() has applied ownership, trigger and damage-unit checks.
 // Never carry an enemy hit multiplier through to a suppressed actor.
 function enemyReadback(result){
@@ -242,8 +283,7 @@ function enemyReadback(result){
    };
    copy('base',['armour','evasion','physicalReduction',...elements]);
    copy('resist',elements);
-   if(row.unsupported===false&&!row.unit&&!row.squireGroup&&!row.triggerUnverified&&!row.triggered&&
-     [row.dps,row.averageDamage].some(x=>Number.isFinite(x)&&x>0))copy('playerHit',['physical',...elements]);
+   if(playerCovered(row))copy('playerHit',['physical',...elements]);
    if(Object.keys(out).length)group[scene]=row.enemyDefense=out
   }
   if(Object.keys(group).length)enemies[phase]=group
@@ -254,6 +294,19 @@ function annotate(result,audit){
  const notes=['新版按 1.0 任务天赋结算。'];
  const enemies=enemyReadback(result);
  if(enemies)audit.enemies=enemies;
+ const hits={};
+ for(const phase of ['before','after']){
+  const group={};
+  for(const [scene,expected] of [['map','None'],['boss','Boss']]){
+   const row=result[phase]?.[scene];
+   if(!row)continue;
+   const value=row.enemy===expected&&playerReadback(row);
+   delete row.playerHitStats;
+   if(value)group[scene]=row.playerHitStats=value
+  }
+  if(Object.keys(group).length)hits[phase]=group
+ }
+ if(Object.keys(hits).length)audit.hits=hits;
  if(audit.attributes?.hasPair)notes.push(audit.attributes.scope);
  if(audit.disabled.length)notes.push('两种配置都假设关闭了'+audit.disabled.join('、')+'。');
  if(audit.tree?.oilLines)notes.push(audit.tree.unconfirmed?'部分涂油只回读到文本，未能确认授予节点。':'引擎已分配对应涂油节点，具体收益仍受机制覆盖限制。');
@@ -273,6 +326,7 @@ function summary(result){
  if(!a)return;
  return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,本体属性:a.attributes,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
   ...(a.enemies?{敌人防御:a.enemies,敌人防御口径:enemyScope}:{}),
+  ...(a.hits?{本体命中与暴击:a.hits,本体命中口径:hitScope}:{}),
   开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
 }
 module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};

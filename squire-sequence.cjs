@@ -13,6 +13,47 @@ const check=(ok,msg,category)=>{if(!ok)throw Object.assign(Error(msg),{publicMes
 const pending='侍从穿戴待核';
 const current=Symbol('current');
 
+// Only accept an entire unconditional percentage line from protected gear.
+// The selected weapon set and ring mirroring follow the passive audit.
+function fixedRate(text,rates){
+ if(typeof text!=='string')return;
+ const line=text.normalize('NFKC').replace(/−/g,'-').replace(/\s/g,'')
+  .replace(/\((?:implicit|rune|desecrated|fractured|crafted|explicit|enchant|mutated|augmented)\)$/i,'');
+ const end=/^(?:你的)?(所有属性|全属性|属性|力量|敏捷|智慧)(提高|降低)(\d{1,3})%$/.exec(line);
+ const start=/^([+-]?\d{1,3})%(所有属性|全属性|力量|敏捷|智慧)$/.exec(line);
+ if(!end&&!start)return;
+ const name=end?end[1]:start[2],value=end?Number(end[3])*(end[2]==='降低'?-1:1):Number(start[1]);
+ for(const key of keys)if(name===labels[key]||name.endsWith('属性'))rates[key]+=value
+}
+function attributeModel(p,group,c,r){
+ const {passiveFacts,equipped}=require('./squire-passives.cjs');
+ const sets=group==='auto'?['1','2']:[group],bySet={};
+ let keepAmulet=false;
+ for(const set of sets){
+  const tree=c?.set===set?c.tree:passiveFacts(p,set);
+  const jewels=c?.set===set?c.basis.jewels:require('./squire-jewels.cjs').jewelFacts(p,set);
+  const all=tree.allAttributes;
+  const rates={str:all+(jewels.strengthPct||0),dex:all,int:all};
+  if(tree.contributions.some(t=>t.key==='allAttributes'&&t.source==='anoint'))keepAmulet=true;
+  for(const g of equipped(p.gear,set)){
+   if(r.unsafeReplacement(g))for(const line of g.mods)fixedRate(line,rates)
+  }
+  for(const key of keys)rates[key]=Math.max(-100,rates[key]);
+  bySet[set]=rates
+ }
+ const branches=Object.values(bySet);
+ if(!branches.some(rates=>keys.some(k=>rates[k]))&&!keys.some(k=>c?.rates?.[k])&&!keepAmulet)return null;
+ // The sheet is already scaled and the fraction discarded at the source
+ // is unknown. Floor just the aggregate change. In auto mode compare
+ // each possible multiplier on that same sheet, never add the two sets.
+ const project=flat=>{
+  if(branches.length===1)return knight.attributes(p,flat,{rates:branches[0]});
+  const rates=Object.fromEntries(keys.map(k=>[k,(flat[k]<0?Math.max:Math.min)(branches[0][k],branches[1][k])]));
+  return knight.attributes(p,flat,{rates})
+ };
+ return {project,bySet,keepAmulet}
+}
+
 function checkStaff(ctx,after,choice){
  const {c,p}=ctx;
  const isOld=choice===current;
@@ -61,7 +102,11 @@ function checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat,cho
   for(const [key,label] of ownerChecks){
    if(!req[key])continue;
    const own=Math.max(0,values?.[key]||0);
-   const available=key==='level'?facts.等级:ctx.c&&own?knight.attributes(ctx.p,{[key]:flat[key]-own},ctx.c)[key]:after[key]-own;
+   let available=key==='level'?facts.等级:after[key]-own;
+   if(key!=='level'&&own&&(ctx.project||ctx.c)){
+    const delta={[key]:flat[key]-own};
+    available=(ctx.project?ctx.project(delta):knight.attributes(ctx.p,delta,ctx.c))[key]
+   }
    if(Number.isFinite(available)&&available>=req[key])continue;
    const kind=values?'候选装备':slot?'保留装备':'保留技能';
    check(Number.isFinite(available),'无法确认换装后的'+label+'，请重新同步。',kind+'需求');
@@ -89,9 +134,9 @@ function sequence(ctx,requirementsInUse,items,cache,choice){
  });
  const staffBit=1<<items.length,full=choice?2*staffBit-1:staffBit-1;
  const origin={str:0,dex:0,int:0};
- const start=c?(ctx.flat||origin):stats;
+ const start=c||ctx.project?(ctx.flat||origin):stats;
  const add=(panel,d)=>Object.fromEntries(keys.map(k=>[k,(panel[k]||0)+d[k]]));
- const attrs=raw=>c?knight.attributes(p,raw,c):raw;
+ const attrs=ctx.project||(raw=>c?knight.attributes(p,raw,c):raw);
  function validate(mask,raw,next){
   const equipped=items.filter((_,i)=>mask&(1<<i));
   return checkRequirements(requirementsInUse,new Set(equipped.map(i=>i.slot)),equipped,facts,next,ctx,raw,
@@ -144,4 +189,4 @@ function sequence(ctx,requirementsInUse,items,cache,choice){
  check(steps,'整套最终属性达标，但逐件替换时没有能维持已识别需求的顺序。'+[...reasons.values()].join(' '),'逐件替换');
  return steps
 }
-module.exports={checkRequirements,sequence};
+module.exports={checkRequirements,sequence,attributeModel};

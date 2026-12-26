@@ -354,3 +354,24 @@ test('本体与侍从合换时只将旋风击等级比应用一次，单换本�
  assert.equal(cases.observed.high,cases.extra.high);
  assert.deepEqual(cases.included.whirling,[18,20])
 });
+
+test('联合试穿的命中期望按新旧本体重算，AI 摘要保留分歧，不把旧杖读数当成候选',async()=>{
+ const a=request(),s=a.squire.staff;
+ s.precision={chance:85};s.candidates[0].precision={chance:55};
+ a.items=[body('Ring',['召唤生物的暴击率提高 85%','在场的友军附加 8 - 16 攻击闪电伤害'])];
+ const data=await run(a);
+ const only=data.samples.find(x=>x.staffId&&!x.ids.length),pair=data.samples.find(x=>x.staffId&&x.ids.length);
+ assert.ok(only&&pair);
+ const measure=x=>x.expectation.rows[0].targets[0].pace;
+ assert.ok(measure(only)[1]<0&&only.expectation.conflict);
+ assert.ok(measure(pair)[0]>measure(only)[0]);
+ assert.ok(only.notes.some(n=>n.includes('收益方向')));
+ assert.ok(digest(data).samples.some(x=>x.expectation.conflict));
+ delete s.candidates[0].precision;
+ const second=await run(a);
+ assert.deepEqual(second.samples.find(x=>x.staffId).expectation.assumed,[false,true]);
+ assert.deepEqual(second.samples.find(x=>!x.staffId).expectation.assumed,[false,false]);
+ const ui=require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../squire-joint-ui.js'),'utf8')+'\njointUI',
+  {cleanText:String,coinText:JSON.stringify,slots:{Ring:'戒指'},tradeNames:{chaos:'混沌抗性'},coinNames:{divine:'神圣石'}});
+ assert.match(ui.result(second),/整套旋风击 · 计入命中、暴击与减伤/)
+});

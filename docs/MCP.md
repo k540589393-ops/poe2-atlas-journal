@@ -352,3 +352,12 @@
 `staff.context.targets` 列出场景。`rows[].comparison.rows[].vs` 按 `id` 对应 map、boss 和可选 custom。每个场景包含独立的 `gains` 和 `replay` 百分比。`flips` 列出同一等级假设中出现正负反转的攻击或回放规则。`sensitive` 表示至少出现一次反转。`unresolvedTarget` 表示存在无法计算的场景，缺值不算零。只有在场景、等级、武器和命中记录相同时才可比较。指数、PoB 玩家输出、实填最终均伤与此表不能相乘。
 
 PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的引擎读数。`base` 是配置值，`resist` 是通用抗性，`playerHit` 仅含支持的玩家技能的非暴击命中倍率。没有对应数据的字段省略，不能套给侍从。
+
+## 命中率、暴击确认和候选门槛
+
+`squire_review` 与启用联合试穿的 `compare_kits` 支持为 `squire.staff` 和每个 `candidates[]` 分别设置 `precision`。可选填 `{"accuracy":765,"bannerAccuracy":970}` 或 `{"chance":79}`。前一组是生效命中值，后一组是固定百分比。省略有旗值时沿用无旗值。自定敌人使用命中值时，另在 `staff.enemyEvasion` 填闪避。旧杖读数不会复制到新杖。
+
+- `hitGoals.rows` 提供敌人闪避、达到显示 90% 与 100% 所需的最低有效命中值。`current` 只保存现用输入对应的无旗、有旗命中率，资料不足时保留空值。
+- `staff.rows[].expectation` 的 `assumed` 按现用、候选排列。true 代表全中上界。`rows[].targets[]` 与原有等级条件和敌人 ID 对应。`pace` 为计入命中、暴击、已知增幅、敌方防御与旋风击频率后的相对变化。`required` 是可超越情景所需的最小整数命中百分比的范围，`failed` 是即使全中也未严格超过的情景数，`count` 是可比较情景总数。`hit` 和 `confirmedCrit` 对应命中和确认后暴击率范围。`attempts` 的三段变化不计攻击频率。
+- 联合试穿的 `samples[].expectation` 只给旋风击的精简对照，按改变后的在场点伤、暴击增幅和羁绊重算。若 `conflict` 或 `reversed` 为真，需分别说明旧指数和命中条件造成的差异。不得声称模拟值是实战 DPS。
+- PoB2 0.28 的 `audit28.hits` 保留可确认的本体攻击主手、副手或法术读数。`accuracyHitChance` 不含敌人格挡，`hitChance` 已计入格挡。`preEffectiveCritChance` 与 `critChance` 区分暴击确认等规则结算前后。绝不能把本体命中值转给侍从。

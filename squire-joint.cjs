@@ -4,6 +4,7 @@
 const knight=require('./squire.cjs');
 const staff=require('./staff-lab.cjs');
 const hits=require('./squire-hits.cjs');
+const expectation=require('./squire-expectation.cjs');
 const {shortlist}=require('./kit-frontier.cjs');
 const {adjustLink}=require('./squire-link.cjs');
 const {requirements}=require('./transition-core.js');
@@ -12,7 +13,7 @@ const coins={divine:'神圣石',chaos:'混沌石',exalted:'崇高石'};
 const gate=(ok,category,msg)=>{if(!ok)throw Object.assign(Error(msg),{category,publicMessage:msg})};
 const order=['higher','mixed','equal','lower','unknown'];
 const baseScope='同一档案按现装重算，列入单换与合换。ids 是本体候选下标，staffId 为节杖编号，0 表示保留。只统计首个拦截原因。按实际填写的三种通货独立累计，不换算。';
-const scope=baseScope+' 主排序固定等级，levels 按不同等级假设单列整套相对原装的旋风击指数。未计敌方减伤、实际命中或风雷钟。合格仅指通过已识别的硬条件。待核项、试算价格和历史快照都不能作为下单依据。';
+const scope=baseScope+' 主排序固定等级，levels 按不同等级假设单列整套相对原装的旋风击指数。主排序未计减伤、实际命中或风雷钟。expectation 另按各目标核对旋风击机会，沿用填写的侍从命中，缺失侧只给全中上界。合格仅指通过已识别的硬条件。待核项、试算价格和历史快照都不能作为下单依据。';
 function cost(ctx,body,choice){
  const all={};
  for(const it of choice?[...body,choice]:body){
@@ -63,11 +64,11 @@ function linkedComparison(p,c,before,current,group,choice,next,after,loss,observ
  const a={...c,combat:{...c.combat,holyflame:link.before}};
  const attack=knight.attackContext(p,changed,group);
  const estimate=staff.joint(a,changed,before,attack,current,b);
- return {panel,link,attack,estimate,b,changed}
+ return {panel,link,attack,estimate,b,changed,a}
 }
 function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlone){
  const {p,c}=ctx,{after,missing,loss,sequence,squire:{resist,simulation},next}=proof;
- const {panel,link,attack,estimate,b,changed}=linkedComparison(p,c,before,current,group,choice,next,after,loss,observedLife);
+ const {panel,link,attack,estimate,b,changed,a}=linkedComparison(p,c,before,current,group,choice,next,after,loss,observedLife);
  const notes=[];
  if(!resist.confirmed||!resist.capConfirmed)notes.push('异界常驻总抗或上限未实测');
  if(resist.permanent&&c.basis.spirit.measured.reserved==null)notes.push('战旗精魂保留未做开关实测');
@@ -87,6 +88,14 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
  if(attack.mods.ignored.length||before.mods.ignored.length)notes.push('存在未计入的条件词缀');
  const spread=distribution(estimate);
  const comparison=choice?hits.compare(current.basis,b.basis,estimate,c.combat.replay,c.staff.targets):null;
+ const model=expectation.compare({actor:a,common:before,item:current},{actor:changed,common:attack,item:b},
+  estimate,comparison||hits.compare(current.basis,b.basis,estimate),true);
+ if(model?.unavailable)notes.push(model.unavailable);
+ else if(model){
+  if(model.reversed||model.conflict)notes.push('计入命中、暴击和敌人防御后，旋风击的收益方向可能变化');
+  if(model.assumed.some(Boolean))notes.push('命中数据不全，未填的一侧按全中上界试算');
+  if(model.rows.some(r=>r.targets.some(t=>!t.pace)))notes.push('部分目标无法比较命中期望')
+ }
  const levels=comparison?.rows.filter(x=>x.index&&x.mode!=='fixed').map(({mode,index,whirling})=>({mode,whirling,...index}));
  if(comparison?.uncertain)notes.push('旋风击等级口径改变升级结论，暂不据此换杖');
  if(comparison?.sensitive)notes.push('节杖分段收益随敌人防御反转，请对照普通怪和首领。整套指数未扣敌人减伤');
@@ -103,7 +112,7 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
     levelComparable:old.levels.bonus!=null&&old.levels.bonus===b.levels.bonus}
   }
  }
- return {ids:group.map(x=>x.id),staffId:choice?.id||0,paid,after,loss,missing,
+ return {ids:group.map(x=>x.id),staffId:choice?.id||0,paid,after,loss,missing,expectation:model,
   ...spread,marginal,...(levels?.length?{levels}:{}),order:sequence.map(x=>x.slot),sequence,stress:simulation.stages[0]?.shortfall??null,
   confirmed:resist.confirmed,capConfirmed:resist.capConfirmed,caps:resist.caps,source:resist.source,
   linkMode:link.mode,lifeAfter:link.mode==='observed'?observedLife:null,needsCheck:!!notes.length,notes}
@@ -161,7 +170,7 @@ async function evaluate(ctx,pool,verify,life,effective){
  }
  const samples=rank(rows);
  return {model:'CN-1.0-joint/1',scope,limits:ctx.limits,
-  baseline:{totals:c.resist.baseline,caps:c.resist.caps,confirmed:c.resist.confirmed,source:c.resist.source,
+  baseline:{totals:c.resist.baseline,caps:c.resist.caps,confirmed:c.resist.confirmed,source:c.resist.source,enemies:c.staff.targets,
    permanent:c.resist.permanent,spirit:p.spirit,flagBase:c.basis.spirit.flagBase,measured:c.basis.spirit.measured,life:p.life,staffDps:current.dps,points:ctx.flat},
   items:pool.map(({id,slot,price,currency})=>({id,slot,price,currency})),
   summary:{total,passed:rows.length,shown:samples.length,rejected,examples,

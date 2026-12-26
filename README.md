@@ -1,14 +1,14 @@
 # 矿泉水的《流放之路异界手记》
 
-**v1.6.0-alpha.20 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
+**v1.6.0-alpha.21 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
 **新版计算环境**　[PoB2 0.28.0 安装与校验](docs/POB.md)支持从任务记录恢复节点，核对技能组、天赋、珠宝和涂油。骑士可对照战旗抗性和精魂用量，查看本体与侍从各自需要多少属性。已核对的本体主动和辅助宝石需求可用于市集联查。请先安装 0.26.0，再双击「安装新版计算组件.cmd」。已安装旧版 0.28.0 适配器的用户也请重新运行一次。
 
 **[下载 Windows 稳定版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest/download/poe2-atlas-journal-windows.zip)**　·　[发行说明](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest)　·　[反馈问题](https://github.com/k540589393-ops/poe2-atlas-journal/issues)
 
-**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.20/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
+**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.21/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
 
-[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.20) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
+[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.21) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
 
 **本体权杖与常驻战旗**　在「技能搭配」展开「本体权杖」，粘贴国服复制文本即可预览。先看冰霜净化等技能是否保留、还缺多少精魂，再核对异界三抗、侍从输出和逐件穿戴顺序。新版修正了特定中文导入把三面战旗与胸甲分开的情况。[精魂对照实验](docs/SQUIRE-SPIRIT.md)区分游戏读数、国服基础值与 PoB2 合成样本。
 
@@ -29,6 +29,10 @@
 **从旧版升级**　先关闭运行手记的启动窗口。解压新版，把程序文件复制到旧目录并覆盖同名文件，保留原来的 `profiles/` 文件夹，跳过对它的替换。重新双击 `启动异界手记.cmd`，刷新浏览器中的手记页面，再点「立即同步」读取最新角色和天赋。
 
 [查看开发路线与验收进度](ROADMAP.md) · [上游项目复用记录](docs/UPSTREAM.md) · [GitHub 里程碑](https://github.com/k540589393-ops/poe2-atlas-journal/milestones)
+
+**侍从命中与暴击**　在「技能搭配」查看当前对手的有效命中值门槛。确认普通版马雷格罗手套后，现用和候选可各填命中值或固定命中率。表格会计算候选超过现装所需的最低整数命中率。没填读数时只给全中上界。[查看命中示例](docs/SQUIRE-OUTPUT.md#候选杖命中多少才值得换)
+
+**本体试穿与需求检查**　0.28.0 试穿会按主手、副手和法术显示适用的命中、格挡和暴击数据。市集方案检查保留装备、天赋和涂油带来的属性百分比，并按实际穿戴顺序检查装备与技能要求。
 
 **对手会影响换杖结论**　在「侍从节杖」粘贴两把杖，点「本机比较节杖」。系统会按普通怪和标准首领分别计算三段非暴击武器伤害的变化，支持自定怪物等级、护甲和抗性。某一段在两个场景中一升一降时，对照表会自动展开。[查看样本和适用范围](docs/SQUIRE-OUTPUT.md#换敌人后哪把节杖更好)
 
