@@ -65,6 +65,7 @@ function mask(row){
  Object.defineProperty(row,Symbol.for('atlas.probeSpirit'),{value:row.freeSpirit});
  row.spiritWarning=warning;
  row.freeSpirit=null;
+ delete row.spiritCosts;
  if(row.unit)row.unit.free=null
 }
 // Narrow repair for the specific two adjacent groups emitted by the pinned

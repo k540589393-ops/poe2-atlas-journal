@@ -130,7 +130,8 @@ function evidence(result,profile,group){
   ...(row.unit?{灵体动作假设:{名称:row.unit.name,动作:row.unit.actionName,单只命中DPS:row.unit.hitDps,整组动作估算:row.unit.scenario?.total??null,未估算原因:row.unit.reason,模拟整组保留:row.unit.spiritCost,模拟剩余精魂:row.unit.free}}:{}),
   属性与生效抗性:row.sheet,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
  const scenarios=k=>({改前:snapshot(result.before[k]),改后:snapshot(result.after[k]),变化百分比:result.delta[k]});
- return {来源:result.engine,转换器:converter,等级:result.level,技能组:base.group,武器组:base.weaponSet,
+ return {来源:result.engine,转换器:converter,等级:result.level,技能组:result.audit28?.inputGroup??base.group,武器组:base.weaponSet,
+  ...(result.audit28?{模拟环境:require('./pob28.cjs').summary(result),引擎减去国服属性与生效抗性:result.panelDifferences,改动前缺口:result.beforeGaps,改动后缺口:result.gaps}:{}),
   技能:group?.spectre?group.name:base.skill,伤害已覆盖:base.dps!=null,已选战役假设:result.baseline,
   未应用的待核对奖励:result.calibration?.hints||[],改动:result.changes,宝石等级:result.upgrade||null,
   ...(result.supports?.length?{辅助替换:result.supports.map(x=>({组内序号:x.index,原辅助:require('./pob-supports.cjs').label(x.from),新辅助:require('./pob-supports.cjs').label(x.to)}))}:{}),

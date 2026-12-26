@@ -1,0 +1,238 @@
+'use strict';
+const path=require('node:path'),fs=require('node:fs');
+const {isDeepStrictEqual}=require('node:util');
+const {uncertain}=require('./banner-source.cjs');
+const base=require('./home.cjs');
+const root=path.join(base,'engines','pob28');
+const current='0.28.0',previous='0.26.0';
+const engine='Path of Building 2 v0.28.0 · e149e23a / MCP 3432c48c · 国服任务适配';
+const check=(ok,m)=>{if(!ok)throw Object.assign(Error(m),{publicMessage:m})};
+function version(v){
+ check(v===undefined||v===previous||v===current,'请选择已支持的 PoB2 计算版本。');
+ return v??previous
+}
+function available(){
+ const old=fs.existsSync(path.join(base,'engines','pob26','runtime','AtlasEngine.exe'));
+ let installed=false;
+ try{installed=require('./tools/pob28-snapshot.cjs').status(root)}catch{}
+ return {versions:[{version:previous,installed:old},{version:current,installed}],default:previous}
+}
+function directory(dir){
+ // An explicit directory is for the installer's pre-activation smoke test.
+ // Neither HTTP nor MCP accepts a path.
+ if(dir&&dir!==root)return dir;
+ let ready=false;
+ try{ready=require('./tools/pob28-snapshot.cjs').verified(root)}catch{}
+ check(ready,'PoB2 v0.28.0 未安装或文件未通过校验。请运行「安装新版计算组件.cmd」。未改用旧引擎。');
+ return root
+}
+const options={TimeOfNeedPlayer:'紧急时刻',OverwhelmingPresencePlayer:'压迫气场',MagmaBarrierPlayer:'岩浆屏障'};
+function validateOff(version,ids){
+ if(ids===undefined)return;
+ check(version===current&&Array.isArray(ids)&&ids.length>0&&ids.length<=3&&
+  ids.every(x=>typeof x==='string'&&Object.hasOwn(options,x))&&new Set(ids).size===ids.length,
+  '精魂开关需选用 0.28.0 及支持的独立技能，每项最多一次。');
+ return ids.map(id=>options[id])
+}
+function switches(data,request){
+ const ids=data.disabledAuras;
+ if(!validateOff(data.engineVersion,ids))return;
+ const rows=tags(request.xml);
+ const main=Number(attr(request.xml.match(/<Build\s[^>]*>/)?.[0],'mainSocketGroup'));
+ check((request.xml.match(/<SkillSet\s/g)||[]).length<=1&&!/removed="true"|mainSkillIndex=/.test(request.xml)&&main>0,'精魂开关需要单一技能配置。');
+ for(const id of ids){
+  const hit=rows.filter(m=>head(m)===id),m=hit[0];
+  check(hit.length===1&&!attr(m[1],'source')&&!attr(m[1],'slot')&&attr(m[1],'enabled')==='true'&&
+   rows.indexOf(m)!==main-1&&rows.every(x=>x===m||!activeGems(x).some(g=>attr(g,'skillId')===id)),
+   '无法单独关闭「'+options[id]+'」，请核对主技能、授予来源和重复技能组。')
+ }
+ request.disabledAuras=ids
+}
+function adapt(request,profile){
+ check(!request.baseline.length,'新版通过任务天赋计算奖励。请清除旧版奖励选择，再切换到 v0.28.0。');
+ request.probe=[];
+ if(request.disabledAuras){
+  for(const m of tags(request.xml).reverse()){
+   if(!request.disabledAuras.includes(head(m)))continue;
+   request.xml=request.xml.slice(0,m.index)+m[1].replace(' enabled="true"',' enabled="false"')+request.xml.slice(m.index+m[1].length)
+  }
+ }
+ if(!profile)return null;
+ const {xml,diagnostics}=require('./pob28-quests.cjs').prepareQuests(request.xml,profile);
+ request.xml=xml;
+ return diagnostics
+}
+function validate(response,quests){
+ const err=response?.error;
+ check(err!=='reward28','新版只接受原生任务节点。请重新生成 WeGame 构筑或使用新版 PoB2 导出的配置。');
+ check(err!=='tree28','引擎没有保留所有已确认的任务节点和选项。已停止比较。');
+ if(!response?.ok||!quests)return;
+ const read=response.result?.questNodes;
+ const actual=Array.isArray(read)?read:read&&typeof read==='object'&&!Object.keys(read).length?[]:null;
+ check(actual&&isDeepStrictEqual(actual,quests.expected),'任务回读和角色确认的任务选择不一致，已停止比较。')
+}
+const tags=xml=>[...xml.matchAll(/(<Skill\s[^>]*>)([\s\S]*?)<\/Skill>/g)].filter(m=>!/\bremoved="true"/.test(m[1]));
+const attr=(tag,key)=>tag?.match(new RegExp('\\s'+key+'="([^"]*)"'))?.[1];
+const activeGems=m=>(m?.[2].match(/<Gem\s[^>]*>/g)||[]).filter(tag=>attr(tag,'enabled')!=='false');
+const head=m=>attr(activeGems(m)[0],'skillId');
+// Equipment and ascendancy grants can remove a disabled placeholder on
+// import. Permit renumbering only if there is a unique matching active skill.
+function matchGroup(request,scene,list){
+ const requested=request.group||Number(attr(request.xml.match(/<Build\s[^>]*>/)?.[0],'mainSocketGroup'));
+ if(!requested)return scene.group;
+ const groups=tags(request.xml),selected=groups[requested-1];
+ const id=head(selected);
+ const actual=list?.groups?.find(g=>g.index===scene.group);
+ const active=g=>g.enabled&&g.gems?.find(a=>a.enabled)?.skillId;
+ const changed=requested!==scene.group;
+ check(list?.mainSocketGroup===scene.group&&actual?.enabled,'引擎未保留所选主技能组。');
+ if(id)check(active(actual)===id,'所选组的主动技能发生了变化，已停止比较。');
+ if(changed)check(id&&groups.filter(m=>attr(m[1],'enabled')==='true'&&head(m)===id).length===1&&
+   list.groups.filter(g=>active(g)===id).length===1,'技能组排序发生变化，无法唯一对应所选技能。请在 PoB2 中确认主技能组。');
+ return requested
+}
+const flagIds=['WarBannerReservationPlayer','DefianceBannerReservationPlayer','DreadBannerReservationPlayer'];
+const legacy='EnduringLegacyReservationPlayer';
+const names={...options,[legacy]:'不灭传承',[flagIds[0]]:'战旗',[flagIds[1]]:'抗争战旗',[flagIds[2]]:'恐怖战旗'};
+function readSwitches(request,list){
+ return (request.disabledAuras||[]).map(id=>{
+  const hit=list?.groups?.filter(g=>g.gems?.some(gem=>gem.skillId===id));
+  check(hit?.length===1&&hit[0].enabled===false,'引擎没有确认关闭「'+options[id]+'」，已停止比较。');
+  return options[id]
+ })
+}
+function spiritScene({map,boss}){
+ const reserved=map.sheet.Spirit-map.freeSpirit;
+ const costs=map.spiritCosts;
+ if(!Array.isArray(costs)||!isDeepStrictEqual(costs,boss.spiritCosts)||
+  !costs.every(x=>Number.isInteger(x.amount)&&x.amount>0&&Number.isInteger(x.group)&&typeof x.id==='string')||
+  costs.reduce((n,x)=>n+x.amount,0)!==reserved)return null;
+ const source=costs.filter(x=>x.id===legacy);
+ if(source.length!==1||!source[0].grantedByItem||costs.some(x=>flagIds.includes(x.id)&&x.group!==source[0].group))return null;
+ return {total:map.sheet.Spirit,remaining:map.freeSpirit,reserved,costs:costs.map(x=>({...x,label:names[x.id]||x.name}))}
+}
+// A disconnected path can be accepted by the XML reader and silently
+// removed when the build is rebuilt. Start nodes and trial additions can
+// appear in the export, so only require the original choices to survive.
+const oil=xml=>[...xml.matchAll(/(?:^|\n)[ \t]*(?:\{enchant\})?Allocates ([^\r\n<>]{1,100})/g)].map(m=>m[1].trim());
+function grants(request,result,tree){
+ if(!tree?.oilLines)return;
+ const source=oil(request.xml);
+ const list=row=>Array.isArray(row.grantedNodes)?row.grantedNodes:[];
+ const stages=[result.before,result.after].flatMap(x=>[x.map,x.boss]);
+ const confirmed=list(stages[0]).filter(({id,name})=>Number.isSafeInteger(id)&&source.includes(name)&&
+  stages.every(row=>list(row).some(node=>node.id===id&&node.name===name)));
+ tree.granted=confirmed.map(x=>({id:x.id,name:x.name}));
+ tree.unconfirmed=source.filter(name=>!confirmed.some(x=>x.name===name)).length
+}
+function validateTree(input,output,gear){
+ const rows=(xml,tag)=>xml.match(new RegExp('<'+tag+'\\s[^>]*>','g'))||[];
+ const ids=(xml,tag,key='nodes')=>(attr(rows(xml,tag)[0],key)||'').split(',').filter(Boolean);
+ check(rows(input,'Spec').length===1&&rows(output,'Spec').length===1,'无法核对天赋树版本。');
+ const nodes=ids(input,'Spec'),variants=rows(input,'VariantOverride'),sockets=rows(input,'Socket');
+ for(const [tag,key] of [['Spec'],['WeaponSet1'],['WeaponSet2'],['AttributeOverride','strNodes'],['AttributeOverride','dexNodes'],['AttributeOverride','intNodes']]){
+  const actual=new Set(ids(output,tag,key));
+  check(ids(input,tag,key).every(id=>actual.has(id)),'引擎遗漏了原有天赋、武器专精或属性选择，已停止试算。')
+ }
+ for(const [tag,key] of [['VariantOverride','effectId'],['Socket','itemId']]){
+  const actual=rows(output,tag);
+  check(rows(input,tag).every(x=>actual.some(y=>attr(x,'nodeId')===attr(y,'nodeId')&&attr(x,key)===attr(y,key))),
+   '引擎没有保留原有的天赋选项或珠宝孔，已停止试算。')
+ }
+ const amuletChanged=gear?.some(x=>x.slot==='Amulet');
+ const oils=oil(input);
+ if(!amuletChanged)check(oils.every(s=>oil(output).includes(s)),'原有涂油词缀在引擎中丢失，请重新核对。');
+ return {retained:nodes.length,variants:variants.length,sockets:sockets.length,oilLines:amuletChanged?null:oils.length}
+}
+function bannerProof(xml,read){
+ const input=tags(xml).filter(m=>head(m)===legacy),out=tags(read.xml);
+ const current=read.list.groups;
+ const index=current.findIndex(g=>g.gems?.[0]?.skillId===legacy);
+ const g=current[index],tag=out[index]?.[1];
+ if(input.length!==1||!g?.enabled||current.length!==out.length||
+   current.filter(x=>x.gems?.[0]?.skillId===legacy).length!==1||attr(input[0][1],'enabled')!=='true')return false;
+ const src=attr(tag,'source'),match=/^Item:(\d+):The Fallen Formation, Lamellar Mail$/.exec(src);
+ if(!match||attr(input[0][1],'source')!==src||attr(tag,'slot')!=='Body Armour'||g.slot!=='Body Armour')return false;
+ const slots=(read.xml.match(/<Slot\s[^>]*>/g)||[]).filter(x=>attr(x,'name')==='Body Armour');
+ if(slots.length!==1||attr(slots[0],'itemId')!==match[1])return false;
+ const item=[...read.xml.matchAll(/<Item\s+id="(\d+)">([\s\S]*?)<\/Item>/g)].find(m=>m[1]===match[1])?.[2]||'';
+ if(!item.includes('The Fallen Formation')||!item.includes('Grants Skill: Level '+g.gems[0].level+' Enduring Legacy'))return false;
+ const attached=g.gems.filter(x=>x.enabled&&flagIds.includes(x.skillId));
+ if(!attached.length||new Set(attached.map(x=>x.skillId)).size!==attached.length||
+  current.some(x=>x!==g&&x.enabled&&x.gems?.some(a=>a.enabled&&flagIds.includes(a.skillId))))return false;
+ const expected=activeGems(input[0]).map(t=>[attr(t,'skillId'),Number(attr(t,'level')),Number(attr(t,'quality'))]);
+ return isDeepStrictEqual(expected,g.gems.filter(x=>x.enabled).map(a=>[a.skillId,a.level,a.quality]))
+}
+function audit(request,response,read,profile,quests){
+ if(!response.ok)return null;
+ const result=response.result,scene=result.before.map;
+ check(scene.tree==='1_0'&&Array.isArray(read?.list?.groups)&&typeof read.xml==='string','新版技能或天赋树 1.0 未能回读，请核对构筑版本。');
+ const inputGroup=matchGroup(request,scene,read.list);
+ const disabled=readSwitches(request,read.list);
+ const tree=quests?validateTree(request.xml,read.xml,request.equipment):null;
+ grants(request,result,tree);
+ const audit={inputGroup,engineGroup:scene.group,quests,tree,disabled,verifiedGrants:null,scenario:null};
+ if(uncertain(request,profile)){
+  audit.verifiedGrants=bannerProof(request.xml,read);
+  const both=[result.before,result.after];
+  if(audit.verifiedGrants&&both.every(s=>Number.isInteger(s.map.freeSpirit)&&s.map.freeSpirit===s.boss.freeSpirit&&
+    Number.isInteger(s.map.sheet.Spirit)&&s.map.sheet.Spirit===s.boss.sheet.Spirit)){
+   const scenarios=both.map(spiritScene);
+   if(scenarios.every(Boolean)&&!request.equipment?.some(g=>['BodyArmour','Body Armour'].includes(g.slot)))audit.scenario=scenarios
+  }
+ }
+ return audit
+}
+// PoB2 only activates the two banner resistance modifiers with bannerPlanted.
+// It sets a second glory condition at the same time. Isolate the second run
+// and return just resistances, never its damage or combat uptime.
+function bannerRequest(request,base){
+ if(!base?.verifiedGrants||!base.quests||!base.scenario||/name="bannerPlanted"/.test(request.xml)||
+   (request.xml.match(/<ConfigSet\s/g)||[]).length!==1||(request.xml.match(/<\/ConfigSet>/g)||[]).length!==1)return null;
+ return {...request,xml:request.xml.replace('</ConfigSet>','<Input name="bannerPlanted" boolean="true"/>\n</ConfigSet>')}
+}
+function compareBanner(base,trial){
+ const a=base.audit28,b=trial.audit28,keys=['FireResist','ColdResist','LightningResist'];
+ check(a?.scenario&&b?.verifiedGrants&&a.inputGroup===b.inputGroup&&a.engineGroup===b.engineGroup&&
+   isDeepStrictEqual(a.scenario,b.scenario)&&isDeepStrictEqual(a.disabled,b.disabled)&&isDeepStrictEqual(a.quests,b.quests)&&isDeepStrictEqual(a.tree,b.tree),
+   '两个战旗情景的装备、技能或保留不同，已停止比较。');
+ function resist(x){
+  const total=keys.map(k=>x.pools[k]),effective=keys.map(k=>x.sheet[k]);
+  check(total.every(Number.isFinite)&&effective.every(Number.isFinite),'旗帜抗性未能完整回读。');
+  return {total,effective}
+ }
+ const pairs=['before','after'].map(stage=>{
+  for(const scene of ['map','boss']){
+   const x=base[stage][scene],y=trial[stage][scene];
+   check(x.skillId===y.skillId&&x.group===y.group&&x.weaponSet===y.weaponSet&&x.tree===y.tree&&
+    isDeepStrictEqual(resist(x),resist(base[stage].map))&&isDeepStrictEqual(resist(y),resist(trial[stage].map)),
+    '战旗对照的主技能、武器组或抗性场景不一致。')
+  }
+  const off=resist(base[stage].map),on=resist(trial[stage].map);
+  return {off,on,totalGain:on.total.map((v,i)=>v-off.total[i])}
+ });
+ a.banner={before:pairs[0],after:pairs[1]};
+ base.limits+=' 战旗抗性另用引擎放置条件模拟。该条件还会触发近期使用荣耀技能，不计入主结果的 DPS 和承伤。总抗来自引擎，不能叠加到分享值或实测值。'
+}
+function annotate(result,audit){
+ const notes=['新版按 1.0 任务天赋结算。'];
+ if(audit.disabled.length)notes.push('两种配置都假设关闭了'+audit.disabled.join('、')+'。');
+ if(audit.tree?.oilLines)notes.push(audit.tree.unconfirmed?'部分涂油只回读到文本，未能确认授予节点。':'引擎已分配对应涂油节点，具体收益仍受机制覆盖限制。');
+ if(audit.quests)notes.push(audit.quests.summary);
+ else notes.push('按导出码中的任务节点计算，未对照 WeGame。');
+ if(audit.inputGroup!==audit.engineGroup)notes.push('技能组从 '+audit.inputGroup+' 排至 '+audit.engineGroup+'，已按唯一启用技能核对。');
+ if(audit.verifiedGrants!==null)notes.push(audit.scenario?
+  '已回读胸甲授予和旗帜连接。精魂对照假设导入的技能开关全部按引擎生效，负值只表示该情景超额。实测未确认前不能用于拆装备或增加召唤。':
+  '未能证明胸甲与全部旗帜的连接及开关一致，未展示剩余精魂。');
+ result.engine=engine;
+ result.audit28=audit;
+ result.limits=notes.join('')+result.limits;
+ return result
+}
+function summary(result){
+ const a=result.audit28;
+ if(!a)return;
+ return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
+  开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
+}
+module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};

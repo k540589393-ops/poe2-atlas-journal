@@ -5,10 +5,24 @@ function currentPobKey(){
 }
 function pobPanel(){
  const fields=[['life','生命',2000],['fire','火抗',150],['cold','冰抗',150],['light','电抗',150],['chaos','混抗',150]];
- return `<details id="pobTrial" class="panel">
+ return `<details id="pobTrial" class="panel" ontoggle="if(this.open)checkEngine(this.querySelector('form'))">
   <summary><strong>PoB2 构筑对比</strong>　普通怪与标准首领 · 试验功能</summary>
   <form onsubmit="runPobTrial(event)" oninput="this.querySelector('output').replaceChildren();checkSupportSelection(this)">
-   <p>使用 PoB2 v0.26.0 比较同一构筑的两种配置。可转换当前同步的角色，或粘贴自己的 PoB2 导出码。不会覆盖角色或自动发送给 AI。</p>
+   <p>比较同一构筑的两种配置。可转换当前角色，或粘贴自己的 PoB2 导出码。不会覆盖角色或自动发送给 AI。</p>
+   <label>本机计算环境<select name="engineVersion" onchange="this.form.engineChosen=true;switchEngine(this.form)">
+    <option value="0.26.0">PoB2 0.26.0　旧版对照</option>
+    <option value="0.28.0">PoB2 0.28.0　国服 1.0 任务与装备授予核对</option>
+   </select></label>
+   <p class="engineNote" aria-live="polite"></p>
+   <fieldset class="trialAuras" hidden>
+    <legend>精魂开关 · 仅在试算中关闭</legend>
+    <p>WeGame 没有提供实际开关。两套配置都按同一选择试算，保留胸甲授予的不灭传承与战旗。仅勾选构筑里确实存在的独立技能。</p>
+    <div>
+     <label><input type="checkbox" value="OverwhelmingPresencePlayer"> 压迫气场</label>
+     <label><input type="checkbox" value="MagmaBarrierPlayer"> 岩浆屏障</label>
+     <label><input type="checkbox" value="TimeOfNeedPlayer"> 紧急时刻</label>
+    </div>
+   </fieldset>
    <button type="button" class="more" onclick="importPobProfile(this)" ${online&&hasSync?'':'disabled'}>从当前 WeGame 角色生成</button>
    <p>转换将重新核对 WeGame 分享数据，仅向本机离线转换器提供游戏属性。首次请在手记目录运行 <code>node tools/setup-converter.cjs</code>。演示档案不支持转换。</p>
    <div class="pobSource" aria-live="polite"></div>
@@ -31,9 +45,47 @@ function pobPanel(){
    <p>首次使用请在手记目录运行 <code>node tools/setup-pob.cjs</code> 安装可选引擎，需 Windows x64，下载约 428 MB。</p>
   </form></details>`
 }
+async function checkEngine(form){
+ const v=form.elements.engineVersion.value,modern=v==='0.28.0',note=form.querySelector('.engineNote');
+ const instructions=modern?'先装 0.26.0，再运行「安装新版计算组件.cmd」安装或刷新。':'请先运行「安装构筑计算组件.cmd」。';
+ note.textContent='正在检查本机组件…';
+ try{
+  const res=await fetch('/api/pob/engines',{headers:{'X-Journal':'1'},signal:AbortSignal.timeout(5000)});
+  const versions=(await res.json()).versions;
+  if(v!==form.elements.engineVersion.value)return;
+  form.hasNewEngine=versions.some(x=>x.version==='0.28.0'&&x.installed);
+  const state=versions.find(x=>x.version===v);
+  note.textContent=state?.installed?(modern?'已安装。转换 WeGame 时从任务记录恢复奖励，保留开关按导入值模拟。粘贴的导出码按原样计算。':'已安装。可手选旧版战役奖励。'):'未检测到可用的 '+v+'。'+instructions
+ }catch{if(v===form.elements.engineVersion.value)note.textContent='无法检查本机组件。'+instructions}
+}
+function toggleRewards(form){
+ const fieldset=form.querySelector('.trialAuras');
+ fieldset.hidden=form.elements.engineVersion.value!=='0.28.0';
+ for(const input of fieldset.querySelectorAll('input')){
+  const name={OverwhelmingPresencePlayer:'Overwhelming Presence',MagmaBarrierPlayer:'Magma Barrier',TimeOfNeedPlayer:'Time of Need'}[input.value];
+  input.parentNode.hidden=!!form.snapshot&&!form.snapshot.skills.includes(name);
+  if(input.parentNode.hidden)input.checked=false
+ }
+ if(!fieldset.querySelector('label:not([hidden])'))fieldset.hidden=true;
+ const detail=form.querySelector('.legacyRewards');
+ if(!detail)return;
+ detail.hidden=form.elements.engineVersion.value==='0.28.0';
+ for(const field of detail.querySelectorAll('select'))field.disabled=detail.hidden
+}
+function disabledAuras(form){
+ const ids=Array.from(form.querySelectorAll('.trialAuras:not([hidden]) label:not([hidden]) input:checked'),x=>x.value);
+ return ids.length?ids:undefined
+}
+function switchEngine(form){
+ linkedPob=null;
+ clearUnit(form);
+ form.planClear?.();
+ toggleRewards(form);
+ checkEngine(form)
+}
 function supportSelection(form){
  const e=form.elements,unit=form.querySelector('.unitSwitch').checked;
- return JSON.stringify([e.group?.value,e.weaponSet?.value,unit,unit&&e.unit_id?.value,unit&&e.unit_action?.value])
+ return JSON.stringify([e.engineVersion.value,disabledAuras(form),e.group?.value,e.weaponSet?.value,unit,unit&&e.unit_id?.value,unit&&e.unit_action?.value])
 }
 function clearPobSupports(form){
  form.supports=null;
@@ -45,7 +97,7 @@ function checkSupportSelection(form){
 async function loadPobSupports(button){
  const form=button.form,e=form.elements,box=form.querySelector('.trialSupports section'),snapshot=form.snapshot;
  if(!e.code.reportValidity()||e.group&&!e.group.reportValidity()||e.weaponSet&&!e.weaponSet.reportValidity())return;
- const data={code:e.code.value};
+ const data={code:e.code.value,engineVersion:e.engineVersion.value,disabledAuras:disabledAuras(form)};
  if(snapshot)Object.assign(data,{source:{id:snapshot.id,hash:snapshot.hash},group:Number(e.group.value),weaponSet:Number(e.weaponSet.value)});
  if(form.querySelector('.unitSwitch').checked){
   if(!e.unit_action||!e.unit_id.reportValidity()||!e.unit_action.reportValidity())return;
@@ -115,7 +167,7 @@ async function choosePobUnit(toggle){
  const status=document.createElement('p');
  status.textContent='正在读取本机 PoB2 灵体目录…';box.replaceChildren(status);
  try{
-  const res=await fetch('/api/pob/units',{headers:{'X-Journal':'1'},signal:AbortSignal.timeout(39000)});
+  const res=await fetch('/api/pob/units?engineVersion='+form.elements.engineVersion.value,{headers:{'X-Journal':'1'},signal:AbortSignal.timeout(39000)});
   const {units,error}=await res.json();
   if(!status.isConnected)return;
   if(error||!units?.length){toggle.checked=false;status.textContent=error||'目录不可用。';return}
@@ -151,7 +203,9 @@ function resetPobImport(form){
  form.readRoute=null;
  form.readRunes=null;form.chooseRoute=null;
  form.gear=null;
- form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren()
+ form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren();
+ for(const el of form.querySelectorAll('.trialAuras input'))el.checked=false;
+ toggleRewards(form)
 }
 function pobRouteControls(form,box){
  const tree=buildKit.summary(P,'auto'),initial=form.pendingNode;
@@ -268,7 +322,9 @@ function pobPlanningControls(form,box,menu){
    choice&&(form.gear!==liveState.verified||liveState.key!==key);
   if(stale()){message.textContent='角色或方案已变化，请重新生成。';return}
   const {strategy,settingsRevision,targets,answers,guide,dialog}=coachInput();
-  const experiment=deep.checked?{code:form.elements.code.value}:undefined;
+  const engineVersion=form.elements.engineVersion.value;
+  const off=disabledAuras(form);
+  const experiment=deep.checked?{code:form.elements.code.value,engineVersion,disabledAuras:off}:undefined;
   if(experiment){
    if(!form.reportValidity())return;
    if(form.querySelector('.unitSwitch').checked&&!form.elements.unit_id){message.textContent='请等待灵体目录加载。';return}
@@ -279,7 +335,7 @@ function pobPlanningControls(form,box,menu){
    }
    if(!supportKey&&form.supports)experiment.supports=form.supports.read()
   }
-  const body=JSON.stringify({strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked],supportKey,experiment});
+  const body=JSON.stringify({engineVersion,disabledAuras:off,strategy,settingsRevision,targets,answers,guide,dialog,hash,available,group:Number(group.value),weaponSet:Number(weapon.value),gearKeys:planKeys,protectedSlots:[...blocked],supportKey,experiment});
   const controlsBefore=Array.from(form.elements).filter(el=>!el.disabled&&el.tagName!=='FIELDSET'&&el.tagName!=='OUTPUT');
   controlsBefore.forEach(el=>el.disabled=true);form.querySelector('output').replaceChildren();
   clear();
@@ -340,9 +396,13 @@ async function importPobProfile(button){
   if(!hasSync||id!==identity||start!==hash||r.hash!==hash){status.textContent='角色状态已变化，请重新同步。';return}
   resetPobImport(form);
   linkedPob=null;
-  form.snapshot={id,hash:start,life:P.life,es:P.es,mana:P.mana,str:P.str,dex:P.dex,int:P.int,spirit:P.spirit,res:[...P.res]};
+  form.snapshot={id,hash:start,skills:r.groups.filter(g=>g.enabled).map(g=>g.name),life:P.life,es:P.es,mana:P.mana,str:P.str,dex:P.dex,int:P.int,spirit:P.spirit,res:[...P.res]};
   code.value=r.code;
   form.elements.upgrade.checked=false;
+  if(!form.engineChosen&&form.hasNewEngine&&r.groups.some(x=>x.enabled&&x.name==='Enduring Legacy')){
+   form.elements.engineVersion.value='0.28.0';
+   checkEngine(form)
+  }
   const {counts:c,actual:a}=r;
   const info=document.createElement('p');
   info.textContent=r.level+' 级 · '+r.converter+'　装备 '+c.gear+'/'+a.gear+'　技能组 '+c.groups+'/'+a.groups+'　宝石 '+c.gems+'/'+a.gems+'　天赋 '+c.tree+' ＋ 任务 '+(c.quest??'未知')+' / '+a.tree;
@@ -372,7 +432,8 @@ async function importPobProfile(button){
   select('group','主技能组',[['请选择用于比较的技能',''],...r.groups.filter(g=>g.enabled&&g.name).map(g=>[g.index+' · '+g.name+'（'+g.gems+' 颗）',g.index])]).onchange=()=>clearUnit(form);
   select('weaponSet','武器组',r.swap?[['请选择实际使用的武器组',''],['第一组',1],['第二组',2]]:[['第一组',1]]);
   const note=document.createElement('p');
-  note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'指定灵体变体和动作后可单独试算其命中伤害。':'')+'请核对光环和战役奖励。';
+  note.textContent='选择主技能后可直接核对面板，留空不做改动。'+(r.groups.some(g=>g.spectre)?'指定灵体变体和动作后可单独试算其命中伤害。':'')+
+   (r.groups.some(g=>g.enabled&&g.name==='Enduring Legacy')?'检测到不灭传承。选 0.28.0 可单独核对旗帜抗性和精魂。':'请核对光环和战役奖励。');
   box.append(note);
   pobRouteControls(form,box);
   pobPlanningControls(form,box,r.runeMenu);
@@ -383,8 +444,9 @@ async function importPobProfile(button){
    for(const reward of r.rewards){
     select('reward_'+reward.key,reward.label,[['未知或未完成',''],...reward.options.map((o,i)=>[o,i+1])],detail).required=false
    }
-   box.append(detail)
+   detail.className='legacyRewards';box.append(detail)
   }
+  toggleRewards(form);
   if(r.warnings.length){
    const detail=document.createElement('details'),heading=document.createElement('summary');
    heading.textContent='转换提示（'+r.warnings.length+'）';detail.append(heading);
@@ -448,12 +510,12 @@ async function runPobTrial(event){
  if(stale()){out.textContent='导入后角色或同步状态已改变，请重新生成构筑。';return}
  if(form.querySelector('.unitSwitch').checked&&!form.elements.unit_id){out.textContent='请等灵体目录加载完成。';return}
  const read=()=>{
-  const data={};
+  const data={disabledAuras:disabledAuras(form)};
   if(snapshot){data.source={hash:snapshot.hash,id:snapshot.id};data.checkRewards=true}
   for(const [k,v] of new FormData(form)){
    if(k.startsWith('reward_')){if(v)(data.rewards??={})[k.slice(7)]=Number(v)}
    else if(k.startsWith('unit_')){if(v)(data.minion??={})[k.slice(5)]=['unit_id','unit_action'].includes(k)?v:Number(v)}
-   else data[k]=k==='code'||k==='gearKey'?v:k==='upgrade'?true:Number(v)
+   else data[k]=k==='code'||k==='gearKey'||k==='engineVersion'?v:k==='upgrade'?true:Number(v)
   }
   if(snapshot&&form.readRoute)data.passives=form.readRoute();
   if(snapshot&&form.readRunes)data.runes=form.readRunes();
@@ -481,6 +543,30 @@ async function runPobTrial(event){
   const rows=[(r.example?'内置测试样本 · ':'')+r.level+' 级 '+r.className+' · '+base.skill+' · 武器组 '+base.weaponSet+' · 天赋 '+(base.tree||'未知'),
    r.upgrade?'主动宝石 '+r.upgrade.from+' → '+r.upgrade.to+' 级':'宝石等级不变'];
   rows.push('等级核验　'+levelText(base));
+  if(r.audit28){
+   const a=r.audit28;
+   rows.push('引擎回读　输入组 '+a.inputGroup+' → 引擎组 '+a.engineGroup+'　'+(a.quests?.summary||'按导出码原有任务节点计算。'));
+   if(a.tree)rows.push('保留原节点 '+a.tree.retained+'　选项 '+a.tree.variants+'　珠宝孔 '+a.tree.sockets+(a.tree.oilLines?'　涂油文本 '+a.tree.oilLines+' 条':''));
+   if(a.tree?.granted?.length)rows.push('引擎确认已分配的涂油　'+a.tree.granted.map(x=>(passiveCore.lookup(x.id,P.role)?.name||x.name)+' #'+x.id).join('、'));
+   if(a.tree?.unconfirmed)rows.push('还有 '+a.tree.unconfirmed+' 条涂油未确认生效，暂不据此判断收益。');
+   if(a.banner){
+    rows.push('战旗条件对照 · 火 / 冰 / 电。常驻效果用放置条件单独模拟，只看抗性。');
+    const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');
+    const add=(name,x)=>rows.push(name+'未触发条件　'+show(x.off),name+'旗帜条件生效　'+show(x.on));
+    add('改前',a.banner.before);
+    if(JSON.stringify(a.banner.before)!==JSON.stringify(a.banner.after))add('改后',a.banner.after);
+    rows.push('下方主结果未开启放置条件。请勿将总抗或加成再次叠加到角色面板。')
+   }
+   if(a.scenario){
+    rows.push('精魂模拟 · 已核对胸甲与旗帜连接。技能开关未经实测。');
+    const show=(s,i)=>(i?'改后':'改前')+'　总量 '+s.total+'　保留 '+s.reserved+'　'+(s.remaining<0?'超出 '+(-s.remaining):'剩余 '+s.remaining);
+    rows.push(...a.scenario.map(show));
+    for(const [i,s] of a.scenario.entries()){
+     if(s.costs?.length&&(!i||JSON.stringify(s.costs)!==JSON.stringify(a.scenario[0].costs)))
+      rows.push((i?'改后':'改前')+'明细　'+s.costs.map(x=>(x.label||x.name)+(x.grantedByItem?'（装备授予）':'')+' '+x.amount).join(' ＋ '))
+    }
+   }
+  }
   if(levelText(base)!==levelText(r.after.map))rows.push('改动后　'+levelText(r.after.map));
   if(r.baseline?.length)rows.push('两套均计入的战役奖励　'+r.baseline.join('、'));
   if(r.equipped)rows.push('已试穿 '+r.equipped+' 件　'+coinText(r.changes.paid)+'（联查时）',

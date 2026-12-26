@@ -54,6 +54,11 @@ async function suggest(card,input,call=require('./trade-live.cjs').runStructured
   const {hash,group,weaponSet,available,gearKeys=[],settingsRevision}=input,original=card.importedCode;
   const current=()=>check(original&&card.importedCode===original&&!card.failed&&hash===card.archive.hash,'角色或转换记录已变化，请重新生成构筑。');
   current();
+  const modern=require('./pob28.cjs');
+  const engineVersion=modern.version(input.experiment?input.experiment.engineVersion:input.engineVersion);
+  check(input.engineVersion===undefined||input.engineVersion===engineVersion,'规划和验算必须使用同一引擎。');
+  const off=input.experiment?input.experiment.disabledAuras:input.disabledAuras;
+  const disabled=modern.validateOff(engineVersion,off);
   const p=card.archive.profile,g=card.pobGroups?.find(x=>x.index===group&&x.enabled&&x.name);
   check(g&&[1,2].includes(weaponSet),'请先选择实际的主技能和武器组。');
   check(Number.isInteger(available)&&available>=0&&available<=150,'请核对可用普通点数。');
@@ -62,7 +67,7 @@ async function suggest(card,input,call=require('./trade-live.cjs').runStructured
   let supports;
   if(input.supportKey!==undefined){
    const saved=card.pobSupports;
-   check(saved&&saved.key===input.supportKey&&saved.imported===original&&saved.menu.group===group&&saved.menu.weaponSet===weaponSet,
+   check(saved&&modern.version(saved.engineVersion)===engineVersion&&JSON.stringify(saved.disabledAuras)===JSON.stringify(off)&&saved.key===input.supportKey&&saved.imported===original&&saved.menu.group===group&&saved.menu.weaponSet===weaponSet,
     '辅助目录已过期或技能组不一致，请重新读取。');
    supports=saved.menu
   }
@@ -72,7 +77,7 @@ async function suggest(card,input,call=require('./trade-live.cjs').runStructured
   if(Array.isArray(input.protectedSlots))for(const slot of input.protectedSlots)blocked.add(slot);
   const menu={options:card.pobRunes?.options||[],sockets:(card.pobRunes?.sockets||[]).filter(s=>!blocked.has(s.slot))};
   const choices=routes(p,strategy,available,g.name);
-  const data={职业:facts.职业,等级:p.level,面板:facts.面板,技能:facts.技能,主技能组:g.name,武器组:weaponSet,装备:facts.装备,
+  const data={计算版本:engineVersion,模拟关闭:disabled,职业:facts.职业,等级:p.level,面板:facts.面板,技能:facts.技能,主技能组:g.name,武器组:weaponSet,装备:facts.装备,
    设定:facts.玩家,目标:facts.目标,构筑任务:{...strategy,available},导入攻略:facts.导入攻略,已答记录:facts.已答记录,
    天赋路线:choices,允许调整的孔:menu.sockets,防具符文:menu.sockets.length?menu.options:[],
    试穿组合:baskets.map(b=>({tier:b.tier,paid:b.paid,items:b.items.map(({name,...x})=>x)}))};

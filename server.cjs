@@ -110,10 +110,11 @@ const server=http.createServer(async(req,res)=>{
    return json(result)
   }catch(e){return json({error:e.publicMessage||'读取 WeGame 角色或珠宝失败，请确认分享可用，再同步角色。'})}
  }
- if(u==='/api/pob/units'){
+ if(u==='/api/pob/engines'||u==='/api/pob/units'||u.startsWith('/api/pob/units?engineVersion=')){
   if(req.method!=='GET')return reject(405);
   if(req.headers['x-journal']!=='1')return reject(403);
-  try{return json({units:await require('./pob.cjs').units()})}
+  if(u==='/api/pob/engines')return json(require('./pob28.cjs').available());
+  try{return json({units:await require('./pob.cjs').units(undefined,u.split('?engineVersion=')[1])})}
   catch(e){return json({error:e.publicMessage||'引擎目录暂不可用。'})}
  }
  const witchRoute=u.match(/^\/api\/pob\/witch\/(main|[a-f0-9]{20})$/);
@@ -170,11 +171,12 @@ const server=http.createServer(async(req,res)=>{
    const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
    if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
    if(u==='/api/pob/supports'){
-    const menu=await require('./pob.cjs').supportMenu(args);
+    const menu=await require('./pob.cjs').supportMenu(args,undefined,card?.archive.profile);
     if(source){
      if(!current())return json({error:'角色已变化，辅助目录已丢弃。'});
-     const key=digest([card.importedCode,menu,args.minion]);
-     card.pobSupports={key,menu,imported:card.importedCode,minion:args.minion};
+     const engineVersion=require('./pob28.cjs').version(args.engineVersion);
+     const key=digest([card.importedCode,menu,args.minion,engineVersion,args.disabledAuras]);
+     card.pobSupports={key,menu,engineVersion,disabledAuras:args.disabledAuras,imported:card.importedCode,minion:args.minion};
      return json({...menu,key})
     }
     return json(menu)
@@ -188,7 +190,7 @@ const server=http.createServer(async(req,res)=>{
    if(source){
     if(gear)require('./pob-gear.cjs').recall(card,gearKey);
     if(!current())return json({error:'角色已变化，结果已丢弃。'});
-    const data=require('./wegame-pob.cjs').evidence(result,card.archive.profile,card.pobGroups.find(g=>g.index===result.before.map.group));
+    const data=require('./wegame-pob.cjs').evidence(result,card.archive.profile,card.pobGroups.find(g=>g.index===(result.audit28?.inputGroup??result.before.map.group)));
     const tickets=gearKeys||(gearKey?[gearKey]:[]);
     card.lastPob={data,hash:source.hash,tickets,key:digest([source.hash,tickets,data])};
     result.evidenceKey=card.lastPob.key

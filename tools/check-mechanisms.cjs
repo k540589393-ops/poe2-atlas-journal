@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const w = require('../wegame-pob.cjs');
 const p = require('../pob.cjs');
+const {tasks28,compareSynthetic}=require('./check-classes.cjs');
 
 const cases = [
   ['Duelist', '充能挥砍', 'ChargedSlashPlayer', 'Corroded Longsword'],
@@ -34,13 +35,13 @@ function equipment(weapon, supplyStats) {
   return gear;
 }
 
-async function check([className, skill, id, weapon, minion], supplyStats) {
+async function check([className, skill, id, weapon, minion], supplyStats, use28) {
   const gem = {baseType:skill, typeLine:skill, properties:[{name:'等级',values:[['17',0]]}]};
-  const input = w.bundle({level:81,class_name:className}, equipment(weapon,supplyStats), [gem], {hashes:[]}, '[]');
+  const input = w.bundle({level:81,class_name:className}, equipment(weapon,supplyStats), [gem], use28?tasks28():{hashes:[]}, '[]');
   const {code} = await w.convert(input);
   const xml = p.decode(code).xml;
   if (weapon) assert.ok(xml.includes('\n'+weapon+'\n'), 'missing weapon');
-  const result = await p.compare({code,group:1,weaponSet:1,life:100,upgrade:true});
+  const result = await compareSynthetic(input,code,use28);
   for (const gaps of [result.beforeGaps, result.gaps]) {
     // The upstream bear attack reports no stat requirements for this base.
     if (!supplyStats && id === 'BearMaulPlayer') {
@@ -48,18 +49,24 @@ async function check([className, skill, id, weapon, minion], supplyStats) {
       assert.deepEqual(Object.keys(result.after.map.requirements), []);
       assert.deepEqual(gaps, []);
     } else if (!supplyStats) assert.ok(gaps.some(g => /力量|敏捷|智慧/.test(g)), 'missing attribute warning');
-    else if (minion) assert.ok(gaps.length === 1 && gaps[0].includes('精魂'), JSON.stringify(gaps));
+    else if (minion && !use28) assert.ok(gaps.length === 1 && gaps[0].includes('精魂'), JSON.stringify(gaps));
     else assert.deepEqual(gaps, []);
   }
   for (const scene of ['map','boss']) {
     const before = result.before[scene], after = result.after[scene];
-    assert.equal(after.pools.Life - before.pools.Life, 100);
+    assert.equal(after.pools.Life - before.pools.Life, use28?110:100);
     for (const row of [before,after]) {
       assert.equal(row.skillId, id);
       if (minion) {
         assert.equal(row.unsupported, true);
         assert.equal(row.dps, null);
-        assert.ok(row.freeSpirit < 0);
+        if(use28){
+          // Generic spectre has no selected monster or action. Only verify
+          // the engine's reservation for this synthetic single-gem input.
+          const amount=id==='SummonSpectrePlayer'?50:30;
+          assert.equal(row.freeSpirit,110-amount);
+          assert.deepEqual(row.spiritCosts.map(x=>[x.id,x.group,x.amount]),[[id,1,amount]]);
+        }else assert.ok(row.freeSpirit < 0);
       } else {
         assert.equal(row.unsupported, false);
         assert.ok(Number.isFinite(row.dps) && row.dps > 0);
@@ -70,13 +77,17 @@ async function check([className, skill, id, weapon, minion], supplyStats) {
   }
 }
 
-async function run() {
+async function run(use28=process.argv.includes('--pob28')) {
+  if(use28){
+    require('../pob28.cjs').directory();
+    console.log('PoB2 0.28.0 · 19 quest nodes, 7 variants');
+  }
   let failed = 0;
   for (const sample of cases) {
     for (const supplyStats of [false,true]) {
       const label = [sample[0],sample[1],supplyStats ? 'attributes supplied' : 'base stats'].join(' ');
       try {
-        await check(sample, supplyStats);
+        await check(sample, supplyStats, use28);
         console.log('PASS',label);
       } catch (error) {
         failed++;

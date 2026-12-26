@@ -9,6 +9,7 @@ const obj=(properties,required=Object.keys(properties))=>({type:'object',propert
 const num=(maximum,minimum=0,type='integer')=>({type,minimum,maximum});
 const text=(maxLength,minLength=0)=>({type:'string',minLength,maxLength});
 const choice=(...values)=>({type:'string',enum:values});
+const engineVersion=choice('0.26.0','0.28.0');
 const list=(items,maxItems,minItems=0)=>({type:'array',items,minItems,maxItems});
 const each=(keys,type)=>Object.fromEntries(keys.map(k=>[k,type]));
 const gear=obj({slot:text(32,1),...each(['kind','name','base'],text(120)),props:text(512),req:text(300),
@@ -45,6 +46,7 @@ const runeData=require('./pob-runes.cjs');
 const runeEdit=obj({slot:choice(...Object.keys(runeData.slots)),index:num(3,1),from:choice('None',...runeData.names.keys()),to:choice(...runeData.names.keys())});
 const passivePlan=obj({available:num(150),nodes:list(obj({id:nodeId,attribute:choice('str','dex','int')},['id']),30,1)});
 const knownMinions=new Set();
+const disabledAuras=list(choice('OverwhelmingPresencePlayer','MagmaBarrierPlayer','TimeOfNeedPlayer'),3,1);
 const trialItem=obj({slot:choice(...Object.keys(require('./pob-gear.cjs').slots)),base:text(80,1),name:text(70),quality:num(100),ilvl:num(100,1),levelReq:num(100,1),rarity:num(3),corrupted:{type:'boolean'},
  ...each(['implicitMods','explicitMods','runeMods','enchantMods','fracturedMods','craftedMods','desecratedMods','mutatedMods'],list(text(160,1),24))},['slot','base']);
 const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,'number'),isolated:{type:'boolean'},
@@ -57,10 +59,10 @@ const squire=obj({sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
  {name:'pob_supports',description:'读取指定 PoB2 技能组现有辅助与可替换的普通辅助。灵体须先确定 minion.id 和 action。可按中英文名称或家族检索，offset 分页。用 index、原英文名和候选英文名交给 pob_compare 复核。',
-  inputSchema:obj({code:pobCode,group:num(100,1),weaponSet:num(2,1),minion,query:text(95),offset:num(1000)},['code'])},
- {name:'pob_compare',description:'用 PoB2 引擎试算普通怪与标准首领。使用玩家提供的压缩导出码，可在 passives 中传玩家确认的普通点数 available 和逐点节点 nodes，属性点指定 attribute。runes 可按防具孔位从 1 开始指定原符文与目标。supports 仅替换现有辅助，先用 pob_supports 核对组内序号及英文名。可升级主技能、调整生命抗性或用已知底材和词缀同时试穿最多三件装备。仅作假设，检查 gaps，不能当作国服实测或召唤总伤。',
-  inputSchema:obj({code:pobCode,supports:list(obj({index:num(6,1),from:text(95,1),to:text(95,1)}),5,1),runes:list(runeEdit,6,1),passives:passivePlan,equipment:list(trialItem,3,1),minion,group:num(100,1),weaponSet:num(2,1),upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
- {name:'pob_minions',description:'按英文名、变体或动作查 PoB2 灵体目录。把确认过的 id 和动作 id 作为 pob_compare 的 minion.id 和 minion.action。不可从同名推断变体。',inputSchema:obj({query:text(100,1),offset:num(2000)},['query'])},
+  inputSchema:obj({code:pobCode,engineVersion,disabledAuras,group:num(100,1),weaponSet:num(2,1),minion,query:text(95),offset:num(1000)},['code'])},
+ {name:'pob_compare',description:'用 PoB2 引擎试算普通怪与标准首领。默认 0.26.0，使用新版导出码时指定 engineVersion 为 0.28.0，辅助和灵体需用同一版本。0.28.0 可用 disabledAuras 指定模拟关闭的独立精魂技能，不要推断玩家实际开关。使用玩家提供的压缩导出码，可在 passives 中传玩家确认的普通点数 available 和逐点节点 nodes，属性点指定 attribute。runes 可按防具孔位从 1 开始指定原符文与目标。supports 仅替换现有辅助，先用 pob_supports 核对组内序号及英文名。可升级主技能、调整生命抗性或用已知底材和词缀同时试穿最多三件装备。仅作假设，检查 gaps，不能当作国服实测或召唤总伤。',
+  inputSchema:obj({code:pobCode,engineVersion,disabledAuras,supports:list(obj({index:num(6,1),from:text(95,1),to:text(95,1)}),5,1),runes:list(runeEdit,6,1),passives:passivePlan,equipment:list(trialItem,3,1),minion,group:num(100,1),weaponSet:num(2,1),upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
+ {name:'pob_minions',description:'按英文名、变体或动作查 PoB2 灵体目录。把确认过的 id 和动作 id 作为 pob_compare 的 minion.id 和 minion.action。不可从同名推断变体。',inputSchema:obj({engineVersion,query:text(100,1),offset:num(2000)},['query'])},
  {name:'build_context',description:'准备任意职业的面板、属性缺口、装备替换净收益和技能证据，供当前 AI 分析。demo 为示例，local 需要启动授权。points 为假设投入或退回的属性点数。不会请求模型。',
   inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,answers,strategy,squire,road:text(100),lesson:text(100),
    guide:obj({title:text(100),text:text(8000,1)},['text']),
@@ -230,7 +232,7 @@ function execute(tool,args,id){
   if(tool.name==='pob_minions'){
    const {query,offset=0}=validate(args,tool.inputSchema,tool.name);
    const q=query==='混沌狂热者'?'chaos zealot':query.toLowerCase();
-   return require('./pob.cjs').units().then(list=>{
+   return require('./pob.cjs').units(undefined,args.engineVersion).then(list=>{
     const matches=list.filter(u=>[u.name,u.id,...u.actions.flatMap(a=>[a.name,a.id])].some(x=>x?.toLowerCase().includes(q)));
     const units=matches.slice(offset,offset+12);
     for(const u of units)knownMinions.add(u.id);

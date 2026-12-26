@@ -3,6 +3,7 @@ const path=require('node:path'),fs=require('node:fs'),{execFile}=require('node:c
 const {inflateSync}=require('node:zlib');
 const steps=require('./pob-steps.cjs');
 const legacy=require('./banner-source.cjs');
+const modern=require('./pob28.cjs');
 const root=path.join(require('./home.cjs'),'engines','pob26');
 const example='<PathOfBuilding2><Build level="81" targetVersion="0_1" mainSocketGroup="1"/><Skills><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" level="17" quality="0" enabled="true"/></Skill></Skills></PathOfBuilding2>';
 const engine='Path of Building 2 v0.26.0 · 3d6df1a6 / MCP 3432c48c';
@@ -42,7 +43,9 @@ function decode(code){
  return {xml,level}
 }
 function prepare(data,hasGear=false,snapshot=false){
- requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','upgrade','group','weaponSet','rewards','checkRewards','minion','passives','runes','supports'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ requireInput(data&&typeof data==='object'&&!Array.isArray(data)&&Object.keys(data).every(k=>['code','engineVersion','disabledAuras','upgrade','group','weaponSet','rewards','checkRewards','minion','passives','runes','supports'].includes(k)||Object.hasOwn(fields,k)),'不支持此试算参数。');
+ const use28=modern.version(data.engineVersion)===modern.current;
+ requireInput(!use28||!data.rewards||!Object.keys(data.rewards).length,'新版通过任务天赋计算奖励，请清除旧版奖励选择。');
  let {xml,level}=decode(data.code);
  const baseline=[];
  if(data.rewards!==undefined){
@@ -91,8 +94,10 @@ function prepare(data,hasGear=false,snapshot=false){
  const supports=data.supports===undefined?undefined:require('./pob-supports.cjs').plan(data.supports);
  if(supports)changes.supports=supports;
  requireInput(snapshot||supports||runes||passives||hasGear||m||changes.upgrade||mods.length||data.checkRewards,'请至少选择一项改动。');
- return {changes,request:{id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
-  passives,runes,supports,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount}}
+ const request={id:1,cmd:'atlas_compare',level,xml,baseline,probe,group:data.group,weaponSet:data.weaponSet,upgrade:changes.upgrade,mods:mods.join('\n'),
+  passives,runes,supports,minion:m&&{id:m.id,action:m.action,count:m.count??1},nextCount:m?.nextCount};
+ modern.switches(data,request);
+ return {changes,request}
 }
 function calibration(trials,probe,profile){
  if(!probe.length||!profile||!Array.isArray(trials)||trials.length!==3**probe.length)return null;
@@ -108,7 +113,7 @@ function calibration(trials,probe,profile){
  });
  return hints.length?{tested:trials.length,matched:near.length,hints}:null
 }
-function report(response,request,changes,profile,groups){
+function report(response,request,changes,profile,groups,audit){
  const r=response?.result;
  steps.validate(request,response);
  require('./pob-supports.cjs').validate(response,request);
@@ -127,10 +132,11 @@ function report(response,request,changes,profile,groups){
  requireInput(!changes.upgrade||r.upgrade?.to===r.upgrade?.from+1,'主技能升级未生效。');
  if(request.baseline?.length)requireInput(r.applied===request.baseline.length,'战役奖励未完整应用。请检查本机 PoB2 适配器版本。');
  const delta={},base=r.before?.map,staged=steps.stages(request,r);
- const selected=(request.xml?.match(/<Skill\s[^>]*>[\s\S]*?<\/Skill>/g)||[])[base?.group-1]||'';
+ const selectedIndex=audit?.inputGroup??base?.group;
+ const selected=(request.xml?.match(/<Skill\s[^>]*>[\s\S]*?<\/Skill>/g)||[])[selectedIndex-1]||'';
  const metaGroup=/<Gem\s[^>]*(?:skillId="MetaCastOn|gemId="Metadata\/Items\/Gems\/SkillGemCastOn|nameSpec="Cast on )/.test(selected);
  const m=changes.minion;
- const source=groups?.find(g=>g.index===base?.group);
+ const source=groups?.find(g=>g.index===selectedIndex);
  const reserve=source?.reserve??null;
  const cost=Number.isFinite(r.singleCost)?r.singleCost:null;
  const unverified=legacy.uncertain(request,profile);
@@ -139,7 +145,7 @@ function report(response,request,changes,profile,groups){
   requireInput(base?.skillId==='SummonSpectrePlayer'&&(!groups||source?.spectre),'当前主技能不是灵体。');
   r.reservation={wegame:reserve,engine:cost,conflict}
  }
- requireInput((request.group===undefined||base?.group===request.group)&&(request.weaponSet===undefined||base?.weaponSet===request.weaponSet),'引擎实际选用的技能组或武器组与指定值不同，已停止比较。');
+ requireInput((request.group===undefined||base?.group===request.group||audit?.inputGroup===request.group&&audit.engineGroup===base?.group)&&(request.weaponSet===undefined||base?.weaponSet===request.weaponSet),'引擎实际选用的技能组或武器组与指定值不同，已停止比较。');
  for(const [scene,enemy] of [['map','None'],['boss','Boss']]){
   const a=r.before?.[scene],b=r.after?.[scene];
   for(const row of [a,...staged.slice(0,-1).map(s=>s[scene]),b]){
@@ -168,26 +174,40 @@ function report(response,request,changes,profile,groups){
   limits:(unverified?legacy.warning:'')+(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
 }
 let running=false;
-async function run(request,dir){
+async function run(request,dir,read){
  const exe=path.join(dir,'runtime','AtlasEngine.exe');
  requireInput(fs.existsSync(exe),'尚未安装 PoB2。请在手记目录运行 node tools/setup-pob.cjs。');
  requireInput(!running,'计算引擎正在使用中，请稍后再试。');
  running=true;
  try{
   const raw=await new Promise((resolve,reject)=>{
-   const child=execFile(exe,[],{cwd:dir,windowsHide:true,timeout:35000,maxBuffer:4*1024*1024,env:{SystemRoot:process.env.SystemRoot,CI:'true'}},
+   const child=execFile(exe,[],{cwd:dir,windowsHide:true,timeout:35000,maxBuffer:(read?8:4)*1024*1024,env:{SystemRoot:process.env.SystemRoot,CI:'true'}},
     (err,out)=>err?reject(err):resolve(out));
    child.stdin.on('error',reject);
-   child.stdin.end(JSON.stringify(request)+'\n')
+   const commands=read?[request,{id:2,cmd:'list_skills'},{id:3,cmd:'export_xml'}]:[request];
+   child.stdin.end(commands.map(x=>JSON.stringify(x)).join('\n')+'\n')
   });
-  const response=JSON.parse(raw);
+  const lines=raw.trim().split(/\r?\n/),response=JSON.parse(read?lines[0]:raw);
+  if(read&&response?.ok){
+   const list=JSON.parse(lines[1]),exported=JSON.parse(lines[2]);
+   requireInput(lines.length===3&&list.ok&&list.id===2&&exported.ok&&exported.id===3,'新版无法回读技能和装备，已停止比较。');
+   read.list=list.result;
+   read.xml=exported.result.xml
+  }
   if(response?.ok&&request.cmd==='atlas_compare'&&!request.supportMenu)steps.validateLevels(response.result,request.level);
   return response
  }catch(e){if(e.publicMessage)throw e;requireInput(false,'引擎超时或无法完成计算，请核对 PoB2 安装和构筑版本。')}
  finally{running=false}
 }
-async function compare(data,dir=root,profile,groups,gear){
- const {request,changes}=prepare(data,!!gear);
+async function compare(data,dir,profile,groups,gear){
+ return modern.version(data?.engineVersion)===modern.current?compare28(data,dir,profile,groups,gear):compareCore(data,dir||root,profile,groups,gear,false)
+}
+async function compare28(data,dir,profile,groups,gear){
+ return compareCore({...data,engineVersion:modern.current},modern.directory(dir),profile,groups,gear,true)
+}
+async function compareCore(data,dir,profile,groups,gear,use28){
+ const {request,changes}=prepare(data,!!gear,use28);
+ const quests=use28?modern.adapt(request,profile):null;
  if(gear){
   if(request.runes)require('./pob-runes.cjs').plan(data.runes,null,gear.items.map(x=>x.slot));
   const applied=await require('./pob-gear.cjs').translate(gear.items);
@@ -196,7 +216,16 @@ async function compare(data,dir=root,profile,groups,gear){
   changes.equipment=applied.summary;
   if(gear.paid){changes.paid=gear.paid;changes.quoted=gear.time}
  }
- const result=report(await run(request,dir),request,changes,profile,groups);
+ async function simulate(req){
+  const read=use28?{}:null,response=await run(req,dir,read);
+  if(use28)modern.validate(response,quests);
+  const audit=use28?modern.audit(req,response,read,profile,quests):null;
+  const result=report(response,req,changes,profile,groups,audit);
+  return use28?modern.annotate(result,audit):result
+ }
+ const result=await simulate(request);
+ const other=use28&&modern.bannerRequest(request,result.audit28);
+ if(other)modern.compareBanner(result,await simulate(other));
  // A baseline-only WeGame comparison also needs all resource warnings.
  const row=result.after.map;
  for(const x of changes.equipment||[]){
@@ -219,25 +248,37 @@ async function compare(data,dir=root,profile,groups,gear){
  if(request.passives)result.limits+=' 仅计入逐点核验的新增普通天赋，不叠加其他假设点数。可用点数由玩家填写。'
  return result
 }
-let catalog;
-async function units(dir=root){
- if(dir===root&&catalog)return catalog;
+const catalog=new Map();
+async function units(dir,engineVersion){
+ dir=modern.version(engineVersion)===modern.current?modern.directory(dir):dir||root;
+ if(catalog.has(dir))return catalog.get(dir);
  const res=await run({id:1,cmd:'atlas_units'},dir);
  requireInput(res?.ok&&res.id===1&&Array.isArray(res.result)&&res.result.length&&res.result.every(u=>u.spectre&&typeof u.id==='string'&&u.name&&Array.isArray(u.actions)&&u.actions.length),'请重新运行安装构筑计算组件以更新灵体目录。');
  const result=res.result.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
- if(dir===root)catalog=result;
+ if(dir===root||dir===modern.root)catalog.set(dir,result);
  return result
 }
-async function supportMenu(data,dir=root){
- requireInput(data&&Object.keys(data).every(k=>['code','group','weaponSet','minion'].includes(k)),'辅助目录参数错误。');
+async function supportMenu(data,dir,profile){
+ requireInput(data&&Object.keys(data).every(k=>['code','engineVersion','disabledAuras','group','weaponSet','minion'].includes(k)),'辅助目录参数错误。');
  const {request}=prepare({...data,checkRewards:true});
  request.supportMenu=true;
- return require('./pob-supports.cjs').format(await run(request,dir),request)
+ const format=require('./pob-supports.cjs').format;
+ if(data.engineVersion!==modern.current)return format(await run(request,dir||root),request);
+ modern.adapt(request,profile);
+ const read={},response=await run(request,modern.directory(dir),read);
+ modern.validate(response,null);
+ if(!response.ok)return format(response,request);
+ if(profile)modern.validateTree(request.xml,read.xml);
+ modern.readSwitches(request,read.list);
+ const group=modern.matchGroup(request,response.result,read.list);
+ const menu=format(response,{...request,group:response.result.group});
+ return {...menu,engineGroup:menu.group,group,engineVersion:modern.current}
 }
 async function resourceSnapshot(data){
+ requireInput(modern.version(data?.engineVersion)===modern.previous,'该专项试算仅支持 PoB2 0.26.0。');
  const {request,changes}=prepare(data,false,true);
  const r=report(await run(request,root),request,changes);
  const {skillId,freeSpirit,manaCost,manaRate,payable,pools,sheet,requirements,levelRequirements}=r.before.map;
  return {skillId,freeSpirit,manaCost,manaRate,payable,mana:pools.Mana,life:pools.Life,es:pools.EnergyShield,sheet,requirements,levelRequirements,gaps:steps.deficits(r.before.map)}
 }
-module.exports={resourceSnapshot,supportMenu,prepare,decode,compare,report,units,example,engine,rewardOptions,calibration};
+module.exports={resourceSnapshot,supportMenu,prepare,decode,compare,compare28,report,units,example,engine,rewardOptions,calibration};

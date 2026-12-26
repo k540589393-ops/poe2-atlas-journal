@@ -311,3 +311,13 @@
 - `sceptre.spirit.minimum` 是武器组、授予技能和保留条件不变时维持开关所需的权杖精魂，`searchMin` 是含 100 底线的搜索值。`ceiling` 表示换后总上限，`left` 是假设开关不变时的余量。负数为缺口，0 为恰好用完，空值表示无证据。
 - `skills` 对照授予等级，`order` 只验证属性穿戴顺序。`attack` 需现用侍从节杖和手套等资料，只比较攻击指数。`blocked` 非空应保留现装。`unknown` 列出未核项。`conditional` 也不能证明挂单有效、价格合理或能在实战启动。
 - `build_context` 和内置 AI 使用 `旋风击侍从.仅试换本体权杖`，只含单换摘要。手动 `trial` 的搭配不会隐式带入。MCP 客户端自行决定向工具提供哪些物品原文。普通 `pob_compare` 检出不灭传承时，`freeSpirit` 会置空，`gaps` 和 `limits` 中保留核验提示。
+
+## 计算版本与精魂条件
+
+`pob_compare`、`pob_supports`、`pob_minions` 都接受可选 `engineVersion`，支持 `0.26.0` 和 `0.28.0`。默认前者。新版需另行[安装](POB.md)。三个工具在一次分析中应指定同一版本。工具不接受本机路径或安装地址。
+
+`pob_supports` 与 `pob_compare` 在 0.28.0 可传 `disabledAuras`。非空数组只接受 `OverwhelmingPresencePlayer`、`MagmaBarrierPlayer` 和 `TimeOfNeedPlayer`。组必须存在、启用、独立且唯一，不可指定当前主技能。该选项对前后两套都生效。未提供表示沿用导出码开关。
+
+`audit28` 标出输入与实际主技能组、关闭假设和已验证的胸甲授予。胸甲连接、等级、品质、装备来源和逐项合计均通过复核时，`scenario` 显示改前和改后精魂总量、保留、剩余与明细。`freeSpirit` 仍保留空值保护，不能拿假设作购买依据。仅本机网页从 WeGame 刚生成且校验一致的角色可关联原始任务记录及独立放旗对照。MCP 的手动导出码不关联个人档案。
+
+本机 `GET /api/pob/engines` 需要请求头 `X-Journal: 1`，返回版本和组件状态。`GET /api/pob/units?engineVersion=0.28.0` 返回新版目录。`POST /api/pob/compare` 和 `/api/pob/supports` 接受对应的引擎和开关字段。旧任务选择与新天赋不可混用。

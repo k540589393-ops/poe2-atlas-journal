@@ -22,7 +22,7 @@ function assess(r){
   const x=r.after[k];
   return {dps:x.dps??null,hitDps:x.unit?.hitDps??null,ehp:x.pools.TotalEHP??null,change:r.delta[k],maximumHit:x.maximumHit}
  };
- return {gaps:[...gaps],tier:r.tiers?.rows?.[r.tiers.selected]?.tier||rows[0].tier,reservation:r.reservation||null,boss:scene('boss'),map:scene('map'),
+ return {engine:r.engine,environment:require('./pob28.cjs').summary(r),gaps:[...gaps],tier:r.tiers?.rows?.[r.tiers.selected]?.tier||rows[0].tier,reservation:r.reservation||null,boss:scene('boss'),map:scene('map'),
   before:{sheet:r.before.map.sheet,freeSpirit:r.before.map.freeSpirit,gaps:steps.deficits(r.before.map)},
   sheet:after.sheet,life:after.pools.Life,es:after.pools.EnergyShield,freeSpirit:after.freeSpirit,manaCost:after.manaCost,manaRate:after.manaRate,
   steps:r.steps.map(s=>({kind:s.kind,gaps:s.gaps,freeSpirit:s.freeSpirit,boss:s.boss})),
@@ -47,7 +47,7 @@ async function research(card,input,digest,{active=()=>true,call=require('./trade
   const {experiment,settingsRevision,hash,group,weaponSet,gearKeys=[],supportKey}=input;
   const support=card.pobSupports;
   check(experiment&&typeof experiment==='object'&&typeof experiment.code==='string'&&
-   Object.keys(experiment).every(k=>['code','minion','rewards','supports','life','fire','cold','light','chaos'].includes(k)),'请核对多轮验算的共同条件。');
+   Object.keys(experiment).every(k=>['code','engineVersion','disabledAuras','minion','rewards','supports','life','fire','cold','light','chaos'].includes(k)),'请核对多轮验算的共同条件。');
   const {code,...assumptions}=experiment;
   const imported=digest([code,hash]);
   check(JSON.stringify({...input,experiment:assumptions}).length<=64000,'构筑条件过长。');
@@ -61,9 +61,15 @@ async function research(card,input,digest,{active=()=>true,call=require('./trade
   verify();
   const shared={...experiment,group,weaponSet,checkRewards:true};
   if(supportKey!==undefined){
+   check(JSON.stringify(support.disabledAuras)===JSON.stringify(shared.disabledAuras),'精魂开关已变化，请重新读取辅助。');
    check(!assumptions.supports&&support.minion?.id===shared.minion?.id&&support.minion?.action===shared.minion?.action,'灵体变体或动作已变化，请重新读取辅助。')
   }
-  pob.prepare(shared);
+  const prepared=pob.prepare(shared);
+  const modern=require('./pob28.cjs');
+  if(modern.version(shared.engineVersion)===modern.current){
+   modern.directory();
+   modern.adapt(prepared.request,card.archive.profile)
+  }
   const attempts=[],plans=new Map(),results=new Map();
   let used=0;
   const ask=async(prompt,schema,revision)=>{
