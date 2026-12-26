@@ -3,6 +3,7 @@
 // evidence of a purchase. No model output participates in arithmetic.
 const knight=require('./squire.cjs');
 const staff=require('./staff-lab.cjs');
+const hits=require('./squire-hits.cjs');
 const {shortlist}=require('./kit-frontier.cjs');
 const {adjustLink}=require('./squire-link.cjs');
 const {requirements}=require('./transition-core.js');
@@ -11,7 +12,7 @@ const coins={divine:'神圣石',chaos:'混沌石',exalted:'崇高石'};
 const gate=(ok,category,msg)=>{if(!ok)throw Object.assign(Error(msg),{category,publicMessage:msg})};
 const order=['higher','mixed','equal','lower','unknown'];
 const baseScope='同一档案按现装重算，列入单换与合换。ids 是本体候选下标，staffId 为节杖编号，0 表示保留。只统计首个拦截原因。按实际填写的三种通货独立累计，不换算。';
-const scope=baseScope+' 只比较已识别来源的旋风击指数，未计有效等级变化、敌方减伤、实际命中或风雷钟。合格仅指通过已识别的硬条件。待核项、试算价格和历史快照都不能作为下单依据。';
+const scope=baseScope+' 主排序固定等级，levels 按不同等级假设单列整套相对原装的旋风击指数。未计敌方减伤、实际命中或风雷钟。合格仅指通过已识别的硬条件。待核项、试算价格和历史快照都不能作为下单依据。';
 function cost(ctx,body,choice){
  const all={};
  for(const it of choice?[...body,choice]:body){
@@ -85,6 +86,9 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
  if(c.tree.stale||c.leader==null)notes.push('天赋同步状态需核对');
  if(attack.mods.ignored.length||before.mods.ignored.length)notes.push('存在未计入的条件词缀');
  const spread=distribution(estimate);
+ const comparison=choice?hits.compare(current.basis,b.basis,estimate):null;
+ const levels=comparison?.rows.filter(x=>x.index&&x.mode!=='fixed').map(({mode,index,whirling})=>({mode,whirling,...index}));
+ if(comparison?.uncertain)notes.push('旋风击等级口径改变升级结论，暂不据此换杖');
  // Quote the extra spend against exactly the same body, only if retaining
  // the original staff passed that outfit's requirements and defense checks.
  let marginal=null;
@@ -98,7 +102,7 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
   }
  }
  return {ids:group.map(x=>x.id),staffId:choice?.id||0,paid,after,loss,missing,
-  ...spread,marginal,order:sequence.map(x=>x.slot),sequence,stress:simulation.stages[0]?.shortfall??null,
+  ...spread,marginal,...(levels?.length?{levels}:{}),order:sequence.map(x=>x.slot),sequence,stress:simulation.stages[0]?.shortfall??null,
   confirmed:resist.confirmed,capConfirmed:resist.capConfirmed,caps:resist.caps,source:resist.source,
   linkMode:link.mode,lifeAfter:link.mode==='observed'?observedLife:null,needsCheck:!!notes.length,notes}
 }

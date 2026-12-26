@@ -110,8 +110,8 @@ function setup(p,input={}){
  const caps=(!x.disableFlags&&explicitCaps)||baseMax.map(n=>Math.min(90,75+extraMax+n));
  const skill=p.skills.find(g=>g.name==='召唤侍从');
  const links=(g,names)=>names.map(name=>{
-  const a=g?.linked?.find(y=>y.name===name);
-  return {name,seen:!!g?.supports.includes(name),level:a?.level||null,quality:a?.quality??null}
+  const matches=g?.linked?.filter(y=>y.name===name)||[],a=matches.length===1?matches[0]:null;
+  return {name,seen:!!g?.supports.includes(name)&&a?.enabled!==false,level:a?.level||null,quality:a?.quality??null}
  });
  const skills=links(skill,expected),flags=links(banner,banners).map(f=>({...f,seen:sp.flags.includes(f.name)}));
  const notes=[];

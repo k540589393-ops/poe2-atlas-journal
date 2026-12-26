@@ -20,7 +20,8 @@ function assess(r){
  if(Number.isFinite(payable)&&Number.isFinite(after.manaCost)&&after.manaCost>payable)gaps.add('当前魔力池不足以使用一次主技能');
  const scene=k=>{
   const x=r.after[k];
-  return {dps:x.dps??null,hitDps:x.unit?.hitDps??null,ehp:x.pools.TotalEHP??null,change:r.delta[k],maximumHit:x.maximumHit}
+  return {dps:x.dps??null,...(Number.isFinite(x.averageDamage)?{statSet:x.statSet,averageDamage:x.averageDamage}:{}),
+   hitDps:x.unit?.hitDps??null,ehp:x.pools.TotalEHP??null,change:r.delta[k],maximumHit:x.maximumHit}
  };
  return {engine:r.engine,environment:require('./pob28.cjs').summary(r),gaps:[...gaps],tier:r.tiers?.rows?.[r.tiers.selected]?.tier||rows[0].tier,reservation:r.reservation||null,boss:scene('boss'),map:scene('map'),
   before:{sheet:r.before.map.sheet,freeSpirit:r.before.map.freeSpirit,gaps:steps.deficits(r.before.map)},

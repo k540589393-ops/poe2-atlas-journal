@@ -113,6 +113,25 @@ function calibration(trials,probe,profile){
  });
  return hints.length?{tested:trials.length,matched:near.length,hints}:null
 }
+// Keep the units separate before deriving any step, tier or AI evidence.
+// A Bell's two attacks use the placement cooldown in the engine. Neither
+// that rate nor the player's attack speed establishes actual bell strikes.
+function playerDamage(row,v28){
+ const bell=row.skillId==='TempestBellPlayer',whirl=row.skillId==='WhirlingAssaultPlayer';
+ const supported=!row.unsupported&&!row.unit&&!row.triggered&&!row.triggerUnverified&&!row.squireGroup;
+ const known=v28&&supported&&row.unsupported===false&&typeof row.showAverage==='boolean';
+ const average=known&&(bell?[2,3].includes(row.statSet):row.showAverage);
+ const rate=v28?known&&!bell&&!row.showAverage:supported&&!bell&&!whirl;
+ if(!rate||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
+ if(!average||!Number.isFinite(row.averageDamage)||row.averageDamage<=0)delete row.averageDamage;
+ if(!known||bell&&!average)delete row.showAverage;
+ if(!bell||!average)delete row.statSet
+}
+function averageChange(a,b){
+ if(a.averageDamage===undefined&&b.averageDamage===undefined)return {};
+ const pct=a.statSet===b.statSet?(b.averageDamage/a.averageDamage-1)*100:null;
+ return {averageDamagePct:Number.isFinite(pct)?pct:null}
+}
 function report(response,request,changes,profile,groups,audit){
  const r=response?.result;
  steps.validate(request,response);
@@ -134,7 +153,7 @@ function report(response,request,changes,profile,groups,audit){
  const delta={},base=r.before?.map,staged=steps.stages(request,r);
  const selectedIndex=audit?.inputGroup??base?.group;
  const selected=(request.xml?.match(/<Skill\s[^>]*>[\s\S]*?<\/Skill>/g)||[])[selectedIndex-1]||'';
- const metaGroup=/<Gem\s[^>]*(?:skillId="MetaCastOn|gemId="Metadata\/Items\/Gems\/SkillGemCastOn|nameSpec="Cast on )/.test(selected);
+ const metaGroup=/<Gem\s[^>]*(?:skillId="MetaCastOn|gemId="Metadata\/Items\/Gems?\/SkillGemCastOn|variantId="(?:Meta)?CastOn|nameSpec="Cast on )/i.test(selected);
  const m=changes.minion;
  const source=groups?.find(g=>g.index===selectedIndex);
  const reserve=source?.reserve??null;
@@ -164,15 +183,24 @@ function report(response,request,changes,profile,groups,audit){
     if(!u.scenario&&!u.reason)u.reason='数值超出估算范围'
    }
    // A meta gem can hide the triggered flag on a selected socketed spell.
-   if(metaGroup){row.unsupported=true;row.triggerUnverified=true}
-   if(row.unsupported||!Number.isFinite(row.dps)||row.dps<=0)row.dps=null;
+   if(metaGroup||row.skillId.startsWith('MetaCastOn')){row.unsupported=true;row.triggerUnverified=true}
+   playerDamage(row,!!audit);
   }
-  delta[scene]=steps.difference(a,b)
+  delta[scene]={...steps.difference(a,b),...averageChange(a,b)}
  }
  const {trials,checkpoints,...computed}=r;
  computed.steps=steps.summarize(r.before,staged);
+ for(const [i,step] of computed.steps.entries())for(const scene of ['map','boss']){
+  const prior=(i?staged[i-1]:r.before)[scene],row=staged[i][scene];
+  Object.assign(step[scene],averageChange(prior,row));
+  for(const key of ['showAverage','averageDamage','statSet'])if(key in row)step[scene][key]=row[key]
+ }
+ let scope='只比较导入的主技能和该配置下的防御，保留原有增益和敌人参数。';
+ if(!audit&&['WhirlingAssaultPlayer','TempestBellPlayer'].includes(base.skillId))scope+='0.26 无法核实旋风击与风雷钟的伤害口径，已隐藏输出。';
+ else if(base.skillId==='TempestBellPlayer'&&!base.unsupported)scope+='风雷钟仅显示落钟冲击（第 2 段）或震波（第 3 段）的单次平均伤害。需实测落钟和有效敲钟次数，不能用放置冷却换算总 DPS。';
+ else if([r.before,...staged,r.after].some(s=>s.map.showAverage||s.boss.showAverage))scope+='单次平均伤害来自 AverageDamage，已计命中率。不能按动作次数推算多段命中或持续 DPS。';
  return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
-  limits:(unverified?legacy.warning:'')+(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
+  limits:(unverified?legacy.warning:'')+(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':scope+'未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
 }
 let running=false;
 async function run(request,dir,read){

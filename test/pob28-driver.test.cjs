@@ -23,6 +23,9 @@ if(fs.existsSync(local)&&fs.existsSync(calc))test('从旧版已安装驱动生�
  assert.match(next,/return nil,"reward28"/);
  assert.match(next,/questNodes=questNodes/);
  assert.match(next,/skillId=effect\.id, group=build\.mainSocketGroup/);
+ assert.match(next,/result\.showAverage=data28\.showAverage and true or false/);
+ assert.match(next,/if result\.showAverage then result\.averageDamage=num\(output\.AverageDamage\)/);
+ assert.doesNotMatch(next,/if not unsupported then result\.dps=/);
  assert.equal(fs.readFileSync(local,'utf8'),old);
 });
 
@@ -65,6 +68,17 @@ if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分�
    supports:[{index:2,from:'Controlled Destruction',to:'Pierce II'}],upgrade:true,life:35,weaponSet:2};
   const request=(extra='',data={})=>pob.prepare({code:xml(extra),...data},false,true).request;
   const grant=(enabled,strong)=>pob.prepare({code:knight(enabled,strong)},false,true).request;
+  // Positive controls for the same attacks as standalone player skills.
+  const action=(part,inside=false)=>{
+   const gem=part?'<Gem nameSpec="Tempest Bell" gemId="Metadata/Items/Gem/SkillGemTempestBell" variantId="TempestBell" level="18" quality="0" enabled="true"><StatSetIndex grantedEffect="TempestBellPlayer" index="'+part+'"/></Gem>':
+    '<Gem nameSpec="Whirling Assault" gemId="Metadata/Items/Gems/SkillGemWhirlingAssault" variantId="WhirlingAssault" level="18" quality="0" enabled="true"/>';
+   const code=knight(false,false).split('<Items')[0]+
+    '<Items activeItemSet="1" weaponSet="1"><Item id="1">'+gear.raw+'</Item><Item id="2">Rarity: RARE\nTest\nWrapped Quarterstaff\nItem Level: 80\nImplicits: 0\nAdds 10 to 14 Physical Damage\n+25% to Critical Damage Bonus</Item>'+
+    '<ItemSet id="1" weaponSet="1"><Slot name="Ring 1" itemId="1"/><Slot name="Weapon 1" itemId="2"/></ItemSet></Items>'+
+    (inside?knight(false,false).slice(knight(false,false).indexOf('<Skills>')).replace('mainActiveSkill="1"','mainActiveSkill="2"'):
+     '<Skills><Skill enabled="true" mainActiveSkill="1">'+gem+'</Skill></Skills></PathOfBuilding2>');
+   return pob.prepare({code},false,true).request
+  };
   const requests=[
    {...request(),probe:['Tribal Medicine']},
    {...request(tree+config,plan),equipment:[gear]},
@@ -73,7 +87,7 @@ if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分�
    request('<Config><Input name="questAct4" string="Test"/></Config>'),
    request(tree.replace(choice,'')),request(tree.replace('47471','99999')),
    {...request(),supportMenu:true},
-   {...grant(true,true),equipment:[gear]},grant(true,false),grant(false,true)
+   {...grant(true,true),equipment:[gear]},grant(true,false),grant(false,true),action(0),action(2),action(3),action(0,true)
   ];
   const input=requests.map((r,i)=>JSON.stringify({...r,id:i+1})).join('\n')+'\n';
   const res=spawnSync(path.join(dir,'runtime','AtlasEngine.exe'),[],{cwd:dir,windowsHide:true,timeout:90000,
@@ -81,7 +95,7 @@ if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分�
   assert.equal(res.status,0,res.error?.message);
   const replies=res.stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line));
   assert.deepEqual(replies.map(r=>r.id),requests.map((_,i)=>i+1));
-  assert.deepEqual(replies.map(r=>r.error||null),[null,null,'reward28','reward28','reward28','tree28','tree28',null,null,null,null]);
+  assert.deepEqual(replies.map(r=>r.error||null),[null,null,'reward28','reward28','reward28','tree28','tree28',null,null,null,null,null,null,null,null]);
   const base=replies[0].result,r=replies[1].result;
   assert.deepEqual(base.trials,[]);assert.deepEqual(base.questNodes,[]);
   assert.equal(base.before.map.sheet.Spirit,0);
@@ -98,6 +112,7 @@ if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分�
    for(const row of [r.before[scene],...stages.map(s=>s[scene])]){
     assert.equal(row.enemy,enemy);assert.equal(row.weaponSet,2);assert.equal(row.group,1);
     assert.equal(row.skillId,r.before.map.skillId);assert.equal(row.tree,'1_0');
+    assert.equal(row.showAverage,false);assert.equal(row.averageDamage,undefined);
     assert.equal(row.levelRequirements.character,81);assert.equal(row.levelRequirements.item,75);
    }
    assert.equal(equipped.sheet.Spirit,400);
@@ -110,6 +125,20 @@ if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分�
   }
   assert.ok(replies[7].result.options.some(s=>s.name==='Pierce II'));
   const [linked,plain,disabled]=replies.slice(8).map(x=>x.result);
+  for(const [i,id] of [[11,'WhirlingAssaultPlayer'],[12,'TempestBellPlayer'],[13,'TempestBellPlayer'],[14,'WhirlingAssaultPlayer']]){
+   const data=replies[i].result;
+   for(const row of [data.before.map,data.before.boss,data.after.map,data.after.boss]){
+    assert.equal(row.skillId,id);
+    assert.equal(row.dps,undefined,id);
+    if(i===14){
+     assert.equal(row.squireGroup,true);assert.equal(row.unsupported,true);
+     assert.equal(row.showAverage,undefined);assert.equal(row.averageDamage,undefined);
+    }else{
+     assert.equal(row.showAverage,i===11,id);assert.ok(row.averageDamage>0,id);
+     if(i!==11)assert.equal(row.statSet,i-10);
+    }
+   }
+  }
   assert.equal(linked.before.map.freeSpirit,-108);
   assert.equal(linked.after.map.freeSpirit,192);
   for(const data of [linked,plain,disabled])for(const step of [data.before,data.after])for(const row of [step.map,step.boss]){

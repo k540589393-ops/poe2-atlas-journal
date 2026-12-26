@@ -345,3 +345,83 @@ test('市集旧快照缺孔和稀有度、特殊物品状态在 AI 摘要仍需�
  assert.equal(row.needsCheck,true);
  assert.deepEqual(row.staff.risks.slice().sort(),['corrupted','unknownRarity','unknownSockets'])
 });
+
+test('独立武器的三项基数、时间和等级假设经页面、MCP 与 AI 摘要传递',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ s.current=clip().replace('297-506','100-200').replace('10-262','30-70');
+ s.observed={whirling:21,bell:21};
+ s.candidates=[{text:s.current.replace('所有攻击技能等级 +3','附加 30 - 70 闪电伤害').replace('100-200','120-220'),
+  observed:{whirling:18,bell:18},currency:'divine',price:5}];
+ const r=report(p,input),a=r.staff.current.basis,b=r.staff.rows[0];
+ assert.equal(a.total,200);
+ assert.equal(a.secondsPerUse,2.071429);
+ assert.equal(a.usesPerSecond,0.482759);
+ assert.equal(a.bellAnimationSeconds,0.47619);
+ assert.deepEqual(a.rows[0].mean,{strike:282,impact:704,wave:222});
+ assert.deepEqual(a.rows[1].mean,{strike:352,impact:880,wave:246});
+ assert.deepEqual(a.rows[2].mean,a.rows[1].mean);
+ const [fixed,extra,included,real]=b.comparison.rows;
+ assert.deepEqual([fixed.mode,extra.mode,included.mode,real.mode],['fixed','extra','included','observed']);
+ assert.deepEqual(included.whirling,[18,15]);assert.deepEqual(extra.whirling,[21,18]);
+ assert.equal(fixed.gains.strike,10);
+ assert.ok(fixed.index.low>0&&extra.index.high<0&&included.index.high<0);
+ assert.deepEqual(real.gains,extra.gains);assert.equal(b.comparison.uncertain,true);
+ assert.ok(b.needsCheck);
+ assert.deepEqual(callTool('squire_review',{profile:p,...input}).staff,r.staff);
+ const ai=facts(p,setup(p,input)).节杖对照;
+ assert.deepEqual(ai.rows[0].comparison,b.comparison);
+ assert.doesNotMatch(JSON.stringify(ai),/物品类别|本地样本|卖家|月光节杖|private-/);
+ const vm=require('node:vm'),fs=require('node:fs');
+ const ui=vm.runInNewContext(fs.readFileSync(require.resolve('../staff-ui.js'),'utf8')+'\nstaffUI',{coinNames:{divine:'神圣石'},cleanText:String});
+ assert.match(ui.view(r.staff),/等级假设会改变升级判断/);
+ assert.match(ui.view(r.staff),/升级结论取决于等级/);
+ const elements={};
+ for(const name of ['staffCurrent','staffItem0','staffPrice0','staffCoin0','staffItem1','staffItem2','staffCoin1','staffCoin2','staffLevel_whirling','staffLevel_bell0']){
+  elements[name]={value:''}
+ }
+ elements.staffCurrent.value=s.current;elements.staffItem0.value=s.candidates[0].text;
+ elements.staffLevel_whirling.value='21';elements.staffLevel_bell0.value='18';
+ const config=ui.config(elements,k=>elements[k]?.value?Number(elements[k].value):undefined);
+ assert.equal(config.observed.whirling,21);assert.equal(config.candidates[0].observed.bell,18);
+ assert.equal(config.candidates[0].observed.whirling,undefined)
+});
+
+test('命中回放对照严格复用原击中次数，不叠加实填均伤或攻速',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ const log='0 击\n150 击\n300 击\n450 击\n600 钟 1 中\n700 敲 1 中\n850 敲 1 中\n1000 敲 1 中';
+ input.squire.combat={replay:{durationMs:2000,log,damage:{strike:99999,impact:33,wave:42}}};
+ s.current=clip().replace('297-506','100-200').replace('10-262','30-70');
+ s.candidates=[{text:s.current.replace('所有攻击技能等级 +3','命中值提高 10%').replace('1.75','2.1')}];
+ const get=()=>report(p,input).staff.rows[0].comparison.rows;
+ const rows=get();
+ assert.equal(rows[0].replay[0].pct,0);assert.ok(rows[0].index.low>0);
+ const n=100*((282*4+704+222*2)/(352*4+880+246*2)-1);
+ assert.ok(rows[1].replay.every(x=>Math.abs(x.pct-n)<1e-5));
+ delete input.squire.combat.replay.damage;
+ assert.deepEqual(get(),rows);
+ input.squire.combat.replay.log=log.replace('钟 1 中','钟 1');
+ assert.ok(get()[0].replay.every(x=>x.pct===null));
+ input.squire.combat.replay.log='0 挥 #1\n'+log;
+ assert.equal(get()[0].replay,null)
+});
+
+test('技能关闭、等级不明、材料冲突、超过 40 级及缺少手套的情况',()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ delete input.squire.maligaro;
+ s.candidates=[{text:clip('所有近战技能等级 +5')}];
+ const get=()=>report(p,input).staff;
+ assert.equal(get().rows[0].comparison.rows[0].index,null);
+ assert.ok(get().current.basis.rows[0].mean.strike>0);
+ p.skills[0].linked[0].enabled=false;
+ assert.equal(get().current.basis.rows[0].mean.strike,null);
+ p.skills[0].linked[0].enabled=true;p.skills[0].linked[0].level=39;
+ assert.equal(get().current.basis.rows[1].mean.strike,null);
+ s.current+='\n所有近战技能等级 +4';
+ assert.deepEqual(get().rows[0].comparison.rows.map(x=>x.mode),['fixed']);
+ p.skills[0].enabled=false;
+ assert.equal(get().current.basis.rows[0].mean.wave,null);
+ for(const observed of [{whirling:41},{whirling:'22'},{bell:2.5},{},{evil:18}]){
+  s.observed=observed;assert.throws(get,/有效等级/)
+ }
+ s.observed={bell:18};delete s.current;assert.throws(get,/现用节杖/)
+});

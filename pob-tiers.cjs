@@ -7,6 +7,7 @@ const check=(ok,message)=>{if(!ok)throw Object.assign(Error(message),{publicMess
 function baseline(scene){
  const {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,unit}=scene;
  return {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,
+  showAverage:scene.showAverage,averageDamage:scene.averageDamage,statSet:scene.statSet,
   unit:unit&&[unit.id,unit.action,unit.count,unit.hitDps,unit.spiritCost]}
 }
 function summary(r,control,ticket,index){
@@ -20,6 +21,12 @@ function summary(r,control,ticket,index){
   const end=r.after[key];
   row[key]={dps:end.dps,ehp:end.pools.TotalEHP??null,fromOriginal:r.delta[key],
    fromRetained:steps.difference(control.after[key],end)};
+  if(Number.isFinite(end.averageDamage)){
+   const from=control.after[key];
+   Object.assign(row[key],{showAverage:end.showAverage,statSet:end.statSet,averageDamage:end.averageDamage});
+   row[key].fromRetained.averageDamagePct=from.averageDamage>0&&from.statSet===end.statSet?
+    100*(end.averageDamage/from.averageDamage-1):null
+  }
   if(end.unit)Object.assign(row[key],{hitDps:end.unit.hitDps,total:end.unit.scenario?.total??null,reason:end.unit.reason})
  }
  return row

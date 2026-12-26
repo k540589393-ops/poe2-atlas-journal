@@ -51,9 +51,10 @@ const trialItem=obj({slot:choice(...Object.keys(require('./pob-gear.cjs').slots)
  ...each(['implicitMods','explicitMods','runeMods','enchantMods','fracturedMods','craftedMods','desecratedMods','mutatedMods'],list(text(160,1),24))},['slot','base']);
 const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,'number'),isolated:{type:'boolean'},
  replay:obj({durationMs:num(60000,500),log:text(8000,1),damage:obj(each(['strike','impact','wave'],num(1e9,0,'number')))},['durationMs','log'])},[]);
-const staff=obj({current:text(8192,1),panel:obj(each(['str','dex','int'],num(100000)),[]),
+const observed=obj({whirling:num(40,1),bell:num(40,1)},[]);
+const staff=obj({current:text(8192,1),observed,panel:obj(each(['str','dex','int'],num(100000)),[]),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
- candidates:list(obj({text:text(8192,1),currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
+ candidates:list(obj({text:text(8192,1),observed,currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
 const squire=obj({sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);

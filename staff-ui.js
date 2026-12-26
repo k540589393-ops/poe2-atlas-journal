@@ -9,11 +9,16 @@ const staffUI=(()=>{
  const pct=n=>Number.isFinite(n)?(n>0?'+':'')+fmt(n)+'%':'待核';
  const span=x=>x.minPct===x.maxPct?pct(x.minPct):pct(x.minPct)+' 至 '+pct(x.maxPct);
  const ids=[0,1,2];
+ const modes={fixed:'固定分享等级',extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'};
+ const observedFields=(suffix,values)=>'<div class="staffTools">'+[['whirling','旋风击'],['bell','风雷钟']].map(([k,n])=>
+  '<label>'+n+'有效等级<input type="number" min="1" max="40" name="staffLevel_'+k+suffix+'" placeholder="可留空" value="'+esc(values?.[k])+'"></label>').join('')+'</div>';
  function panel(saved={}){
   const candidates=saved.candidates||[];
   return `<details class="staffLab bellLab"><summary>侍从节杖 · 换杖对照与国服报价</summary>
    <p>在侍从装备栏悬停节杖，按 Ctrl+C，粘贴完整物品文字。保留当前镶嵌。只想看报价可以先留空。</p>
    <label>现用节杖<textarea name="staffCurrent" rows="4" maxlength="8192" spellcheck="false" placeholder="物品类别: 节杖">${esc(saved.current)}</textarea></label>
+   <p>粘贴后可直接看旋风击、落钟和震波的武器基数。若能看到侍从穿这把杖时的有效等级，可逐项填写。换杖文字变化时会清空该杖的实填等级。</p>
+   ${observedFields('',saved.observed)}
    <p>现用原文优先于上方手填面板。要算攻击指数，请在「校准异界抗性与侍从节杖」确认马雷格罗手套，站位时间和羁绊覆盖可在相邻面板填写。</p>
    <div class="sqGrid">${fields.map(k=>'<label>卸下节杖后侍从'+names[k]+'<input name="staff_'+k+'" type="number" min="0" max="100000" placeholder="未知留空" value="'+esc(saved.panel?.[k]??'')+'"></label>').join('')}</div>
    <p>属性未填时只对照已知小计。下方每次查一种通货。另填「按原攻略查国服市集」预算后，两处取较低上限，总预算未启用的币种停用。保存校准会记录实际可用上限。</p>
@@ -24,6 +29,7 @@ const staffUI=(()=>{
    <div id="staffMarket" aria-live="polite"></div>
    <details id="staffManual" ${candidates.length?'open':''}><summary>粘贴候选 · 最多三把</summary>
     <div class="sqGrid">${ids.map(i=>`<div><label>候选 ${i+1}<textarea name="staffItem${i}" maxlength="8192" rows="4" placeholder="一件节杖的 Ctrl+C 文本" spellcheck="false">${esc(candidates[i]?.text)}</textarea></label>
+     ${observedFields(i,candidates[i]?.observed)}
      <div class="staffTools"><label>单价<input type="number" name="staffPrice${i}" step="any" min="0.000001" max="99999" placeholder="可留空" value="${esc(candidates[i]?.price)}"></label>
      <label>币种<select name="staffCoin${i}">${currency(candidates[i]?.currency)}</select></label></div></div>`).join('')}</div>
    </details>
@@ -35,6 +41,18 @@ const staffUI=(()=>{
  }
  function config(el,val){
   const current=el.staffCurrent.value.trim();
+  const levels=(suffix,text)=>{
+   const observed={};
+   for(const k of ['whirling','bell']){
+    const name='staffLevel_'+k+suffix;
+    if(!el[name]||el[name].value==='')continue;
+    const n=val(name);
+    if(!text||!Number.isInteger(n)||n<1||n>40)throw Error('请先粘贴对应节杖，再填 1 至 40 的侍从技能有效等级。');
+    observed[k]=n
+   }
+   return Object.keys(observed).length?{observed}:{}
+  };
+  const read=levels('',current);
   const panel=Object.fromEntries(fields.filter(k=>val('staff_'+k)!=null).map(k=>[k,val('staff_'+k)]));
   const coins=Object.keys(coinNames),hasWallet=coins.some(k=>val(k)!=null);
   const budget={};
@@ -46,10 +64,30 @@ const staffUI=(()=>{
   const candidates=ids.flatMap(i=>{
    const text=el['staffItem'+i].value.trim(),price=val('staffPrice'+i),currency=el['staffCoin'+i].value;
    if(!text&&price!=null)throw Error('候选 '+(i+1)+' 只有价格，请补齐原文或清空单价。');
-   return text?[{text,...(price!=null?{price,currency}:{})}]:[]
+   const actual=levels(i,text);
+   return text?[{text,...actual,...(price!=null?{price,currency}:{})}]:[]
   });
   if(!current&&!Object.keys(panel).length&&!Object.keys(budget).length&&!candidates.length)return;
-  return {...(current?{current}:{}),...(Object.keys(panel).length?{panel}:{}),...(Object.keys(budget).length?{budget}:{}),candidates}
+  return {...read,...(current?{current}:{}),...(Object.keys(panel).length?{panel}:{}),...(Object.keys(budget).length?{budget}:{}),candidates}
+ }
+ function hitView(basis,comparison){
+  if(!basis||!basis.rows.some(r=>r.bell||r.whirling))return '';
+  const grid=(header,rows)=>'<div class="sqScroll"><table><thead><tr>'+header.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+
+   rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const sections=['strike','impact','wave'];
+  const rows=basis.rows.map(x=>[modes[x.mode],fmt(x.whirling)+' / '+fmt(x.bell),...sections.map(k=>fmt(x.mean[k]))]);
+  const deltas=comparison?.rows||[];
+  const replay=deltas.some(d=>d.replay);
+  return '<div class="staffBasis"><b>每次命中的武器基数</b>　面板均值 '+fmt(basis.total)+'。仅乘技能倍率，不含其他加成和敌人减伤。'+
+   grid(['等级条件','旋风 / 钟','旋风击','落钟','震波'],rows)+
+   (basis.secondsPerUse?'<small>单看节杖攻速，旋风击每次 '+fmt(basis.secondsPerUse)+' 秒。一轮可多次命中，三种伤害不能直接相加。</small>':'')+
+   (deltas.length?'<h4>相对现用杖 · 各段武器基数变化</h4>'+
+    grid(['等级条件','旋风击','落钟','震波','含等级的旋风击指数',...(replay?['同段记录 · 双耐久假设']:[])],deltas.map(d=>
+     [modes[d.mode],...sections.map(k=>pct(d.gains[k])),d.index?span({minPct:d.index.low,maxPct:d.index.high}):'待核',
+      ...(replay?[(d.replay||[]).map(x=>pct(x.pct)).join(' / ')]:[])]))+
+    (replay?'<small>只用已确认的击中数，按全部接触扣次数 / 仅触发扣次数排列。未使用手填均伤。</small>':'')+
+    (comparison.uncertain?'<p class="staffCaution">等级假设会改变升级判断。先核实两把杖下旋风击的有效等级。</p>':''):'')+
+   '<small>分享未计杖时分别加各自的词缀，已计原杖时先扣原杖再加候选。实填等级不再叠加。以上均不代表实战 DPS。</small></div>'
  }
  function requirement(r){
   const list=Object.keys(names).filter(k=>r.short[k]>0).map(k=>names[k]+'差 '+r.short[k]).join('、');
@@ -61,7 +99,8 @@ const staffUI=(()=>{
   const cond=x?.ok?x.cases.map(q=>`<tr><td>${q.linkPct==null?'未计羁绊':'羁绊 '+q.linkPct+'%'}</td>${q.scenes.map(k=>'<td>'+pct(k.gainPct)+'</td>').join('')}<td>${pct(q.weightedPct)}</td></tr>`).join(''):'';
   return `<article class="staffCard"><div class="staffHeading"><b>${heading}</b><span>${price}</span></div>
     <p>${requirement(r)}　·　武器秒伤 ${fmt(s.dps)}${row?.panelGainPct!=null?'（'+pct(row.panelGainPct)+'）':''}　·　攻速 ${s.aps}　·　暴击率 ${s.crit}%</p>
-    ${row?'<div class="staffGain"><b>'+outcomes[row.outcome]+'</b>　'+(x.ok?'旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${row?'<div class="staffGain"><b>'+(row.comparison?.uncertain?'升级结论取决于等级':outcomes[row.outcome])+'</b>　'+(x.ok?'固定等级旋风击指数 '+span(x):esc(x.reason))+'</div>':''}
+    ${row?.outcome==='blocked'?'':hitView(s.basis,row?.comparison)}
     ${cond?'<div class="sqScroll"><table><thead><tr><th>相对现用节杖</th>'+Object.values(label).map(n=>'<th>'+n+'</th>').join('')+'<th>按时间加权</th></tr></thead><tbody>'+cond+'</tbody></table></div>':''}
     ${s.extraCraft?'<p class="staffCaution">保留提供额外工艺的镶嵌物，换孔前核对依赖词缀。</p>':''}
     ${row?.needsCheck&&row.outcome!=='blocked'?'<small>仍有条件待核，暂不作为购买建议。</small>':''}
@@ -83,6 +122,13 @@ const staffUI=(()=>{
  }
  function init(form,config,stateKey){
   const el=form.elements,box=$('#staffMarket'),result=$('#staffResult');
+  const clearLevels=suffix=>{
+   for(const key of ['whirling','bell']){
+    const field=el['staffLevel_'+key+suffix];
+    if(field)field.value=''
+   }
+  };
+  for(const suffix of ['',...ids])el[suffix===''?'staffCurrent':'staffItem'+suffix]?.addEventListener?.('input',()=>clearLevels(suffix));
   const renderManual=d=>view(d,ids.filter(i=>el['staffItem'+i].value.trim()).map(i=>i+1));
   let serial=0,busy=false;
   // Keep source identities only in this form, never in saved staff config,
@@ -196,6 +242,7 @@ const staffUI=(()=>{
      if(same!=null&&(!tracked.get(same)?.lost||!matches(same,tracked.get(same)))){msg.textContent='这件已在候选中。';return}
      const slot=same??ids.find(i=>!el['staffItem'+i].value.trim()&&!el['staffPrice'+i].value);
      if(slot==null){msg.textContent='已填满三把，请先留出一个空位。';return}
+     if(same==null)clearLevels(slot);
      el['staffItem'+slot].value=offer.text;el['staffPrice'+slot].value=offer.price;el['staffCoin'+slot].value=offer.currency;
      tracked.set(slot,{offer,plan});showSources();
      $('#staffManual').open=true;

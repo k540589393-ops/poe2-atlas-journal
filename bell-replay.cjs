@@ -91,7 +91,7 @@ function parse(input){
 function run(bell,parsed,mode,details){
  const {events,durationMs,avg}=parsed;
  const clocks=new Map(),timeline=[];
- let stacks=0,lastCombo=-Infinity,lastDrop=-Infinity;
+ let stacks=0,lastCombo=-Infinity,lastDrop=-Infinity,peakBells=0;
  const totals={strike:0,drop:0,touch:0,wave:0,cooldown:0,broken:0,expired:0,reset:0,invalid:0};
  const hit={strike:0,impact:0,wave:0},unknown={impact:0,wave:0};
  for(const [i,{ms,action,id,target,actionId,actionHits}] of events.entries()){
@@ -112,7 +112,7 @@ function run(bell,parsed,mode,details){
    else if(ms-lastDrop<bell.cooldownMs)reason='dropCooldown';
    else if(active>=bell.maxBells)reason='limit';
    else{
-    clocks.set(id,opened(ms));totals.drop++;
+    clocks.set(id,opened(ms));totals.drop++;peakBells=Math.max(peakBells,active+1);
     stacks=0;lastDrop=ms;reason='impact';source='impact'
    }
    if(!source)totals.invalid++
@@ -139,7 +139,7 @@ function run(bell,parsed,mode,details){
   },'hit').total)]));
   windowDps=round(Object.keys(hit).reduce((sum,k)=>sum+avg[k]*hit[k],0)*1000/durationMs)
  }
- return {mode,totals,hit,unknown,bySource,windowDps,...(details?{timeline}:{})}
+ return {mode,totals,hit,unknown,peakBells,bySource,windowDps,...(details?{timeline}:{})}
 }
 function replay(bell,input){
  const parsed=parse(input);

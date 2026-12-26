@@ -338,3 +338,19 @@ test('AI 顾问从本机服务取重算摘要，缺少权限时不经外部模�
  assert.ok(d.骑士联合试穿.samples.some(x=>x.marginal?.price===3));
  assert.equal(d.旋风击侍从.常驻精魂.差分实测.reserved,null)
 });
+
+test('本体与侍从合换时只将旋风击等级比应用一次，单换本体不动技能倍率',async()=>{
+ const a=request();
+ const b=a.squire.staff.candidates[0];
+ b.text=b.text.replace('所有攻击技能等级 +3','所有攻击技能等级 +5');
+ a.squire.staff.observed={whirling:21};b.observed={whirling:23};
+ const result=await run(a);
+ const combo=row(result,[0],1);
+ const cases=Object.fromEntries(combo.levels.map(x=>[x.mode,x]));
+ assert.equal(row(result,[0],0).levels,undefined);
+ assert.deepEqual(cases.extra.whirling,[21,23]);
+ assert.deepEqual(cases.observed.whirling,[21,23]);
+ assert.ok(Math.abs(cases.extra.low-((100+combo.low)*204/176-100))<1e-5);
+ assert.equal(cases.observed.high,cases.extra.high);
+ assert.deepEqual(cases.included.whirling,[18,20])
+});

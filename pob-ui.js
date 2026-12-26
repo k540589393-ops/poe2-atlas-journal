@@ -1,5 +1,24 @@
 'use strict';
 let linkedPob=null;
+function pobDamageMode(row){
+ if(row.unsupported||row.squireGroup||row.triggerUnverified)return null;
+ if(Number.isFinite(row.averageDamage)&&row.averageDamage>0){
+  const name=row.statSet===2?'落钟冲击':row.statSet===3?'震波':'';
+  return {label:name+'单次平均伤害',key:'averageDamage'}
+ }
+ if(!row.showAverage&&Number.isFinite(row.dps)&&row.dps>0)return {label:'主技能 DPS',key:'dps'};
+ return null
+}
+function pobDamageText(row,fmt,change={},pct=()=>''){
+ const mode=pobDamageMode(row);
+ return mode?mode.label+' '+fmt(row[mode.key])+pct(change[mode.key+'Pct']):'伤害未覆盖'
+}
+function pobDamagePair(a,b,d,fmt,pct){
+ const first=pobDamageMode(a),last=pobDamageMode(b);
+ if(!first&&!last)return '伤害未覆盖';
+ if(first?.label!==last?.label)return pobDamageText(a,fmt)+' → '+pobDamageText(b,fmt)+'（口径不同，未比较）';
+ return first.label+'　'+fmt(a[first.key])+' → '+fmt(b[first.key])+pct(d[first.key+'Pct'])
+}
 function currentPobKey(){
  return linkedPob&&linkedPob.id===identity&&linkedPob.hash===hash?linkedPob.key:undefined
 }
@@ -353,7 +372,7 @@ function pobPlanningControls(form,box,menu){
      const fmt=n=>Number.isFinite(n)?n.toLocaleString('zh-CN',{maximumFractionDigits:1}):'未覆盖';
      title.textContent=(row.index===1?'方案 A':'方案 B')+(row.tier?' · '+row.tier:'')+(result.pick===row.index?' · 已选':row.error||row.gaps?.length?' · 未通过':'');
      why.textContent=row.reason||'';
-     const b=row.boss,stats=b?[b.hitDps!=null?'首领单只命中 DPS '+fmt(b.hitDps):'首领 DPS '+fmt(b.dps),'EHP '+fmt(b.ehp),'剩余精魂 '+fmt(row.freeSpirit),'单次魔耗 '+fmt(row.manaCost)]:[];
+     const b=row.boss,stats=b?[b.hitDps!=null?'首领单只命中 DPS '+fmt(b.hitDps):'首领'+pobDamageText(b,fmt),'EHP '+fmt(b.ehp),'剩余精魂 '+fmt(row.freeSpirit),'单次魔耗 '+fmt(row.manaCost)]:[];
      numbers.textContent=[row.error,...stats,...(row.gaps||[]),row.conflict?'国服与模拟精魂保留不符':null,row.checks?.length?'MCP 查证 '+row.checks.join('、'):null].filter(Boolean).join('　');
      el.append(title,why,numbers);trace.append(el)
     }
@@ -511,7 +530,7 @@ function renderPobTiers(form,tiers,fmt,pct){
   else if(row.intermediate.length)add('中途有缺口，请先核对顺序。');
   for(const [key,name] of [['boss','首领'],['map','普通怪']]){
    const x=row[key],change=row.index?x.fromRetained:{};
-   const damage='hitDps' in x?'单只命中 DPS '+fmt(x.hitDps)+pct(change.unitPct):'DPS '+fmt(x.dps)+pct(change.dpsPct);
+   const damage='hitDps' in x?'单只命中 DPS '+fmt(x.hitDps)+pct(change.unitPct):pobDamageText(x,fmt,change,pct);
    add(name+'　'+damage+'\nEHP '+fmt(x.ehp)+pct(change.ehpPct))
   }
   add('生命 '+fmt(row.life)+'　护盾 '+fmt(row.es)+'　剩余精魂 '+fmt(row.freeSpirit),'small');
@@ -650,7 +669,7 @@ async function runPobTrial(event){
    for(const [i,step] of r.steps.entries()){
     rows.push((i+1)+'　'+labels[step.kind]+(step.gaps.length?'（'+step.gaps.join('，')+'）':''));
     for(const [key,title] of [['map','普通怪'],['boss','首领']]){
-     const s=step[key],value=base.unit?'单只命中 DPS '+fmt(s.hitDps)+pct(s.unitPct)+(s.total!=null?'　整组估算 '+fmt(s.total)+pct(s.sustainedPct):''):'DPS '+fmt(s.dps)+pct(s.dpsPct);
+     const s=step[key],value=base.unit?'单只命中 DPS '+fmt(s.hitDps)+pct(s.unitPct)+(s.total!=null?'　整组估算 '+fmt(s.total)+pct(s.sustainedPct):''):pobDamageText(s,fmt,s,pct);
      rows.push(title+'　'+value+'　EHP '+fmt(s.ehp)+pct(s.ehpPct))
     }
    }
@@ -662,7 +681,7 @@ async function runPobTrial(event){
     const estimate=u=>u.reason||fmt(u.scenario?.total);
     rows.push(label+'　单只命中 DPS　'+fmt(a.unit.hitDps)+' → '+fmt(b.unit.hitDps)+pct(d.unitPct),
      '整组动作估算　'+estimate(a.unit)+(a.unit.reason&&a.unit.reason===b.unit.reason?'':' → '+estimate(b.unit)+pct(d.sustainedPct)))
-   }else rows.push(label+'　主技能 DPS　'+fmt(a.dps)+' → '+fmt(b.dps)+pct(d.dpsPct));
+   }else rows.push(label+'　'+pobDamagePair(a,b,d,fmt,pct));
    rows.push('有效生命 EHP　'+fmt(a.pools.TotalEHP)+' → '+fmt(b.pools.TotalEHP)+pct(d.ehpPct),
     '可承受单次伤害　'+Object.entries({Physical:'物理',Fire:'火',Cold:'冰',Lightning:'电',Chaos:'混沌'}).map(([k,n])=>n+' '+fmt(a.maximumHit?.[k])+' → '+fmt(b.maximumHit?.[k])).join('　'))
   }

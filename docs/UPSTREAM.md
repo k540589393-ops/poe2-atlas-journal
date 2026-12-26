@@ -180,3 +180,10 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 - 市集补查复用原国服查询器、报价复核、同币种预算检查与整套枚举。合成测试只覆盖返回内容和顺序，不证明真实库存。
 
 国服属性词缀按本机静态说明表中 `global_skill_gems_no_attribute_requirements` 和 `global_gem_attribute_requirements_+%` 的措辞匹配。锁定提供全局豁免或改变宝石需求的旧件，同类候选也不自动推荐。合成触发组用 14 级暴击时施放和彗星，16 级彗星与高需求胸甲的引擎对照见 `test/pob-actors.test.cjs`。17 级彗星在全局豁免生效时宝石需求可从 126 降到零，不能将此低值外推到卸下豁免头盔后。未将国服游戏文件打包或发布。
+
+## 独立技能对照与输出单位 · alpha.19
+
+- 延用 [PoB2 0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/e149e23ace8f0af29a50b385d0703c28b3b74701) 和既有 MIT 许可、MCP 驱动、快照清单。依据 [CalcOffence 伤害口径](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcOffence.lua#L6819-L6821)，读取最终 `skillData.showAverage`，区分 `AverageDamage` 与每秒伤害。风雷钟按 [SkillsTab](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Classes/SkillsTab.lua) 的 StatSetIndex 子元素选落钟或震波。两段都不使用引擎放置冷却推算 DPS。
+- 静态基础值复用 `bell-data.cjs`、`simulation.cjs` 和[国服静态核对](../tools/verify-client/README.md)。对照 [PoB2 技能数据](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Data/Skills/act_int.lua)、[旋风击](https://poe2db.tw/us/Whirling_Assault)、[风雷钟](https://poe2db.tw/us/Tempest_Bell) 与[召唤侍从](https://poe2db.tw/us/Summon_Squire)。三段 1 至 40 级基础倍率按 stat set 分开核对。客户端与引擎均不能证明特定侍从已经继承某条词缀。
+- 运行 `node tools/probe-squire-bases.cjs` 对照 10 个合成样本。空天赋独立玩家、相同月光节杖与手套，核验武器读数、等级、攻速、命中、暴击及普通怪与首领两个场景。分别对照 18 级、18 级配 +3 攻击等级、21 级与震波品质。18 + 3 与 21 级对应输出相等。合成人物继承玩家模型的命中、暴击和等级，不能套用到侍从。与 `node tools/probe-native-squire.cjs` 的归属反例配套使用。
+- 国服扩展沿用[既有 EE2 适配](#国服市集)、查询标识及只读两批抽样限制。`test/trade-quote-window.test.cjs` 用内存响应覆盖首批失效和双条件秒伤漏查，未额外调用交易账号或登录接口。

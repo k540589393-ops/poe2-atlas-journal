@@ -28,14 +28,25 @@ const atlasWeaponPanel=(()=>{
  }
  function rule(query,panelMin){
   const eq=query?.filters?.equipment_filters?.filters;
-  const key=dpsKeys.find(k=>Number.isFinite(eq?.[k]?.min)&&eq[k].min>0);
+  const [key,...also]=dpsKeys.filter(k=>Number.isFinite(eq?.[k]?.min)&&eq[k].min>0);
   if(!key)return null;
   const officialMin=eq[key].min;
   const min=key==='pdps'&&Number.isInteger(panelMin)&&panelMin>0&&Math.ceil(panelMin*1.2)===officialMin?panelMin:officialMin;
-  return {key,min,officialMin}
+  const r={key,min,officialMin};
+  // Squire staves can require both physical and elemental DPS. The price
+  // sample must satisfy both before we stop fetching further pages.
+  if(also.length)r.also=also.map(k=>({key:k,min:eq[k].min}));
+  return r
  }
  function inspect(weapon,r){
-  return r?weaponAudit(weapon,r.key,r.min,r.officialMin):null
+  if(!r)return null;
+  const primary=weaponAudit(weapon,r.key,r.min,r.officialMin);
+  if(primary?.reason||!r.also)return primary;
+  for(const {key,min} of r.also){
+   const extra=weaponAudit(weapon,key,min);
+   if(extra.reason)return extra
+  }
+  return primary
  }
  // Probe a different price-sorted sample only when the current panel was
  // consistently low, without assuming the site actually uses 20% quality.
@@ -47,7 +58,7 @@ const atlasWeaponPanel=(()=>{
   for(const it of batch.items){
    const a=inspect(it?.weapon,r);
    if(!it||!it.id||seen.has(it.id)||it.currency!==price.option||!Number.isFinite(it.price)||it.price<=0||it.price>price.max||
-      a.current===null||a.current>=r.min||a.official===null||a.official<r.min)return null;
+      a.key!==r.key||a.current===null||a.current>=r.min||a.official===null||a.official<r.min)return null;
    seen.add(it.id)
   }
   const next=structuredClone(query);

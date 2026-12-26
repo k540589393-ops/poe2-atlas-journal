@@ -111,14 +111,14 @@
      const audit=atlasWeaponPanel.inspect(candidate.weapon,rule);
      if(audit?.reason)rejected.push(candidate);else passed.push(candidate)
     }
-    if(rule?passed.length>=8:batch.items.length>0)break
+    // A single surviving quote does not fill the sample. Keep the same
+    // query, currency and ceiling when filling holes from the next page.
+    if(passed.length>=8)break
    }
-   if(rule){
-    batch.panel={checked:batch.items.length,passed:passed.length};
-    if(batch.items.length>8){
-     const keep=new Set([...passed,...rejected].slice(0,8));
-     batch.items=batch.items.filter(it=>keep.has(it))
-    }
+   if(rule)batch.panel={checked:batch.items.length,passed:passed.length};
+   if(batch.items.length>8){
+    const keep=new Set([...passed,...rejected].slice(0,8));
+    batch.items=batch.items.filter(it=>keep.has(it))
    }
   }
   return {batches}

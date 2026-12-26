@@ -36,6 +36,21 @@ function driver28(oldDriverText,perform){
    ' local hadMods=hasMods28(blocks,input)\n')
   .replace(/ -- Sample only unresolved Act 4 rewards[\s\S]*?(?= local singleCost\n)/,'')
   .replace('local unsupported = flags.minion','local unsupported = isSquire28(sg) or flags.minion')
+  // CalcOffence uses the final skillData.showAverage, not the cached flag,
+  // to choose the base of CombinedDPS. Never infer the unit from equality.
+  .replace('if not unsupported then result.dps=stats.offense.CombinedDPS end',()=>
+   'local data28=skill.skillData\n'+
+   '  local flags28=safeget(skill,"activeEffect","statSet","skillFlags") or {}\n'+
+   '  if not data28 or data28.triggered or flags28.triggered or flags28.disable or flags28.minion or flags28.totem or flags28.mine or flags28.trap then result.unsupported=true end\n'+
+   '  if not result.unsupported then\n'+
+   '   result.showAverage=data28.showAverage and true or false\n'+
+   // Bell placement cooldown cannot stand in for the actual striking rate.
+   '   if effect.id=="TempestBellPlayer" then\n'+
+   '    result.statSet=safeget(skill,"activeEffect","statSet","index")\n'+
+   '    if result.statSet==2 or result.statSet==3 then result.averageDamage=num(output.AverageDamage) end\n'+
+   '   elseif result.showAverage then result.averageDamage=num(output.AverageDamage)\n'+
+   '   else result.dps=num(stats.offense.CombinedDPS) end\n'+
+   '  end')
   // CalcPerform emits a zero String marker but no number for a zero requirement.
   .replace(/num\(output\.Req(Str|Dex|Int)\)/g,'(num(output.Req$1) or (output.Req$1String==0 and 0 or nil))')
   .replace('levelRequirements=levelRequirements(),','levelRequirements=levelRequirements(), owners=owners28(output), squireGroup=isSquire28(sg) or nil,')
@@ -48,7 +63,8 @@ function driver28(oldDriverText,perform){
   .replace('applied=applied, supports=supports,upgrade=upgrade, hasCustomMods=mods:match("%S")~=nil',
    'applied=0, supports=supports,upgrade=upgrade, hasCustomMods=hadMods');
  if(patched.includes('data.questRewards')||!patched.includes('questNodes=questNodes')||!patched.includes('hasCustomMods=hadMods')||
-  !patched.includes('owners=owners28(output)')||!patched.includes('local unsupported = isSquire28(sg)')||!patched.includes('Process attribute requirements'))
+  !patched.includes('owners=owners28(output)')||!patched.includes('local unsupported = isSquire28(sg)')||!patched.includes('Process attribute requirements')||
+  !patched.includes('result.averageDamage=num(output.AverageDamage)'))
   throw Error('PoB2 v0.28.0 适配器构建失败。');
  return patched
 }

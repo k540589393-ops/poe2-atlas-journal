@@ -39,7 +39,7 @@ const jointUI=(()=>{
   const {summary:s,baseline:b,items}=d;
   const title=x=>[...x.ids.map(i=>slot(items[i].slot)+' #'+i),x.staffId?'杖 '+x.staffId:'原杖'].join(' ＋ ');
   const head=`<h3>联合试穿 · ${s.total} 种搭配</h3>
-   <div class="sqStats"><div><small>通过已核条件</small><strong>${s.passed}</strong></div><div><small>指数上升</small><strong>${s.outcomes.higher}</strong></div><div><small>待定或缺输入</small><strong>${s.outcomes.mixed+s.outcomes.unknown}</strong></div><div><small>拦截</small><strong>${s.total-s.passed}</strong></div></div>
+   <div class="sqStats"><div><small>通过已核条件</small><strong>${s.passed}</strong></div><div><small>固定等级指数上升</small><strong>${s.outcomes.higher}</strong></div><div><small>待定或缺输入</small><strong>${s.outcomes.mixed+s.outcomes.unknown}</strong></div><div><small>拦截</small><strong>${s.total-s.passed}</strong></div></div>
    <p>不换装　${escape(b.source)}　火冰电 ${join(b.totals)}%，上限 ${join(b.caps)}%。现用节杖秒伤 ${b.staffDps}。</p>
    <p>当前精魂上限 ${b.spirit}，旗帜基础保留 ${b.flagBase}，开旗后剩余 ${b.measured.on??'待测'}，实测占用 ${b.measured.reserved??'待测'}。${Object.values(b.points).some(Boolean)?'已应用本体天赋属性净变化 '+join(Object.values(b.points))+'。':''}</p>`;
   const blocked=Object.entries(s.rejected).map(([k,n])=>'<p>'+escape(k)+' · '+n+' 套。'+escape(title(s.examples[k]))+'　'+escape(s.examples[k].message)+'</p>').join('');
@@ -47,8 +47,11 @@ const jointUI=(()=>{
    const score=x.coverage?(x.byTime?'按时间加权 ':'四种站位 ')+sign(x.low)+(x.low===x.high?'':' 至 '+sign(x.high)):'无法比较指数';
    const cost=coinText(x.paid);
    const m=x.marginal;
-   return `<details class="jointPick"><summary><span>${escape(title(x))}　${escape(cost)}</span> <b class="${x.outcome}">${tags[x.outcome]} · ${score}</b>${x.needsCheck?'　待核':''}</summary>
+   const byLevel=(x.levels||[]).map(v=>'<p>整套旋风击指数 · '+({extra:'分享未计杖',included:'分享已计原杖',observed:'实填等级'})[v.mode]+
+    '　'+v.whirling.join(' → ')+' 级　'+sign(v.low)+(v.low===v.high?'':' 至 '+sign(v.high))+'</p>').join('');
+   return `<details class="jointPick"><summary><span>${escape(title(x))}　${escape(cost)}</span> <b class="${x.outcome}">固定等级 ${tags[x.outcome]} · ${score}</b>${x.needsCheck?'　待核':''}</summary>
     ${m?'<p class="staffGain">其他装备相同，再花 '+m.price+' '+coinNames[m.currency]+' 换杖，指数变化 '+sign(m.low)+(m.low===m.high?'':' 至 '+sign(m.high))+'。'+(!m.levelComparable?'节杖技能等级差异未计入。':'')+'</p>':''}
+    ${byLevel}
     <p>试算总抗　火 / 冰 / 电 / 混　${join(['fire','ice','light','chaos'].map(k=>x.after[k]))}%，元素上限 ${join(x.caps)}%。额外地图惩罚下缺 ${join(x.stress||['待核'])}。</p>
     <p>固定生命词缀净变化 ${x.loss.life||0}，装备护盾净变化 ${x.loss.es||0}。${x.lifeAfter?'实测生命 '+x.lifeAfter+'。':''}</p>
     <ol>${x.sequence.map(v=>'<li>'+escape(slot(v.slot))+'　力敏智 '+join([v.str,v.dex,v.int])+(v.squireStr==null?'':'，卸杖力量 '+v.squireStr)+'</li>').join('')}</ol>

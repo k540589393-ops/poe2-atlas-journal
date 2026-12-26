@@ -327,3 +327,11 @@
 新版试算的 `audit28.attributes` 和顾问证据的 `模拟环境.本体属性` 提供 `before`、`after`、`split`、`hasPair` 及 `scope`。原合并值为 `raw`，当前假设下的本体需求为 `owner`，各属性的最高来源在 `sources`。`gems` 单独重放本体主动宝石、触发的子技能与全部辅助宝石，防止高需求的旧装备遮住技能。`supports` 为已核实的辅助总需求。缺少该字段时不能假设门槛为零。
 
 `split` 成立时保留两颗侍从攻击的需求与侍从已知敏智小计，结果是有条件的归属假设。`hasPair` 成立而 `split` 不成立时先核对归属，不要直接建议买属性。侍从组禁用本体 DPS。实战记录中的 `actions` 摘要只统计编号出手、已确认空挥、待核出手和命中，不推算伤害。
+
+## 侍从换杖的等级对照
+
+`squire_review`、`build_context` 和 `compare_kits` 的 `squire.staff.observed` 与 `squire.staff.candidates[i].observed` 可分别传 `{"whirling":24,"bell":21}`，任一项可省，范围 1 至 40。只传玩家已知的有效等级，不能将推测值填入。每份读数仅对应同一对象内的节杖文字。
+
+- `basis.rows` 列出每段武器基数，顺序由 `strike`、`impact`、`wave` 表示旋风击、落钟、震波。`secondsPerUse` 是仅用武器攻速的旋风击动作时间，`bellAnimationSeconds` 是不含连击、冷却和帧取整的放置动作时间。
+- `comparison.rows` 中 `fixed` 固定分享等级，`extra` 假设分享未含节杖，`included` 假设分享已含原杖，`observed` 只比较两侧实填的同一种技能。`gains` 为每段基数变化，`index` 为对应等级下的旋风击指数变化，`replay` 为相同已知击中次数下的基数变化。三者均以百分比表示，不能相加。`uncertain` 表示有假设会改变指数的升降判断。
+- 联合试穿的 `samples[].levels` 为不同等级情景下整套的旋风击指数变化。主排序固定等级。对照假设有冲突时先核实对应等级。单次平均伤害由 `averageDamage` 单独提供，`dps` 未覆盖时不得反推。
