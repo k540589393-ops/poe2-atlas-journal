@@ -7,6 +7,7 @@ const {passiveFacts}=require('./squire-passives.cjs');
 const {foundation}=require('./loadout.cjs');
 const {requirements}=require('./transition-core.js');
 const sim=require('./simulation.cjs');
+const {squireAttributes}=require('./squire-attributes.cjs');
 const guide='https://docs.qq.com/doc/DWlVoeVNLa09UcFln';
 const elements=['fire','ice','light'],rings=['Ring','Ring2'];
 const expected=['旋风击','风雷钟','元素军械 II','沃拉娜的围城','狂噬 II'];
@@ -50,7 +51,7 @@ function staticCaps(p,set,jewels){
   const hand=/^(?:Weapon|Offhand)(2?)$/.exec(g.slot);
   if(g.slot==='Flask'||g.slot===copySlot(p)||hand&&(hand[1]||'1')!==set)continue;
   for(const line of g.mods){
-   const clean=line.replace(/\s/g,'').replace(/\((?:rune|implicit|desecrated)\)$/,'');
+   const clean=line.normalize('NFKC').replace(/\s/g,'').replace(/−/g,'-').replace(/\((?:rune|implicit|desecrated|crafted|enchant|fractured)\)$/i,'');
    const m=/^(火焰|冰霜|闪电|(?:所有|全部|全)?元素)抗性上限([+-]?\d+)%$/.exec(clean.replace(/^([+-]?\d+)%(.+)$/,'$2$1%'));
    if(m)for(const [i,element] of ['火焰','冰霜','闪电'].entries())if(m[1]===element||m[1].endsWith('元素'))caps[i]+=Number(m[2])*copies(p,g.slot)
   }
@@ -59,6 +60,7 @@ function staticCaps(p,set,jewels){
 }
 function setup(p,input={}){
  const s=strategy(p,input.strategy),x=input.squire||{},environment=sim.options(x.environment);
+ check(x.quality==null||Number.isInteger(x.quality)&&x.quality>=0&&x.quality<=100,'请核对召唤侍从本身的普通品质。');
  const staffs=p.gear.filter(g=>/^Weapon2?$/.test(g.slot)&&/权杖|短杖/.test(g.kind||g.base));
  const set=['1','2'].includes(s.weaponSet)?s.weaponSet:staffs.length===1?(staffs[0].slot==='Weapon'?'1':'2'):'auto';
  const owner=set==='2'?'Weapon2':set==='1'?'Weapon':'';
@@ -72,6 +74,7 @@ function setup(p,input={}){
  const raw=p.res.slice(0,3);
  const triple=(v,a,b)=>{if(v==null)return null;check(asTriple(v,a,b),'请按火、冰、电顺序完整填写三项整数。');return v};
  const map=triple(x.map,-200,2000),neutral=triple(x.neutral,-200,2000);
+ check(!(x.disableFlags&&map&&!neutral),'已关闭战旗，不能沿用有旗总抗。请填写未计旗帜的独立基线。');
  const basis=foundation(p,set),tree=passiveFacts(p,set),leader=tree.inspiringLeader;
  basis.ledger=sources(p,basis,tree,set);
  const rates={str:tree.allAttributes+(basis.jewels.strengthPct||0),dex:tree.allAttributes,int:tree.allAttributes};
@@ -87,6 +90,9 @@ function setup(p,input={}){
  const fromShare=baseline===map&&x.mapFromShare===true;
  const source=baseline===map?(fromShare?'分享值 · 已含常驻战旗':'异界实测 · 常驻战旗'):baseline===projected?'未计旗帜基线 + 常驻战旗估算':baseline===neutral?'未计旗帜基线':'WeGame 分享 · 状态未校准';
  const extraMax=permanent?Math.floor(b?.effects?.maxEleRes||0):0;
+ const prediction=estimate&&neutral?neutral.map(n=>n+b.floorPerBannerTotal):null;
+ const observed=permanent&&map&&!fromShare?map:null;
+ const calibration={prediction,observed,delta:observed&&prediction?observed.map((n,i)=>n-prediction[i]):null};
  const baseMax=staticCaps(p,set,basis.jewels);
  const explicitCaps=triple(x.caps,75,90);
  const caps=(!x.disableFlags&&explicitCaps)||baseMax.map(n=>Math.min(90,75+extraMax+n));
@@ -97,6 +103,7 @@ function setup(p,input={}){
  });
  const skills=links(skill,expected),flags=links(banner,banners);
  const notes=[];
+ if(calibration.delta?.some(Boolean))notes.push('战旗估算与常驻实测有偏差。本次沿用实测总抗，不把偏差移用到新光环或关旗场景。');
  if(basis.ledger.purity.length)notes.push('权杖的净化光环单独列出，未在面板上重复加抗。更换时需确认新权杖保留的净化技能及等级。');
  if(tree.reducedRequirements)notes.push('已点装备和技能宝石属性需求降低 '+tree.reducedRequirements+'%。分享需求可能已折算，校验保留原值，临界差额需复核。');
  if(projected&&neutral.every((v,i)=>v===caps[i]))notes.push('基线三项恰好等于估算上限。分享值可能已截断，试算余量不能直接用作可拆抗性。');
@@ -117,21 +124,29 @@ function setup(p,input={}){
  const grants=p.skills.filter(g=>g.grantedBy&&p.gear.some(it=>it.slot===g.grantedBy&&it.grants?.includes(g.name))).map(g=>g.name);
  if(grants.length)notes.push('装备自带技能另列 '+grants.join('、')+'。未据宝石需求判定已开启，换装备前复核来源。');
  return {set,owner,copy:copy||null,locked:[...locked],s:{...s,weaponSet:set},rates,weaponFound:!!chosen,skills,flags,grants,notes,leader,gemFan:tree.gemEnthusiast,basis,tree,baseMax,
+  companion:squireAttributes(p,tree,p,x.quality),
+  calibration,
   resist:{raw,map:x.disableFlags?null:map,neutral,projected,baseline,caps,source,permanent,extraMax,confirmed:baseline===map&&!fromShare,capConfirmed:!!explicitCaps&&!x.disableFlags,chaos:p.res[3]},
   environment,parameters:{weapon:x.weapon,maligaro:x.maligaro,gloveCrit:x.gloveCrit,recentSkills:environment.recent}}
 }
-function totals(p,c,items=[]){
- const lines=[];
+function totals(p,c,items=[],cache){
+ const total=modsFromLines([]);
  for(const slot of ['Helm','BodyArmour','Boots','Gloves','Amulet','Belt',...rings,c.owner,c.set==='2'?'Offhand2':c.set==='1'?'Offhand':'']){
   if(!slot||slot===c.copy)continue;
   const g=items.find(i=>i.slot===slot)||p.gear.find(i=>i.slot===slot);
-  if(g)for(let n=0;n<copies(p,slot);n++)lines.push(...g.mods)
+  if(!g)continue;
+  const part=cache?.get(g.mods)||modsFromLines(g.mods);
+  cache?.set(g.mods,part);
+  for(let n=0;n<copies(p,slot);n++)for(const key in total){
+   if(key==='ignored')total.ignored.push(...part.ignored);
+   else total[key]+=part[key]
+  }
  }
- return modsFromLines(lines)
+ return total
 }
 const offenseKeys=['minionDamage','minionSpeed','minionCrit','allyDamage','allySpeed','allyCrit','allyFlat'];
-function compare(p,c,items,next=c){
- const before=totals(p,c),after=totals(p,c,items);
+function compare(p,c,items,next=c,cache){
+ const before=cache?.before||totals(p,c),after=totals(p,c,items,cache?.lines);
  const delta=Object.fromEntries(offenseKeys.map(k=>[k,after[k]-before[k]]));
  const combine=(terms,tree)=>Object.fromEntries(Object.entries(terms).map(([k,v])=>[k,k==='ignored'?v:v+(tree.mods?.[k]||0)]));
  const banner=x=>x.resist.permanent&&x.tree.banner?.allies?x.tree.banner.effects:{};
@@ -144,6 +159,12 @@ function compare(p,c,items,next=c){
 // measured bonuses stay measured. A new aura setup invalidates the old reading.
 function trialState(p,c,items){
  if(!items.length)return c;
+ // Normal ring, belt and armour swaps cannot change the passive graph.
+ // Rebuild on both loss and gain of any source consumed by passiveFacts.
+ const changedSlots=new Set(items.map(i=>i.slot));
+ const relevant=g=>changedSlots.has(g.slot)&&(g.slot===c.owner||g.slot==='Amulet'||g.slot==='BodyArmour'||
+  g.name==='卡兰德之触'||g.mods.some(m=>/光环|在场范围|Aura|映射另一枚戒指|抗性\s*上限|配置|Allocates/.test(m)));
+ if(!p.gear.some(relevant)&&!items.some(relevant)&&!c.basis.ledger.purity.some(g=>changedSlots.has(g.slot)))return c;
  const next={...p,gear:p.gear.filter(g=>!items.some(i=>i.slot===g.slot)).concat(items.map(i=>({slot:i.slot,mods:i.mods,name:i.name||'',kind:i.slot===c.owner?'权杖':'',runes:[]})))};
  const tree=passiveFacts(next,c.set),baseMax=staticCaps(next,c.set,c.basis.jewels);
  const changed=tree.banner?.multiplier!==c.tree.banner?.multiplier;
@@ -173,11 +194,20 @@ function balance(resist,net=[0,0,0]){
  return {...resist,total,gap,excess:total.map((n,i)=>n-caps[i]),mapAfter:map&&sum(map,net),
   neutralAfter:neutral&&sum(neutral,net),projectionAfter:projected&&sum(projected,net)}
 }
+// Treat projected banner bonuses as a scenario only. Never finance a sale
+// with estimated overcap. Protect both old caps and unmodified map totals.
+function resistanceRisk(before,after){
+ const capLoss=before.caps.map((v,i)=>Math.max(0,v-after.caps[i]));
+ const independent=after.confirmed?after.total:after.neutralAfter||after.total;
+ const unverified=independent.map((n,i)=>!after.confirmed&&n<(after.neutral?.[i]??before.baseline[i])?
+  Math.max(0,after.caps[i]-n):0);
+ return {capLoss,unverified}
+}
 function facts(p,c){
  const {ignored,...terms}=totals(p,c);
  const scenario=sim.simulate(c,balance(c.resist),compare(p,c,[]),p);
  return {参考:'原攻略第三部分 · 旋风击骑士侍从。主攻及风雷钟由侍从使用，本体权杖的友军攻击词缀与在场范围生效条件分开核对。',
-  环境试算:scenario,
+  环境试算:scenario,侍从属性:c.companion,现装战旗校准:c.calibration,
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
   天赋与涂油:c.tree,珠宝:c.basis.jewels,精魂基础值:c.basis.spirit,来源核对:c.basis.ledger,已识别辅助颜色:c.basis.counts,固定属性净变化增幅百分比:c.rates,
@@ -228,9 +258,13 @@ function report(p,input={}){
   for(const key in available)if(req[key]>available[key])unmet.push({item:item.slot,key,missing:req[key]-available[key]})
  }
  const simulation=sim.simulate(next,resistance,output,attrs,trial);
- if(next.tree.sturdyAlly&&trial.length)next.tree.companionStrength=attrs.str;
+ const risk=resistanceRisk(c.resist,resistance);
+ if(risk.capLoss.some(Boolean))simulation.cautions.push('火、冰、电抗性上限分别损失 '+risk.capLoss.join(' / ')+'。即使面板显示满抗，也会承受更多对应伤害。');
+ if(risk.unverified.some(Boolean))simulation.cautions.push('减抗方案依赖未实测的余量，已排除自动推荐。');
+ const companion=squireAttributes(p,next.tree,attrs,input.squire?.quality);
+ if(next.tree.sturdyAlly&&trial.length)next.tree={...next.tree,companionStrength:attrs.str};
  const queries=searches(p,c,limits,{includeStaff:input.includeStaff===true,league:input.league}).map(({query,...v})=>v);
  return {guide,set:c.set,copy:c.copy,locked:c.locked,skills:c.skills,flags:c.flags,leader:c.leader,notes:c.notes,gemFan:c.gemFan,queries,basis:c.basis,tree:next.tree,rates:c.rates,
-  trial:[...used],resistance,net,attrs,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
+  trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }
-module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes};
+module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes,resistanceRisk};

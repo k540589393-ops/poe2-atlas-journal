@@ -127,3 +127,11 @@ node --test test/squire-market.test.cjs test/squire-passives.test.cjs test/squir
 REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [poe-dat-viewer](https://github.com/SnosMe/poe-dat-viewer) 的 pathofexile-dat 16.1.1 与 pathofexile-dat-schema 8.0.0（MIT），配合本机单独安装的 ooz-wasm 2.0.0（GPL-3.0-or-later）。[离线工具与锁定版本](../tools/verify-client/README.md)对表定义摘要和行宽做检查。未将游戏文件、原表或解压依赖打入分发包。
 
 已对照国服 1.0 系列的 PassiveSkills、Stats、ActiveSkills、GrantedEffectStatSets 和 GrantedEffectStatSetsPerLevel。校验 34 个剧情标记与分支、三旗、不灭传承、三种净化、旋风击基础倍率、召唤侍从基础属性。另在开发机上对照 PoB2 v0.26.0 的 act_int.lua，1 至 40 级旋风击倍率一致。国服未命名列为 1500，按 PoB2 额外攻击时间 1.5 秒建模，不能只凭未命名列推定语义。静态数据不能证明服务器取整、叠加次序、实际命中次数或总伤害。后续更新应在本地重跑校验。
+
+## 整套验证与国服侍从 · 1.6.0-alpha.12
+
+沿用上节固定的客户端数据读取工具和已有的 PoB2、Exiled Exchange 2 适配。新增核验依据为国服技能描述、隐式标记及普通品质表，见[复核步骤](../tools/verify-client/README.md)。国服客户端文件保留在本机。REA 没有提供可执行的游戏环境或服务器战斗逻辑。
+
+同时评估 [poe2-forge 固定快照](https://github.com/cboyd421-max/poe2-forge/tree/bb3c1ee36116a672f1e59f44c53bfb49cdf5633b)。该版本的装备预览没有覆盖国服多币种预算、完整多部位试穿与武器组校验。仓库 API 未标明许可，未引入代码。沿用手记的 `trade-live.verify` 和市集面板核验。`kit-lab.cjs` 负责分批枚举、多阶段快照校验与首个失败原因统计。`kit-frontier.cjs` 在预算和攻防等不同量纲中取有限个代表，不使用跨币种加权总分。
+
+回归入口为 `node --test test/kit*.test.cjs test/squire*.test.cjs test/stock*.test.cjs test/mcp.test.cjs`。合成数据验证预算、模型返回编号、回退、重放、抗性、站位和多件联查。线上货源、实际卖家行为、站位分布与侍从总伤需要分别验证。

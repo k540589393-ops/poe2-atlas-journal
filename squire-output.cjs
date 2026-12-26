@@ -117,4 +117,50 @@ function compareSquireOutput(request){
  return {ok:true,dps:null,inside,outside,presenceOnly,bannerOnly,limits,ignored:{before:before.ignored||[],after:after.ignored||[]},
   inputs:{weapon:{dps:w.dps,aps:w.aps,crit:w.crit},base,gloveCrit,recentSkills,critMultiplier:3.5,skillTimeAdded:1.5}}
 }
-module.exports={compareSquireOutput,modsFromLines};
+// The four mutually exclusive states use a common same-weapon reference.
+// Use the reported indices (four decimal places) for both the range and
+// the blend so that the result also reproduces from a saved JSON contrast.
+const positions=['inside','presenceOnly','bannerOnly','outside'];
+function coverage(estimate,weights){
+ let shares=null;
+ if(weights!=null){
+  if(!Array.isArray(weights)||weights.length!==4||!positions.every((_,i)=>
+   Object.hasOwn(weights,i)&&Number.isInteger(weights[i])&&valid(weights[i],0,100))||
+   weights.reduce((a,b)=>a+b,0)!==100){
+   const message='请按双重覆盖、仅在场、仅战旗、均未覆盖的顺序填写四个 0 至 100 的整数百分比，合计须为 100%。';
+   throw Object.assign(Error(message),{publicMessage:message})
+  }
+  shares=weights.slice()
+ }
+ const result={ok:false,minPct:null,maxPct:null,weightedPct:null,before:null,after:null,weights:shares,reason:null};
+ if(estimate?.ok!==true){
+  const hint=estimate?.limits?.[0];
+  result.reason=typeof hint==='string'&&hint?hint:'缺少同一把侍从节杖的换装前后攻击指数。';
+  return result
+ }
+ // Sum integer units of 0.0001 index-points times whole percentages. Retain
+ // all six places in the final indices and round only the displayed gain.
+ const units=value=>Number.isFinite(value)&&value>0?Math.round(value*1e4):0;
+ const gain=(a,b)=>round(damage.compare({total:a,peak:a},{total:b,peak:b}).changePct)||0;
+ const changes=[];
+ let before=0,after=0;
+ for(const [i,key] of positions.entries()){
+  const scene=estimate[key],a=units(scene?.before?.index),b=units(scene?.after?.index);
+  if(!Number.isSafeInteger(a*100)||!Number.isSafeInteger(b*100)||!a||!b){
+   result.reason='四种站位的攻击指数不完整、非正或超出可用精度，无法对照覆盖率。';
+   return result
+  }
+  changes.push(gain(a,b));
+  if(shares){before+=a*shares[i];after+=b*shares[i]}
+ }
+ result.ok=true;
+ result.minPct=Math.min(...changes);
+ result.maxPct=Math.max(...changes);
+ if(shares){
+  result.before=before/1e6;
+  result.after=after/1e6;
+  result.weightedPct=gain(before,after)
+ }
+ return result
+}
+module.exports={compareSquireOutput,modsFromLines,coverage};

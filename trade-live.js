@@ -138,7 +138,11 @@ function bindOffers(query,buttonId='#readOffers',boxId='#latestOffers'){
 }
 function showCombination(d,league){
  const esc=cleanText;
- const output=`<p><b>${esc(d.decision)}</b></p><small>本轮可用候选 ${d.count} 条　${(d.absent||[]).map(k=>slots[k]+'未找到合规样本').join('、')}</small>`;
+ const lab=d.lab;
+ const output=`<p><b>${esc(d.decision)}</b></p><small>本轮可用候选 ${d.count} 条　${(d.absent||[]).map(k=>slots[k]+'未找到合规样本').join('、')}</small>`+
+  (lab?'<details><summary>整套试算 '+lab.total+' 套，符合已核验条件 '+lab.passed+' 套，交给 AI 比较 '+lab.shown+' 套</summary><p>'+
+   (Object.entries(lab.rejected).map(([name,n])=>esc(name)+' '+n+' 套').join('　')||'没有触发拦截。')+
+   '</p><small>每套只统计首个拦截原因。最多选 18 套比较预算、属性、输出与生存。仅覆盖本轮挂单样本。</small></details>':'');
  if(!d.items?.length)return output+'<p>'+esc(d.risks)+'</p>';
  const misses=Object.entries(d.missing).map(([k,n])=>tradeNames[k]+'差 '+n).join(' · ');
  const changes=Object.entries(d.loss).filter(([,n])=>n).map(([k,n])=>tradeNames[k]+' '+(n>0?'+':'')+n).join(' · ');

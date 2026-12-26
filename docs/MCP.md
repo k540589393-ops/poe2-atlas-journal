@@ -38,6 +38,8 @@
 | 工具 | 输入要点 | 结果与限制 |
 | --- | --- | --- |
 | `build_context` | `profile` 必填，可附 `strategy`、`targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
+| `squire_review` | 骑士档案和可选的 `squire`、`trial` | 查看侍从属性、战旗校准、同杖攻击指数和地图承伤假设。 |
+| `compare_kits` | `profile`、`wallet` 和 `items`，可附同一份 `squire` | 枚举两件或三件组合，列出拦截原因，返回至多 18 套。输入示例见下文。 |
 | `passive_route` | 用 `query` 查关键词或 `targetId` 指定天赋。计算路径需要已同步的 `profile: "local"` 或手填职业和节点 | 返回候选及新增节点路径。候选超过一个时先选定目标。没有已点数据或同步失败时不规划加点。 |
 | `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。已收录机制时，facts.parts 给出每段词条，values.damagePct 是表列攻击倍率。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
 | `pob_minions` | 查询 `query` 输入英文名、变体、动作或「混沌狂热者」，可选 `offset` | 从本机 PoB2 读取有动作数据的灵体，每次最多 12 个。名称不能唯一确认变体。 |
@@ -192,3 +194,24 @@
 - `basis.ledger` 解释现装固定来源，`tree.campaign` 标记剧情分支。已体现在面板中的词缀不再累加。
 - `simulation.stages` 仅结算抗性层。`penalty` 和 `maxPenalty` 为这次场景额外减少的百分点，作用于三种元素。`hit` 为每种单元素伤害。`recent` 是最近八秒的不同技能数，范围 0 到 2。`whirling` 为旋风击试算等级，填 0 沿用原技能。
 - `simulation.attack` 比较四种覆盖场景。需要提供侍从武器与手套条件，缺数据时保留空数组。`unmet` 列出已知属性需求差额。各项输入与限制见[骑士计算说明](SQUIRE-OUTPUT.md)。
+
+## 整套试算与多次比较
+
+`compare_kits` 接受当前流派的两个或三个部位，可混用三种币种。以下是可运行的合成样例，仅演示预算与属性校验。
+
+```json
+{
+  "profile": "demo",
+  "wallet": {"chaos": 2, "exalted": 4},
+  "items": [
+    {"slot":"Belt","currency":"chaos","price":1,"mods":["冰霜抗性 +25%","+80 生命上限"]},
+    {"slot":"Belt","currency":"exalted","price":3,"mods":["冰霜抗性 +23%","闪电抗性 +15%"]},
+    {"slot":"Gloves","currency":"chaos","price":2,"mods":["所有元素抗性 +15%","火焰抗性 +20%"]}
+  ]
+}
+```
+
+- 结果 `summary` 共两套，一套超混沌石预算。`samples[0].ids` 为 `[1,2]`，指向原数组下标，`order` 是可行的逐件替换顺序。`missing` 表示目标差额。`loss` 和 `offense` 是带符号的变化量，正值为增加。
+- 手填候选应包括完整词缀 `mods`、物品面板 `props` 和需求 `req`，缺失项无法核实。左右戒出现同一物品时传相同整数 `ref`，防止把一件物品同时穿在两只手上。每部位最多 24 件，最多返回 18 套。主武器的报价面板需使用网页联查复核。
+- 已授权的 `local` 档案和手填角色可传与 `squire_review` 相同的 `squire`。`quality` 是召唤侍从本身的普通品质。`environment.weights` 可填四个整数百分比，依次是同时在场和有战旗、仅在场、仅战旗、两者都无，合计 100。留空仅比较变化区间。
+- 每次从同一角色快照重算，修改一个假设再比较差异。不得用手填候选证明库存、卖家报价或实战总伤。没有可行组合时，先按 `summary.rejected` 中的首个拦截原因调整输入。若工具返回 `error`，应先更正参数。不会发起交易。

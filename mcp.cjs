@@ -47,6 +47,9 @@ const passivePlan=obj({available:num(150),nodes:list(obj({id:nodeId,attribute:ch
 const knownMinions=new Set();
 const trialItem=obj({slot:choice(...Object.keys(require('./pob-gear.cjs').slots)),base:text(80,1),name:text(70),quality:num(100),ilvl:num(100,1),rarity:num(3),corrupted:{type:'boolean'},
  ...each(['implicitMods','explicitMods','runeMods','enchantMods','fracturedMods','craftedMods','desecratedMods','mutatedMods'],list(text(160,1),24))},['slot','base']);
+const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),
+    environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
+    weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
  {name:'pob_supports',description:'读取指定 PoB2 技能组现有辅助与可替换的普通辅助。灵体须先确定 minion.id 和 action。可按中英文名称或家族检索，offset 分页。用 index、原英文名和候选英文名交给 pob_compare 复核。',
   inputSchema:obj({code:pobCode,group:num(100,1),weaponSet:num(2,1),minion,query:text(95),offset:num(1000)},['code'])},
@@ -58,12 +61,15 @@ const tools=[
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling。可按同档案反复调用，结果不改变角色。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。可按同档案反复调用，结果不改变角色。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
-   squire:obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},
-    environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40)},[]),
-    weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]),
+   squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
+ {name:'compare_kits',description:'只读批量试穿。提供两个或三个非主武器部位的完整候选属性及独立币种预算，每部位最多 24 件。重复物品跨戒位需用相同整数 ref。ids 自 0 开始，结果为假设，未查价或购买。可更换候选或调整 squire 的环境参数重跑。仅比较现有 BD。',
+  inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,strategy,squire,
+   points:obj(each(['str','dex','int'],num(30,-30)),[]),wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
+   items:list(obj({slot:choice(...Object.keys(lookup.cats)),ref:num(99999),req:text(300),props:text(260),mods:list(text(300,1),40,1),
+    price:num(99999,0.001,'number'),currency:choice('chaos','divine','exalted')},['slot','price','currency','mods']),72,2)},['profile','items','wallet'])},
  {name:'gem_lookup',description:'用国服中文名称查本地 PoE2DB 技能或辅助。已收录的机制按分段返回，未收录的等级数据返回 null。',
   inputSchema:obj({name:text(100,1),level:num(100,1)},['name'])},
  {name:'compare_dps',description:'同一伤害来源的持续 DPS。每套填单位数 units、有效输出时间 uptime（0–100）和单单位 dps，或平均命中 hit 及每秒有效命中 rate。缺数据先询问玩家。',
@@ -136,10 +142,14 @@ function localProfile(id){
   return JSON.parse(fs.readFileSync(file,'utf8')).profile
  }catch{throw new Invalid('授权档案不可用，请核对本地同步状态。')}
 }
-function buildContext(a,id){
+function preparedProfile(a,id){
  const p=typeof a.profile==='string'?validate(a.profile==='demo'?demo():localProfile(id),profile,'profile'):a.profile;
  p.gear=p.gear.map(g=>({kind:'',name:'',base:'',props:'',req:'',runes:[],...g}));
  p.skills=p.skills.map(s=>({req:'',...s,level:String(s.level)}));
+ return p
+}
+function buildContext(a,id){
+ const p=preparedProfile(a,id);
  const {targets,answers,road,lesson,points,guide,strategy}=a;
  let dps;
  if(a.dps){
@@ -226,6 +236,12 @@ function execute(tool,args,id){
    const {equipment,...data}=validate(args,tool.inputSchema,tool.name);
    return require('./pob.cjs').compare(data,undefined,null,null,equipment?{items:equipment}:null)
     .catch(e=>({error:e.publicMessage||'PoB2 计算未完成。'}))
+  }
+  if(tool.name==='compare_kits'){
+   const input=validate(args,tool.inputSchema,tool.name);
+   if(input.strategy?.mode&&input.strategy.mode!=='improve')throw new Invalid('整套试穿只比较当前流派。');
+   return require('./trade-live.cjs').compareKits(preparedProfile(input,id),input)
+    .catch(e=>({error:e.publicMessage||'请检查试穿候选和角色资料。'}))
   }
   return handlers[tool.name](validate(args,tool.inputSchema,tool.name),id)
  }catch(e){return {error:e instanceof Invalid?e.message:'计算失败，请确认输入和本地资料版本。'}}

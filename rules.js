@@ -89,13 +89,16 @@ function gemGoal(p=P){
  const next=levels[target+1];
  return {target,lvl,int,current,ready,gap:Math.max(0,int-p.int),next}
 }
+function grantsSkill(g,s){
+ return !!s.grantedBy&&g.slot===s.grantedBy&&g.grants?.includes(s.name)
+}
 function activeRequirements(){
  const group=weaponGroup(P);
  const {requirements}=typeof module!=='undefined'?require('./transition-core.js'):transitionCore;
  // In auto mode, keep enough of each attribute to switch between both sets.
  const gear=P.gear.filter(g=>group==='auto'||!groupOf(g)||groupOf(g)===group);
  return [...gear.map(g=>({slot:g.slot,name:g.name||g.base,req:requirements(g.req)})),
-  ...P.skills.filter(s=>!s.grantedBy||!P.gear.some(g=>g.slot===s.grantedBy&&g.grants?.includes(s.name))).map(s=>({slot:null,name:s.name,req:requirements(s.req)})),
+  ...P.skills.filter(s=>!P.gear.some(g=>grantsSkill(g,s))).map(s=>({slot:null,name:s.name,req:requirements(s.req)})),
   ...P.skills.flatMap(s=>s.name==='不灭传承'?(s.linked||[]).filter(g=>g.support===false).map(g=>({slot:null,name:g.name,req:requirements(g.req)})):[])];
 }
 function buildNeeds(){
@@ -232,11 +235,39 @@ const ATTRIBUTES_INFO = [
 ];
 const resistanceGroups=RESISTANCES_INFO.map(x=>[...x.elements.map(k=>({fire:'fire',cold:'ice',lightning:'light'})[k]),...(x.chaos?['chaos']:[])]);
 const attrGroups=ATTRIBUTES_INFO.map(x=>x.attributes);
+const statText=line=>line.normalize('NFKC').replace(/−/g,'-').replace(/\s/g,'').replace(/\((?:implicit|rune|desecrated|fractured|crafted|explicit|enchant|mutated|augmented)\)$/i,'');
+// These effects change the resistance rules themselves. A flat delta cannot
+// establish a safe result for either adding or removing such an item.
+function unsafeReplacement(g){
+ for(const line of g?.mods||[]){
+  if(typeof line!=='string')continue;
+  const t=statText(line);
+  if(/^(?:(?:你的)?(?:所有属性|全属性|力量|敏捷|智慧|属性)(?:提高|降低)\d+%|[+-]?\d+%(?:所有属性|全属性|力量|敏捷|智慧)|(?:装备|物品|技能宝石)的?属性需求(?:降低|提高)\d+%)$/.test(t))
+   return '改变属性倍率或需求，需手动核对';
+  if(!line.includes('抗性'))continue;
+  if(/^(?:你)?(?:没有|不具有|不拥有)(?:所有|全部)?(?:元素|火焰|冰霜|闪电|混沌)?抗性$/.test(t)||
+     /^(?:你的)?(?:所有|全部)?(?:元素|火焰|冰霜|闪电|混沌)?抗性(?:归零|(?:固定为|视为|为)0%?|不生效|无效|不对承受的.*伤害生效)$/.test(t)||
+     /^(?:(?:你|玩家)的)?(?:所有|全部)?(?:元素|火焰|冰霜|闪电|混沌)?抗性上限(?:固定)?为[+-]?\d+%$/.test(t))
+   return '改变抗性机制，需手动核对'
+ }
+ return ''
+}
 function rollStats(m,out,v){
- const res=m.includes('抗性')&&!/抗性上限|最大.*抗性|穿透|暴露|宠物|敌人|诅咒/.test(m);
+ const res=m.includes('抗性');
+ if(res){
+  // Only a complete unconditional roll counts. A resistance mentioned in
+  // low-life, per-item or Abyssal Wasting text is not a permanent bonus.
+  const t=statText(m);
+  const start=/^([+-]?\d+(?:\.\d+)?)%(.+)$/.exec(t);
+  const end=/^(.+?)(提高|增加|降低|减少)?([+-]?\d+(?:\.\d+)?)%$/.exec(t);
+  if(!start&&!end)return;
+  m=start?start[2]:end[1];
+  if(!/^(?:所有|全部|全|(?:所有|全部|全)?元素|(?:火焰|冰霜|闪电|混沌)(?:[与和、及](?:火焰|冰霜|闪电|混沌))*)抗性$/.test(m))return;
+  v=start?Number(start[1]):/降低|减少/.test(end[2])?-Math.abs(Number(end[3])):Number(end[3])
+ }
  if(!res&&(/%|需求|每有/.test(m)))return;
  const keys=res?['fire','ice','light','chaos']:['str','dex','int'];
- const affected=res?(/所有抗性|全部抗性/.test(m)?keys:/所有元素抗性|全元素抗性/.test(m)?keys.slice(0,3):keys.filter((k,i)=>m.includes(resNames[i]))):
+ const affected=res?(/所有抗性|全部抗性|全抗性/.test(m)?keys:m.includes('元素抗性')?keys.slice(0,3):keys.filter((k,i)=>m.includes(resNames[i]))):
   (/全属性|所有属性/.test(m)?keys:keys.filter((k,i)=>m.includes(['力量','敏捷','智慧'][i])));
  const source=(res?resistanceGroups:attrGroups).find(g=>g.length===affected.length&&g.every(k=>affected.includes(k)));
  for(const k of source||affected)out[k]+=v
@@ -268,6 +299,9 @@ function marketGear(){
 }
 function protect(g){
  if(g.empty)return '';
+ if(P.skills?.some(s=>grantsSkill(g,s)))return '装备授予技能';
+ const unsafe=unsafeReplacement(g);
+ if(unsafe)return unsafe;
  if(['法师之血','卡兰德之触','斯瓦林','溃灭之阵','圣洁君临'].includes(g.name)||g.mods?.some(m=>/映射另一枚戒指|配置\s*庞大侍从/.test(m)))return '流派机制';
  if(g.slot==='Offhand'&&!/法器|盾牌|轻盾|箭袋/.test(g.kind||g.props||''))return '非防具副手';
  if(/永恒紧缩之戒/.test(g.name)||g.mods?.some(m=>/在场的友军|附近的友军|友方.*额外|获得等同于.*额外.*伤害|伤害转换|伤害转化为/.test(m)))return '流派机制';
@@ -326,6 +360,6 @@ function upgradePlan(){
  return {picks,goals,gaps}
 }
 
-return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,activeRequirements,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear,protect}
+return {db,setDB,gemFacts,lookupGem,dbInput,supportStats,dataPoB,levels,tradeNames,cats,rkeys,vocation,gemGoal,buildNeeds,activeRequirements,coreLinks,skillGap,linkText,gemHint,hintFor,actions,itemValues,upgradePlan,marketGear,protect,unsafeReplacement}
 }
 if(typeof module!=="undefined")module.exports=createRules;

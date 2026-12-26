@@ -240,7 +240,7 @@ test('AI 和多件联查共享骑士环境、门槛及属性取整，无旧单�
  assert.equal(d.旋风击侍从.环境试算.stages[0].effective[1],79);
  const ctx=t.context(p,input);
  const qs=t.buildQueries(ctx,{searches:[{slot:'Ring',key:'life',min:20},{slot:'Belt',key:'life',min:20}]});
- const pool=t.candidates(ctx,qs,qs.map((q,i)=>({queryId:'mock',items:[{id:'synthetic_'+i,currency:'divine',price:1,mods:i?[...belt.mods,'+4 力量','+2 敏捷']:[...ring.mods,'+5 力量','混沌抗性 +5%']}]})));
+ const pool=t.candidates(ctx,qs,qs.map((q,i)=>({queryId:'mock',items:[{id:'synthetic_'+i,currency:'divine',price:1,mods:i?[...belt.mods,'+4 力量','+2 敏捷']:[...ring.mods,'+5 力量','混沌抗性 +5%','冰霜抗性上限 +1%']}]})));
  const result=t.verify(ctx,qs,pool,{decision:'合成测试',choices:[{id:0},{id:1}]});
  assert.equal(result.after.str,p.str+Math.floor(19*1.07));assert.deepEqual(result.sequence.at(-1).str,result.after.str);
  assert.equal(result.squire.simulation.stages[0].id,'current');assert.equal(result.sequence[0].slot,'Belt');
@@ -258,4 +258,62 @@ test('骑士 MCP 与网页同快照重放，任务分支按编号校验，隐藏
  assert.equal(data.tree.campaign.sum.flaskMana,30);
  assert.doesNotMatch(JSON.stringify(data),/private-knight|private-link/);
  assert.ok(callTool('squire_review',{profile:p,squire:{environment:{recent:3}}}).error)
+});
+
+test('实测抗性保护旧上限，未实测时不把旗帜估算当作可卸下的溢出，MCP 与网页复用同一口径',async()=>{
+ const p={...require('../demo.js')(),...knight(),role:'Knight'};
+ p.skills.forEach(g=>g.count=g.linked.length);
+ const price={price:1,currency:'chaos'};
+ const from=slot=>({...price,slot,mods:p.gear.find(g=>g.slot===slot).mods});
+ const keep=from('Ring'),b=from('Belt'),without=re=>({...keep,mods:keep.mods.filter(m=>!re.test(m))});
+ const second={...b,mods:[...b.mods,'+20 生命上限']};
+ const a={profile:p,wallet:{chaos:2},items:[keep,without(/上限 \+1%/),without(/所有元素/),second]};
+ const {callTool}=require('../mcp.cjs');
+ const check=squire=>callTool('compare_kits',{...a,squire});
+ const base={neutral:caps,environment:{penalty:60,weights:[50,30,15,5]}};
+ const d=await check(base);
+ assert.equal(d.summary.total,3);assert.equal(d.summary.passed,1);
+ assert.deepEqual(d.summary.rejected,{'抗性上限':1,'战旗余量待实测':1});
+ assert.equal(d.samples[0].confirmed,false);assert.equal(d.samples[0].coverage,null);
+ assert.ok(d.samples[0].stress.every(v=>v>0));
+ const measured={...base,...staff,map:[120,120,120]};
+ const e=await check(measured);
+ assert.equal(e.summary.passed,2);assert.deepEqual(e.summary.rejected,{'抗性上限':1});
+ assert.equal(e.samples[1].coverage.weightedPct,0);
+ assert.equal(e.samples[1].confirmed,true);
+ assert.deepEqual(e.samples[1].after.fire,96);
+ const manual=report(p,{squire:measured,trial:[a.items[1],second]});
+ assert.deepEqual(manual.risk.capLoss,[0,2,0]);assert.ok(manual.simulation.cautions.some(x=>x.includes('抗性上限分别损失')));
+ assert.throws(()=>report(p,{squire:{map,disableFlags:true}}),/未计旗帜/);
+ assert.match((await check({environment:{weights:[40,20,10,10]}})).error,/100%/)
+});
+
+test('按实际站位比例过滤指数降低的方案，换回原环境可以独立重跑',async()=>{
+ const p={...require('../demo.js')(),...knight(),role:'Knight'};
+ p.skills.forEach(g=>g.count=g.linked.length);
+ const items=['Belt','Ring'].map(slot=>({slot,mods:p.gear.find(g=>g.slot===slot).mods.slice(),currency:'chaos',price:1}));
+ items[0].mods.push('召唤生物的伤害降低 10%','在场的友军造成的伤害提高 50%');
+ const {callTool}=require('../mcp.cjs');
+ const check=weights=>callTool('compare_kits',{profile:p,wallet:{chaos:2},items,squire:{...staff,map,environment:weights?{weights}:{}}});
+ const all=await check();
+ assert.equal(all.samples[0].coverage.weightedPct,null);
+ assert.ok(all.samples[0].coverage.minPct<0&&all.samples[0].coverage.maxPct>0);
+ const loss=await check([0,0,0,100]);assert.deepEqual(loss.summary.rejected,{'加权输出':1});
+ const gain=await check([90,10,0,0]);assert.ok(gain.samples[0].coverage.weightedPct>0);
+ assert.deepEqual(await check(),all)
+});
+
+test('按无旗预测对照有旗实测，偏差只对现装记录，手填品质不更改原快照',()=>{
+ const p=knight(),baseline=report(p,{squire:{neutral}});
+ const predicted=baseline.resistance.total;
+ const actual=predicted.map((n,i)=>n+[1,-2,0][i]);
+ const d=report(p,{squire:{neutral,map:actual,quality:12}});
+ assert.deepEqual(d.calibration,{prediction:predicted,observed:actual,delta:[1,-2,0]});
+ assert.deepEqual(d.resistance.total,actual);
+ assert.equal(d.companion.qualitySource,'手动填写');
+ assert.equal(d.companion.known.dex,baseline.companion.known.dex+12);
+ assert.equal(report(p).companion.quality,null);
+ assert.equal(report(p,{squire:{neutral,map:actual,mapFromShare:true}}).calibration.delta,null);
+ assert.throws(()=>report(p,{squire:{quality:-1}}),/普通品质/);
+ assert.deepEqual(require('../ai.cjs').payload({...require('../demo.js')(),...p},{squire:{neutral,map:actual}}).旋风击侍从.现装战旗校准,d.calibration)
 });

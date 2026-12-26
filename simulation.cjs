@@ -1,4 +1,5 @@
 'use strict';
+const {coverage}=require('./squire-output.cjs');
 // Read-only stat scenarios. Combat values here stop at the resistance layer.
 // Do not feed their result back into equipment search or a subsequent scene.
 const attackPct=[40,44,49,53,58,63,68,73,77,82,87,93,100,106,114,122,131,141,152,163,176,190,204,220,237,255,275,296,319,344,370,399,430,463,499,537,579,624,672,724];
@@ -8,7 +9,8 @@ function options(input={}){
   if(!Number.isInteger(n)||n<0||n>max)throw Object.assign(Error(k),{publicMessage:'环境参数越界。请核对减抗、抗性上限惩罚、单次伤害和技能等级。'});
   return n
  };
- return {penalty:read('penalty',100),maxPenalty:read('maxPenalty',30),hit:read('hit',10000000,1000),recent:read('recent',2),whirling:read('whirling',40)}
+ const weights=coverage(null,input?.weights).weights;
+ return {penalty:read('penalty',100),maxPenalty:read('maxPenalty',30),hit:read('hit',10000000,1000),recent:read('recent',2),whirling:read('whirling',40),...(weights?{weights}:{})}
 }
 function simulate(c,r,output,attrs,trial=[]){
  const {penalty,maxPenalty,hit,recent,whirling}=c.environment;
@@ -57,7 +59,9 @@ function simulate(c,r,output,attrs,trial=[]){
  if(!output.estimate.ok)cautions.push('缺少可核对的侍从装备。仅显示旋风击基础倍率和词缀对照。');
  if(c.tree.unknown.length||c.tree.stale||c.tree.campaign.unresolved)cautions.push('部分天赋或剧情选择未核实，缺失效果未纳入。');
  if(trial.length&&attrs.str!==c.tree.companionStrength&&c.tree.sturdyAlly)cautions.push('伙伴继承的力量发生变化，未换算成伤害。');
- return {model:'CN-1.0-squire/1',settings:c.environment,stages,attack,cautions,
+ const spread=coverage(output.estimate,c.environment.weights);
+ if(spread.ok&&spread.minPct<0&&spread.maxPct>0)cautions.push('有些站位的攻击指数会下降。请按实际站位时长核对，避免只看最高收益。');
+ return {model:'CN-1.0-squire/1',settings:c.environment,stages,attack,cautions,coverage:spread,
   companionStr:c.tree.sturdyAlly?attrs.str:null,
   skill:{level:level||null,base,goal:goal||null,projected,gainPct:factor?Math.round((factor-1)*10000)/100:null,recent,morePct:recent*20},
   scope:'分别承受一次单元素伤害，只结算抗性层。输入惩罚为额外假设，不扣剧情，不含穿透、护甲、格挡和其他减伤。输出仅为同节杖攻击指数，等级试算只改旋风击基础倍率，技能需求、命中、风雷钟及总 DPS 未验证。'}

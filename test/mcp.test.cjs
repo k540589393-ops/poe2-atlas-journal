@@ -22,7 +22,7 @@ test('stdio 完成初始化、发现和调用。通知无输出，结构化结�
  assert.deepEqual(a.map(x=>x.id),[0,1,2,3]);
  assert.equal(a[0].result.protocolVersion,init.params.protocolVersion);
  assert.deepEqual(a[1].result.tools,tools);
- assert.deepEqual(tools.map(t=>t.name),['pob_supports','pob_compare','pob_minions','build_context','squire_review','gem_lookup','compare_dps','trade_search','passive_route']);
+ assert.deepEqual(tools.map(t=>t.name),['pob_supports','pob_compare','pob_minions','build_context','squire_review','compare_kits','gem_lookup','compare_dps','trade_search','passive_route']);
  assert.equal(a[0].result.serverInfo.version,require('../version.json').version);
  const r=a[2].result,b=r.structuredContent;
  assert.deepEqual(JSON.parse(r.content[0].text),b);
@@ -132,4 +132,13 @@ test('天赋搜索与路径分开，按武器组排除另一组节点，模糊�
  assert.ok(runTool({profile:'local',targetId:44605}).error);
  assert.ok(runTool({...args,weaponSet:'3'}).error);
  assert.ok(runTool({...args,query:'攻击'}).error)
+});
+
+test('stdio 可独立调用 compare_kits，返回受限的结构化整套试算',()=>{
+ const items=['Belt','Gloves'].map(slot=>({slot,mods:['+25 全属性'],price:1,currency:'chaos'}));
+ const a=run([init,ready,rpc(1,'tools/call',{name:'compare_kits',arguments:{profile:'demo',wallet:{chaos:2},items}})]);
+ const d=a[1].result.structuredContent;
+ assert.equal(d.summary.passed,1);
+ assert.deepEqual(d.samples[0].ids,[0,1]);assert.equal(d.baseline.light,46);
+ assert.doesNotMatch(JSON.stringify(d),/share|listing|queryId/i)
 });

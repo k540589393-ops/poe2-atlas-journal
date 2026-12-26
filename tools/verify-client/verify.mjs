@@ -1,9 +1,11 @@
 // Read static client tables only. Compare them with the deployed calculation
 // functions on synthetic inputs. Never open player profiles or start a server.
 import {isDeepStrictEqual} from 'node:util';
-import {isAbsolute} from 'node:path';
+import {isAbsolute,join,relative} from 'node:path';
+import {realpath,readFile} from 'node:fs/promises';
 import campaign from '../../campaign.js';
 import squire from '../../squire.cjs';
+import attrs from '../../squire-attributes.cjs';
 import simulation from '../../simulation.cjs';
 const rewardKeys={
  'ailment_threshold_+%':'ailment',base_spirit:'spirit','maximum_mana_+%':'manaPct',
@@ -18,6 +20,60 @@ const rewardKeys={
 };
 function check(ok,label){if(!ok)throw Object.assign(Error(),{label})}
 function same(a,b,label){check(a!=null&&isDeepStrictEqual(a,b),label)}
+// The stat ID alone doesn't say that a single-attribute gem counts twice.
+// Check the matching localised stat entries as well as the numeric tables.
+async function companionText(dir){
+ const {FileLoader}=await import('pathofexile-dat/bundles.js');
+ const root=await realpath(dir);
+ const loader=await FileLoader.create({async fetchFile(name){
+  check(/^(_\.index\.bin|[a-z0-9._/ -]+\.bundle\.bin)$/i.test(name)&&!isAbsolute(name)&&!name.split('/').includes('..'),'侍从说明资源名');
+  const file=await realpath(join(root,name)),rel=relative(root,file);
+  check(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'侍从说明目录');
+  return readFile(file)
+ }});
+ const bytes=await loader.getFileContents('Data/StatDescriptions/specific_skill_stat_descriptions/squire_companion.csd');
+ const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
+ return key=>{
+  const blocks=entries.filter(s=>s.split(/\r?\n/)[0].trim()==='1 '+key);
+  const text=blocks[0]?.split('lang "Simplified Chinese"')[1]?.split('lang "')[0];
+  check(blocks.length===1&&text,'侍从说明 '+key);
+  return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
+ }
+}
+async function verifyCompanion(dir,columns,sets,stats,skills,nodes){
+ const text=await companionText(dir);
+ const effects=await columns('GrantedEffects','Id StatSet ActiveSkill');
+ const quality=await columns('GrantedEffectQualityStats','GrantedEffect Stats StatsValuesPermille');
+ const id='SquireCompanionPlayer',e=effects.Id.indexOf(id),s=effects.StatSet[e];
+ same(sets.Id[s],id,'侍从数值表');
+ same(skills.DisplayedName[effects.ActiveSkill[e]],'召唤侍从','侍从技能名称');
+ const level='mercenary_companion_level_equals_player_level_minus_1';
+ check(sets.ImplicitStats[s].some(k=>stats.Id[k]===level)&&text(level).includes('比你低一级'),'侍从等级差');
+ const bonus='mercenary_companion_attributes_per_socketed_gem_of_attribute';
+ const desc=text(bonus);
+ check(desc.includes('技能石每有一项属性需求')&&desc.includes('单一属性的技能石翻倍'),'镶嵌属性与翻倍');
+ const value=key=>sets.ConstantStatsValues[s][sets.ConstantStats[s].findIndex(k=>stats.Id[k]===key)];
+ const per=value(bonus);
+ same(per,25,'侍从每种属性加成');
+ const recent='dynamic_minion_skills_used_in_8_seconds_damage_+%_final';
+ check(text(recent).includes('过去8秒内每使用一种不同的技能')&&value(recent)===20,'侍从近期技能条件');
+ const q=quality.GrantedEffect.indexOf(e);
+ check(q>=0&&quality.GrantedEffect.lastIndexOf(e)===q,'侍从普通品质行');
+ same(quality.Stats[q].map(k=>stats.Id[k]),['additional_all_attributes'],'侍从品质属性');
+ same(quality.StatsValuesPermille[q],[1000],'侍从每品质全属性');
+ const ally=nodes.PassiveSkillGraphId.indexOf(8791);
+ check(ally>=0&&nodes.Stats[ally].some((k,j)=>stats.Id[k]==='companions_gain_your_strength'&&nodes['Stat'+(j+1)+'Value'][ally]===1),'力量继承');
+ // These synthetic requirements exercise the calculation, not a claim
+ // about the actual attribute requirements of any particular active skill.
+ const linked=[{name:'测试单属性',support:false,req:'敏捷 30'},
+  {name:'测试双属性',support:false,req:'力量 20 · 智慧 20'},{name:'测试辅助',support:true,req:'力量 20'}];
+ const p={level:80,str:150,skills:[{name:'召唤侍从',level:'18',quality:20,linked}]};
+ const sample=attrs.squireAttributes(p,{sturdyAlly:true});
+ same(sample.level,79,'侍从等级计算');
+ same(sample.qualityBonus,20*quality.StatsValuesPermille[q][0]/1000,'品质计算');
+ same(sample.fromGems,{str:per,dex:per*2,int:per},'单属性、双属性与辅助排除');
+ same(sample.inheritedStr,p.str,'力量继承计算')
+}
 function verifyRewards(nodes,stats){
  const seen=new Set();
  const passives={};
@@ -74,11 +130,12 @@ async function run(){
  const stats=await columns('Stats','Id');
  const nodes=await columns('PassiveSkills','Id Name PassiveSkillGraphId Stats Stat1Value Stat2Value Stat3Value Stat4Value Stat5Value Stat6Value Stat7Value',true);
  const passives=verifyRewards(nodes,stats);
- const sets=await columns('GrantedEffectStatSets','Id ConstantStats ConstantStatsValues');
+ const sets=await columns('GrantedEffectStatSets','Id ImplicitStats ConstantStats ConstantStatsValues');
  const levels=await columns('GrantedEffectStatSetsPerLevel','StatSet GemLevel AdditionalStats AdditionalStatsValues BaseMultiplier');
  const whirling=sets.Id.indexOf('WhirlingAssaultPlayer');
  check(whirling>=0,'旋风击标识');
  const skills=await columns('ActiveSkills','Id DisplayedName Description',true);
+ await verifyCompanion(dir,columns,sets,stats,skills,nodes);
  const i=skills.Id.indexOf('enduring_legacy_reservation');
  check(skills.DisplayedName[i]==='不灭传承'&&skills.Description[i].includes('无需放置旗帜'),'不灭传承说明');
  const table=new Map();
@@ -108,12 +165,14 @@ async function run(){
    same(scaled(read(id,'base_skill_buff_'+suffix+'_to_apply')),b.effects[k],label+k)
   }
   same(read('SquireCompanionPlayer','additional_all_attributes'),basis.ledger.squireBase,label+'侍从全属性');
+  const sample=attrs.squireAttributes({skills:[{name:'召唤侍从',level:n}]});
+  same(read('SquireCompanionPlayer','additional_all_attributes'),sample.base,label+'侍从技能属性计算');
   for(const [j,element] of elements.entries()){
    const key='base_skill_buff_'+['fire','cold','lightning'][j]+'_damage_resistance_%_to_apply';
    same(read('PurityOf'+element+'Player',key),basis.ledger.purity.find(q=>q.element===j)?.base,label+names[j])
   }
  }
- console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。仅验证静态参数。')
+ console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。另核对侍从等级、品质、镶嵌属性、力量继承和 8 秒条件。仅验证静态参数。')
 }
 run().catch(e=>{
  const hint=e.code==='ERR_MODULE_NOT_FOUND'?'缺少工具依赖':e.message?.startsWith('schema release')?'schema 摘要不符':e.label||'请核对路径、schema 版本与客户端表结构';

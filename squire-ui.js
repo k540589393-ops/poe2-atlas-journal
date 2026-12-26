@@ -9,13 +9,14 @@ const squireUI=(()=>{
  const metrics=out=>Object.entries(names).map(([k,label])=>`<div><small>${label}</small><strong>${out.before[k]}${out.delta[k]?' → '+out.after[k]:''}${k==='allyFlat'?'':'%'}</strong></div>`).join('');
  function scenes(s){
   if(!s)return '';
-  const e=s.settings,k=s.skill;
+  const e=s.settings,k=s.skill,w=s.coverage;
   return `<section class="sqProof"><h3>异界环境试算 · 火 / 冰 / 电</h3>
   <p>额外减抗 ${e.penalty} 个百分点，抗性上限降低 ${e.maxPenalty} 个百分点。每种元素单独承受 ${e.hit} 点伤害。</p>
   <div class="sqScroll"><table><thead><tr><th>场景</th><th>生效抗性</th><th>过抗性后伤害</th></tr></thead><tbody>
   ${s.stages.map(x=>'<tr><td>'+cleanText(x.label)+'</td><td>'+fmt(x.effective)+'</td><td>'+x.taken.join(' / ')+'</td></tr>').join('')}</tbody></table></div>
   <p>${k.base?'旋风击 '+k.level+' 级，基础攻击伤害倍率 '+k.base+'%。'+(k.goal!==k.level?'试算 '+k.goal+' 级为 '+k.projected+'%，仅倍率变化 '+signed(k.gainPct)+'%。':''):''}过去 8 秒假设使用 ${k.recent} 种不同技能，对应总增 ${k.morePct}%。</p>
   ${s.attack.length?'<div class="sqScroll"><table><thead><tr><th>侍从位置</th><th>同杖攻击指数</th><th>换装</th><th>含等级变化</th></tr></thead><tbody>'+s.attack.map(x=>'<tr><td>'+cleanText(x.label)+'</td><td>'+x.before+' → '+x.after+'</td><td>'+signed(x.changePct)+'%</td><td>'+(x.withLevelPct==null?'待核':signed(x.withLevelPct)+'%')+'</td></tr>').join('')+'</tbody></table></div>':''}
+  ${w?.ok?'<p><b>仅换装 · 站位变化范围 '+signed(w.minPct)+'% 至 '+signed(w.maxPct)+'%</b>　'+(w.weightedPct==null?'未填站位时间，未计算加权收益。':'按 '+w.weights.join(' / ')+' 的时间占比，攻击指数 '+w.before+' → '+w.after+'，变化 '+signed(w.weightedPct)+'%。')+'</p>':''}
   <p>${s.cautions.map(cleanText).join(' ')}</p><small>${cleanText(s.scope)}</small></section>`
  }
  function detail({resist:r,output:o,simulation}){
@@ -31,6 +32,7 @@ const squireUI=(()=>{
  }
  function foundationView(d){
   const {tree:t,basis:b,resistance:r}=d,flag=t.banner,sp=b.spirit,esc=cleanText;
+  const ally=d.companion,stats=v=>v?[v.str,v.dex,v.int].join(' / '):'待核实';
   const lines=a=>a.map(esc).join('、');
   const pct=v=>v==null?'待核对':v+'%';
   const p=flag.effects||{},l=b.ledger,q=t.campaign;
@@ -39,6 +41,11 @@ const squireUI=(()=>{
    (r.permanent?'<p>'+lines(sp.flags)+'。传承光环强度 '+pct(flag.more)+'，已识别增幅 '+pct(flag.increased)+'。'+(flag.perBanner!=null?'领袖英姿每旗 '+flag.perBanner+'%，逐旗向下取整合计 '+flag.floorPerBannerTotal+'%。':'')+'</p>'+
    '<p>战旗攻击伤害总增 '+pct(p.attackDamageMore)+'，攻速提高 '+pct(p.attackSpeed)+'。恐怖战旗元素抗性上限增量 '+pct(p.maxEleRes)+'，均为取整前估算。</p>':'')+
    '<p>传承内旗帜基础保留 '+sp.flagBase+'，辅助额外保留标注 '+sp.extra+'。未读到实际开关，保留效能与剩余精魂待核对。</p></div>'+
+   (d.calibration?.prediction?'<p>现装常驻总抗估算 '+fmt(d.calibration.prediction)+(d.calibration.delta?'　实测 '+fmt(d.calibration.observed)+'　实测减估算 '+d.calibration.delta.map(signed).join(' / ')+' 个百分点。':'　等待实测对照。')+'</p>':'')+
+   (ally?'<details><summary>侍从 '+(ally.level??'未知')+' 级 · '+(d.trial.length?'试穿后':'当前')+'已知力敏智 '+stats(ally.known)+'</summary>'+
+    '<p>每项基础 '+(ally.base??'待核实')+'　品质每项 '+(ally.qualityBonus??'待核实')+'（'+esc(ally.qualitySource)+'）　继承力量 '+(ally.inheritedStr??'待核实')+'</p>'+
+    '<p>镶嵌技能提供 '+stats(ally.fromGems)+'。'+ally.gems.map(g=>esc(g.name)+' '+(g.bonus==null?'需求待核':g.keys.map(k=>({str:'力量',dex:'敏捷',int:'智慧'})[k]+' +'+g.bonus).join('、'))).join('　')+'</p>'+
+    '<p>'+ally.notes.map(esc).join(' ')+'</p></details>':'')+
    '<details><summary>国服规则与来源核对 · 现装精魂 '+l.spiritKnown+' / '+sp.ceiling+' · 剧情奖励 '+q.rows.length+'</summary>'+
    '<p>精魂来源　剧情 '+(q.sum.spirit||0)+'　'+l.gear.filter(x=>x.spirit).map(x=>esc(slots[x.slot]||x.slot)+' '+x.spirit).join('　')+'。'+(l.spiritGap?'待解释差额 '+signed(l.spiritGap):'已与分享上限对齐')+'。</p>'+
    '<p>固定火 / 冰 / 电抗性　装备 '+fmt(l.gearRes)+'　剧情 '+fmt(l.storyRes)+'。分项仅供追溯，不再加到导入面板。</p>'+
@@ -75,10 +82,13 @@ const squireUI=(()=>{
    <p>只在确认当前镶嵌和侍从手套后计算同杖攻击指数。本体权杖单独计算，不能填在这里。</p>
    <div class="sqGrid">${weapon}<label>手套暴击率提高 %<input type="number" min="20" max="30" name="gloveCrit" placeholder="按 20 试算" value="${esc(a.gloveCrit??'')}"></label></div>
    <label><input name="maligaro" type="checkbox" ${a.maligaro?'checked':''}> 侍从已装备马雷格罗的玫红手套</label>
+   <div class="sqGrid"><label>召唤侍从本身的普通品质 %<input type="number" name="sqQuality" min="0" max="100" value="${esc(a.quality??'')}" placeholder="留空沿用分享值"></label></div>
    </details>
    <details><summary>模拟环境 · 地图、技能与伤害</summary>
    <p>可用同一套装备反复试算。减抗填本次额外减少的百分点，别重复填已经反映在面板上的惩罚。技能等级留空则沿用现装。</p>
-   <div class="sqGrid">${[['penalty','额外降低三抗',100,0],['maxPenalty','降低三抗上限',30,0],['hit','单次元素伤害',10000000,1000],['recent','过去 8 秒侍从用过几种技能',2,0],['whirling','试算旋风击等级',40,'']].map(([key,label,max,def])=>'<label>'+label+'<input type="number" name="'+key+'" min="0" max="'+max+'" value="'+esc(a.environment?.[key]??def)+'"></label>').join('')}</div></details>
+   <div class="sqGrid">${[['penalty','额外降低三抗',100,0],['maxPenalty','降低三抗上限',30,0],['hit','单次元素伤害',10000000,1000],['recent','过去 8 秒侍从用过几种技能',2,0],['whirling','试算旋风击等级',40,'']].map(([key,label,max,def])=>'<label>'+label+'<input type="number" name="'+key+'" min="0" max="'+max+'" value="'+esc(a.environment?.[key]??def)+'"></label>').join('')}</div>
+   <p>侍从在各种位置的输出时间占比，合计 100%。没有实测可以全部留空。填写后，市集联查将排除加权攻击指数降低的组合。</p>
+   <div class="sqGrid">${['在场且有战旗','仅在场','仅有战旗','两者都没有'].map((label,i)=>'<label>'+label+' %<input type="number" name="weight'+i+'" min="0" max="100" value="'+esc(a.environment?.weights?.[i]??'')+'"></label>').join('')}</div></details>
    <details><summary>整套试穿 · 粘贴候选装备词缀</summary>
     <p>每行一条有效词缀，含保留符文。等级与属性需求填在单独一栏，不填则只校验保留件。空白部位沿用现装。带精魂或友军词缀的权杖仅供手动查价试穿，多件联查会保护此类权杖。</p>
     <div id="sqTrial" class="sqGrid"></div></details>
@@ -95,9 +105,14 @@ const squireUI=(()=>{
   for(let i=0;i<3;i++)el['map'+i].addEventListener('input',()=>{mapFromShare=false});
   const val=k=>el[k].value===''?undefined:Number(el[k].value);
   function config(){
-   const a={disableFlags:el.disableFlags.checked,maligaro:el.maligaro.checked,gloveCrit:val('gloveCrit')};
+   const a={disableFlags:el.disableFlags.checked,maligaro:el.maligaro.checked,gloveCrit:val('gloveCrit'),quality:val('sqQuality')};
    a.mapFromShare=mapFromShare;
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
+   const weights=[0,1,2,3].map(i=>val('weight'+i));
+   if(weights.some(x=>x!==undefined)){
+    if(!weights.every(Number.isInteger)||weights.reduce((a,b)=>a+b,0)!==100)throw Error('请填齐四个站位时间百分比，合计须为 100%，或全部留空。');
+    a.environment.weights=weights
+   }
    for(const k of ['neutral','map','caps']){
     const v=[0,1,2].map(i=>val(k+i));
     if(v.some(n=>n!=null))a[k]=v
