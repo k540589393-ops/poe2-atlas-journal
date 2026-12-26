@@ -26,10 +26,12 @@ async function readTalents(fetchProfile,role,code){
   if(!record(t)||!record(s)||!record(raw)||Object.keys(raw).length>512)return null;
   // Keep the three lists independent. A client must not count an overlapping node twice.
   const allocated=nodeList(t.hashes),set1=nodeList(s.set1??[]),set2=nodeList(s.set2??[]);
-  const known=new Set([...allocated,...set1,...set2]),overrides={},names={};
+  const known=new Set([...allocated,...set1,...set2]),overrides={},names={},rewards={};
   if(known.size>512)return null;
   for(const [key,o] of Object.entries(raw)){
    if(!record(o)||!/^[1-9]\d{0,4}$/.test(key)||!known.has(Number(key)))continue;
+   const chosen=require('./campaign.js').match(key,o);
+   if(chosen)rewards[key]=chosen;
    if((o.isNotable===true||o.isKeystone===true)&&isTalentName(o.name))names[key]=o.name;
    const attrs={};
    for(const [field,short] of [['grantedStrength','str'],['grantedDexterity','dex'],['grantedIntelligence','int']]){
@@ -37,7 +39,7 @@ async function readTalents(fetchProfile,role,code){
    }
    if(Object.keys(attrs).length)overrides[key]=attrs
   }
-  return {allocated,set1,set2,overrides,names}
+  return {allocated,set1,set2,overrides,names,...(Object.keys(rewards).length?{rewards}:{})}
  }catch{return null}
 }
 module.exports={readTalents,isTalentName};

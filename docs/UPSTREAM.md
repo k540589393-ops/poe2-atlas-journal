@@ -92,6 +92,38 @@
 
 继续复用上面固定的 PoB2 v0.26.0、pob4agents2 0.2.9、MCP gem_lookup 和现有模型设置。上游返回单个技能的数值，不负责提出可证伪假设、进行双辅助独立对照、记录国服手动计时。仅从已安装版本的 Gems.lua、Skills/act_int.lua 读取指定元技能的能量参数与可触发标签，不执行 Lua 文本，不分发上游数据。只支持本地能核对的技能、固定等级及单个技能集。用 node --test test/witch-lab.test.cjs 检查跨技能转换、虚假触发 DPS 拦截、AI 选择边界和历史记录。实测方法和局限见[研究说明](WITCH.md)。
 
+## 旋风击骑士侍从
+
+沿用本页已列版本与许可。国服技能和装备名称参考[原攻略第三部分](https://docs.qq.com/doc/DWlVoeVNLa09UcFln)。攻略用来确定配装思路，具体增益由角色实际装备、天赋、技能连接及玩家输入决定。没有打包攻略原图、玩家档案或新增第三方程序。
+
+### 天赋、珠宝与异界抗性
+
+- 复用[现有国服天赋索引](PASSIVES.md)和 [GGG 1.0.0 preview · 73854d1d](https://github.com/grindinggear/poe2-skilltree-export/tree/73854d1d3484e99dac5a4f82f3b6e0ab9ee45c18)。按武器组取已点节点，同一节点和涂油去重。未识别或过期的天赋不能证明增益存在。节点 57047 [博闻广记](https://poe2db.tw/cn/Polymathy)的全属性提高 7% 与范围珠宝已确认的力量提高，用于估计更换装备造成的属性差值。已导入的力敏智不再整体乘一次增幅。
+- 复用 WeGame 分享页的 `GetJewels`、`GetTalentTree` 及本地 pob4agents2 0.2.9 导入流程。摘要只取插槽编号、中文名、底材、词缀与可核对的半径。对照 [PoB2 v0.26.0 的 1_0 天赋树](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/TreeData/1_0/tree.lua)，68 个插槽次序相同。WeGame 的 `PassiveJewel_N` 对应 Lua 的 `jewelSlots[N+1]`。按[半径表](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/Data.lua)和[距离系数](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data/Misc.lua)，小半径为 1000 × 0.84 = 840。WeGame 返回的 840 已换算完毕。
+- 按 [PassiveTree.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Classes/PassiveTree.lua) 的坐标与距离算法核对本地树。检查 998 个普通核心天赋，在两套坐标中至少一套距离不超过 1000 的 410 组插槽和节点中，距离差最大约 8.12。当前仅对[抗衡黑暗](https://poe2db.tw/cn/Against_the_Darkness)的已核实 840 半径和指定中文词缀计数。距边界不足 10 的点、无法定位的点不计入，缺少半径、槽位或分配证据时保留未知。真实分享已验证珠宝和范围数据的读取，游戏内最终生效数仍待核对。
+
+### 旗帜与攻击估算
+
+复用固定版 PoB2 的 [other.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data/Skills/other.lua) 和 [act_str.lua](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Data/Skills/act_str.lua)，核对 `SupportEnduringLegacyReservationPlayer` 及三种旗帜的基础参数。对照国服[不灭传承](https://poe2db.tw/cn/Enduring_Legacy)、[领袖英姿](https://poe2db.tw/cn/Inspiring_Leader)和[恐怖战旗](https://poe2db.tw/cn/Dread_Banner)。独立叠加、逐旗取整、侍从在场时间及保留状况均为模型条件。只有玩家确认的同组异界面板可用作实测读数。
+
+当前 PoB2 接口对侍从主攻返回不支持，保留空 DPS。复用手记的 `dps.js` 比较同一节杖下的相对攻击指数，分开呈现本体权杖及战旗覆盖内外的变化。详见[试算方法与限制](SQUIRE-OUTPUT.md)。Windows 本机引擎验证使用合成构筑，未校准国服实战每秒伤害。
+
+### 国服市集
+
+沿用 Exiled Exchange 2 固定版 `dc2a099b` 的武器类别映射和手记的 `tradeQuery`。单件查询没有区分本体与侍从的穿戴者，也不负责戒指映射及整套分摊。新增模板只补充这些差异及攻略要求的组合条件。对照国服[过滤目录](https://poe.game.qq.com/api/trade2/data/filters)、[词缀目录](https://poe.game.qq.com/api/trade2/data/stats)、[物品目录](https://poe.game.qq.com/api/trade2/data/items)，覆盖有无抗性缺口和三币种，核对 35 个词缀 ID、12 种过滤字段及裂隙戒指底材。节杖使用 `rune_sockets`，避免将包含绑定孔的 `total_augment_sockets` 当成可替换孔数。仍需逐件核对实物与换孔损失。
+
+运行 `node tools/sync-trade-fields.cjs --check` 核对通用字段。侍从模板、天赋、珠宝与攻击指数另用下列测试。目录核验和模拟返回均无法证明实时有货、价格有效或整套可购买。
+
+```powershell
+node --test test/squire-market.test.cjs test/squire-passives.test.cjs test/squire-jewels.test.cjs test/squire-output.test.cjs
+```
+
 ## 以后新增记录
 
 填写需求、候选项目及固定版本、许可证、选用方式、国服与 Windows 适配范围、实测方法、尚未覆盖的情况。若自研，注明上游无法满足的具体条件及所需最小实现。
+
+## 国服客户端静态校验 · 1.6.0-alpha.11
+
+REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [poe-dat-viewer](https://github.com/SnosMe/poe-dat-viewer) 的 pathofexile-dat 16.1.1 与 pathofexile-dat-schema 8.0.0（MIT），配合本机单独安装的 ooz-wasm 2.0.0（GPL-3.0-or-later）。[离线工具与锁定版本](../tools/verify-client/README.md)对表定义摘要和行宽做检查。未将游戏文件、原表或解压依赖打入分发包。
+
+已对照国服 1.0 系列的 PassiveSkills、Stats、ActiveSkills、GrantedEffectStatSets 和 GrantedEffectStatSetsPerLevel。校验 34 个剧情标记与分支、三旗、不灭传承、三种净化、旋风击基础倍率、召唤侍从基础属性。另在开发机上对照 PoB2 v0.26.0 的 act_int.lua，1 至 40 级旋风击倍率一致。国服未命名列为 1500，按 PoB2 额外攻击时间 1.5 秒建模，不能只凭未命名列推定语义。静态数据不能证明服务器取整、叠加次序、实际命中次数或总伤害。后续更新应在本地重跑校验。

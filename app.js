@@ -41,7 +41,7 @@ $('footer').innerHTML=`<span id="notice">${persistent?'本机档案 · 角色独
 function hero(){return `<section class="hero"><div class="eyebrow"><i></i>${P.league||J.league} ${seasonLink()}</div>
 <h1>${P.hero} <small>Lv. ${P.level}</small></h1><div class="build">${vocation().role} <b>◆</b> ${vocation().build}</div>
 <div class="stats">${vals.map(([ic,l,k,c])=>`<div style="--c:${c}">${icon(ic)}<div><span>${l}</span><strong>${num(P[k])}</strong></div></div>`).join('')}</div></section>`}
-function resistance(){return `<section class="panel res">${title('gear','防御面板',more('gear','换戒试算'))}<div class="meters">${P.res.map((r,i)=>`<div style="--c:${colors[i]}"><div>${icon(ri[i])}${resNames[i]}抗性 <b>${r}%</b></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,r/75*100))}%"></i></div><small>${i===3?(r>=(saved.chaos??30)?'已达阶段目标':P.res.slice(0,3).some(x=>x<75)?'三抗补齐后再提升':'距目标还差 '+((saved.chaos??30)-r)+'%'):r>=75?'已达上限':'距满抗还差 '+(75-r)+'%'}</small></div>`).join('')}</div><div class="line"><span>力量 <b>${P.str}</b></span><span>敏捷 <b>${P.dex}</b></span><span>智慧 <b>${P.int}</b></span><span>物理减伤估算 <b>${P.def[0]}%</b></span><span>闪避 <b>${P.def[1]}%</b></span><span>格挡 <b>${P.def[2]}%</b></span></div></section>`}
+function resistance(){return `<section class="panel res">${title('gear','防御面板',more('gear','换戒试算'))}<div class="meters">${P.res.map((r,i)=>`<div style="--c:${colors[i]}"><div>${icon(ri[i])}${resNames[i]}抗性 <b>${r}%</b></div><div class="bar"><i style="width:${Math.max(0,Math.min(100,r/75*100))}%"></i></div><small>${i===3?(r>=(saved.chaos??30)?'已达阶段目标':P.res.slice(0,3).some(x=>x<75)?'三抗补齐后再提升':'距目标还差 '+((saved.chaos??30)-r)+'%'):r>=75?'已达 75% 基线':'距满抗还差 '+(75-r)+'%'}</small></div>`).join('')}</div><div class="line"><span>力量 <b>${P.str}</b></span><span>敏捷 <b>${P.dex}</b></span><span>智慧 <b>${P.int}</b></span><span>物理减伤估算 <b>${P.def[0]}%</b></span><span>闪避 <b>${P.def[1]}%</b></span><span>格挡 <b>${P.def[2]}%</b></span></div></section>`}
 
 let state={},busy=false,hash='',status='正在连接',online=location.protocol==='http:',hasSync=false;
 const stamp=(t,full=false)=>t?new Date(t).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',...(full?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}):'暂无';
@@ -93,7 +93,7 @@ function market(){
  const old=itemValues(g),goal=targetFor(g);
  if(!draft||draft.slot!==g.slot||draft.stamp!==pointStamp())draft={slot:g.slot,stamp:pointStamp(),strict:false,v:{...goal},on:Object.keys(goal).filter(k=>goal[k]>0),lvl:P.level,price:saved.price||10};
  const fields=Object.keys(goal).filter(k=>goal[k]>0||draft.v[k]>0||['fire','ice','light','chaos','int','life','str','dex'].includes(k)||k==='es'&&cats[g.slot].startsWith('armour')).sort((a,b)=>Number(goal[b]>0)-Number(goal[a]>0));
- return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+(typeof livePanel==='function'?livePanel():'')+pointsPanel()+picksView()+
+ return heading('market','按当前装备、技能需求和自定目标生成筛选条件。点击后在国服市集查看在售商品。')+(typeof squireUI!=='undefined'?squireUI.panel():'')+(typeof livePanel==='function'?livePanel():'')+pointsPanel()+picksView()+
  `<div class="grid shop"><section class="panel content">${title('market','查找升级','<button class="more" onclick="resetMarket()">恢复推荐</button>')}
  <div class="tabs">${marketGear().map(z=>`<button class="${z.slot===g.slot?'sel':''}" onclick="resetMarket('${z.slot}')">${slots[z.slot]}${z.empty?' · 待核对':''}</button>`).join('')}</div>
  <div class="row equip"><div class="tile">${pic(g)}</div><div><small>将替换 · ${(g.slot==='Offhand'?'副手':slots[g.slot])}</small><h2>${g.name}</h2><p>${labels(old)||g.base}</p></div></div>
@@ -333,7 +333,7 @@ function gear(){
 }
 function skills(){const order=['灵体：混沌狂热者','元素要害','苦痛奉献','寒霜爆','魔侍祭司','召唤炽焰猎犬','恶魔术士','纪律'];
  return heading('skills','当前智慧 '+P.int+'　·　力量 '+P.str+'　·　敏捷 '+P.dex+'　·　精魂上限 '+P.spirit)+
- `${witchPanel()}${dbHeader()}${dpsPanel()}${pobPanel()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
+ `${typeof squireUI!=='undefined'?squireUI.panel():''}${witchPanel()}${dbHeader()}${dpsPanel()}${pobPanel()}<div class="skillset">${[...P.skills].sort((a,b)=>order.indexOf(a.name)-order.indexOf(b.name)).map(g=>{
  const hint=hintFor(g);
  return `<section class="panel content"><div class="skillHead">${pic(g,true)}<h2>${g.name}</h2><em>Lv. ${g.level}</em></div>
  <div class="gems">${g.supports.map(x=>`<span>${dbGemLink(x,true)}</span>`).join('')}${'<span class="empty">空槽</span>'.repeat(Math.max(0,g.count-g.supports.length))}</div><small>需求　${g.req}</small>${hint?'<p>'+hint+'</p>':''}${dbSkill(g)}</section>`}).join('')}</div>
@@ -351,6 +351,7 @@ function render(refresh=false){
  }
  app.innerHTML=({home:()=>hero()+'<div class="grid">'+mapPanel()+tasks()+'</div>'+resistance(),coach,talents:()=>talentPage(),atlas,season,gear,market,skills,history:logPage})[key]();
  if(key==='skills')initWitch();
+ if(typeof squireUI!=='undefined'&&['market','skills'].includes(key))squireUI.init();
  if(key==='coach')initCoach();
  if(key==='talents')initTalents();
  count();

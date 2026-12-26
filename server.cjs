@@ -20,11 +20,14 @@ async function read(code,expected,forEngine=false){
  if(!role?.role_id||!role.name||(expected&&str(role.name)!==expected)||!(+role.level>0))throw Error('Unknown character');
  const tree=fetchProfile('GetTalentTree',role.role_id,code).catch(()=>null);
  const [a,{equipments:gear},{skills},talents,jewels]=await Promise.all([...['GetPanelAttr','GetEquipments','GetSkills'].map(ep=>fetchProfile(ep,role.role_id,code)),
-  require('./wegame-talents.cjs').readTalents(()=>tree,role,code),forEngine?fetchProfile('GetJewels',role.role_id,code):null]);
+  require('./wegame-talents.cjs').readTalents(()=>tree,role,code),fetchProfile('GetJewels',role.role_id,code).catch(e=>{if(forEngine)throw e;return null})]);
  const p={talents,hero:str(role.name),role:str(role.class_name),league:str(gear?.[0]?.league||skills?.[0]?.league),level:+role.level,life:+a.life,es:+a.energy_shield,mana:+a.mana,spirit:+a.spirit,str:+a.strength,dex:+a.dexterity,int:+a.intelligence,res:['fire','cold','lightning','chaos'].map(x=>+a[x+'_resistance']),def:[a.estimated_physical_damage_reduction,a.estimated_evasion_chance,a.block_chance].map(Number)};
  if(!p.life||!Array.isArray(gear)||!Array.isArray(skills)||![p.level,p.life,p.es,p.mana,p.spirit,p.str,p.dex,p.int,...p.res,...p.def].every(Number.isFinite))throw Error('Incomplete profile');
  p.gear=gear.map(g=>({slot:str(g.inventoryId),kind:str(g.properties?.[0]?.name),name:str(g.name||g.typeLine),base:str(g.typeLine),req:fmt(g.requirements),props:fmt(g.properties),mods:Object.keys(g).sort().filter(k=>k.endsWith('Mods')).flatMap(k=>g[k].map(m=>str(m.description||m))).filter(m=>!m.includes('羁绊')),runes:g.socketedItems?.map(s=>str(s.typeLine))||[],src:img(g.icon)})).sort((a,b)=>(a.slot+a.name).localeCompare(b.slot+b.name));
  p.skills=skills.map(g=>({name:str(g.baseType),level:str(g.properties?.find(o=>o.name==='等级')?.values?.[0]?.[0]),req:fmt(g.requirements),count:g.sockets?.length||0,supports:g.socketedItems?.map(s=>str(s.baseType))||[],src:img(g.gemSkill||g.icon)})).sort((a,b)=>a.name.localeCompare(b.name));
+ require('./loadout.cjs').attach(p,gear,skills,jewels?.jewel_data,str,fmt,(await tree)?.talent_tree?.jewel_data);
+ const rev=(await tree)?.talent_tree?.tree_version;
+ if(p.talents&&typeof rev==='string'&&/^[0-9._]{1,14}$/.test(rev))p.talents.version=rev;
  if(forEngine)return {profile:p,source:require('./wegame-pob.cjs').bundle(role,gear,skills,(await tree)?.talent_tree,jewels.jewel_data)};
  return p;
 }
@@ -49,9 +52,10 @@ async function sync(card){
   const hash=digest(p),now=Date.now();
   const next={...archive,checked:now};if(card.id!=='main')next.share=card.key;
   if(archive.hash!==hash){
-   const {gear,skills,talents,...summary}=p,prev=archive.profile;
+   const {gear,skills,talents,jewels,...summary}=p,prev=archive.profile;
    let changes=[];
    if(prev){
+    if(digest(prev.jewels??null)!==digest(jewels??null))changes.push('珠宝资料已变化');
     if(digest(prev.talents||null)!==digest(talents))changes.push(talents?.stale?'天赋暂未同步':'天赋已更新');
     if(p.level!==prev.level)changes.push('升到 '+p.level+' 级');
     const diff=(a,b)=>a.filter(g=>!b.some(o=>digest(o)===digest(g))).map(o=>o.name);
@@ -74,6 +78,9 @@ const dbStore=require('./poe2db.js');
 const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/witch-ui.js','/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
+files.add('/squire-ui.js');
+files.add('/squire.css');
+files.add('/campaign.js');
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Atlas-Version',require('./version.json').version);res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -204,6 +211,17 @@ const server=http.createServer(async(req,res)=>{
    if(u==='/api/ai-settings/models')return json(await aiConfig.models(input));
    return json(await (u.endsWith('/test')?aiConfig.testSettings(input):aiConfig.applySettings(input)))
   }catch{return json({error:u==='/api/poe2db'?'编年史连接失败或数据校验未通过，继续使用原有资料。':'请求未完成，请核对设置并重试。'})}
+ }
+ const knight=u.match(/^\/api\/squire\/(main|[a-f0-9]{20})$/);
+ if(knight){
+  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
+  const card=profiles.get(knight[1]);if(!card)return reject(404);
+  try{
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>32000)return reject(413)}
+   const input=JSON.parse(body);
+   if(card.failed||!card.archive.profile||input.hash!==card.archive.hash)return json({error:'角色已变化或尚未同步，请先更新。'});
+   return json(require('./squire.cjs').report(card.archive.profile,input))
+  }catch(e){return json({error:e.publicMessage||'请核对侍从和市集参数。'})}
  }
  const multi=u.match(/^\/api\/trade-live\/(main|[a-f0-9]{20})$/);
  if(multi){

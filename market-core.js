@@ -12,6 +12,7 @@ const marketCore=(()=>{
  // END EE2-CN
  const fields={...dataPoB.stat,...weaponStats,totalEle:'pseudo.pseudo_total_elemental_resistance'};
  function weaponOptions(kind){
+  if(kind==='权杖')kind='短杖';
   if(!Object.hasOwn(weaponTypes,kind))return [];
   if(kind==='短杖')return ['minionDamage','minion','spirit'];
   if(['法杖','长杖'].includes(kind))return ['spell','cast'];
@@ -37,7 +38,7 @@ const marketCore=(()=>{
   const main=slot==='Weapon'||slot==='Weapon2';
   if(main?!weaponOptions(kind).length:!Object.hasOwn(cats,slot))throw Error('不支持的部位或武器类别');
   if(Object.keys(values).some(k=>Object.hasOwn(weaponLabels,k)&&(!main||!weaponOptions(kind).includes(k))))throw Error('输出条件与武器类别不符');
-  const category=main?'weapon.'+weaponTypes[kind]:slot!=='Offhand'?cats[slot]:kind.includes('箭袋')?'armour.quiver':kind.includes('轻盾')?'armour.buckler':kind.includes('盾牌')?'armour.shield':'armour.focus';
+  const category=main?'weapon.'+weaponTypes[kind==='权杖'?'短杖':kind]:slot!=='Offhand'?cats[slot]:kind.includes('箭袋')?'armour.quiver':kind.includes('轻盾')?'armour.buckler':kind.includes('盾牌')?'armour.shield':'armour.focus';
   const stats=Object.entries(values).filter(([k,n])=>Object.hasOwn(fields,k)&&Number.isFinite(n)&&n>0).map(([k,n])=>({id:fields[k],value:{min:clamp(n,1,999)}}));
   const req={lvl:{max:clamp(lvl,1,100)}};
   if(requirements)for(const k of attrs)req[k]={max:clamp(requirements[k],0,2000)};

@@ -1,0 +1,14 @@
+{
+  "name": "atlas-verify-client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "ooz-wasm": "2.0.0",
+    "pathofexile-dat": "16.1.1",
+    "pathofexile-dat-schema": "8.0.0"
+  }
+}

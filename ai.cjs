@@ -52,11 +52,11 @@ function dpsData(d,p){
   candidate:candidate?d.candidate:null,candidateUnits:candidate?d.candidateUnits:null,candidateUptime:candidate?d.candidateUptime:null,
   changePct:Number.isFinite(delta)?Number(delta.toFixed(2)):null}
 }
-function statScenario(points,p,targets,floor){
+function statScenario(points,p,targets,floor,c){
  const attrs=['str','dex','int'],out={};
  for(const k of attrs){
   const n=points?.[k];if(!Number.isInteger(n)||Math.abs(n)>30||!n)continue;
-  const value=p[k]+5*n;
+  const value=c?require('./squire.cjs').attributes(p,{[k]:5*n},c)[k]:p[k]+5*n;
   out[k]={假设节点变化:n,试算值:value,目标差额:Math.max(0,targets[k]-value),低于当前装备技能要求:Math.max(0,floor[k]-value)}
  }
  return Object.keys(out).length?out:null
@@ -68,7 +68,10 @@ function payload(p,input={}){
  const prefs={summon:!['convert','idea'].includes(input.strategy?.mode)&&input.targets?.summon!==false&&selected.includes('混沌狂热者')};
  for(const k of ['price','int','dex','str','life','es','chaos']){const v=input.targets?.[k];if(Number.isInteger(v)&&v>=0&&v<=(k==='price'?999:30000))prefs[k]=v}
  const who=Object.fromEntries(labels.map(k=>[k,short(input.answers?.[k],['玩法','备注','补充'].includes(k)?180:80)||'未知']));
- const context=planner.context(p,input,who,short);
+ const knight=require('./squire.cjs');
+ const c=knight.has(p)?knight.setup(p,input):null;
+ const focus=c&&c.s.mode==='improve';
+ const context=planner.context(p,focus?{...input,strategy:c.s}:input,who,short);
  prefs.strategy=context.构筑任务;
  const r=rules(p,()=>prefs),{job,gm,targets,gaps,floor}=r.buildNeeds();
  const history=Array.isArray(input.dialog)?input.dialog.slice(-4).flatMap(pair=>{
@@ -86,14 +89,29 @@ function payload(p,input={}){
  const relevant=new Set([...p.skills.flatMap(s=>[s.name,...s.supports]),...p.skills.flatMap(s=>r.skillGap(s).missing)]);
  const poB=Object.fromEntries(Object.entries(gems).filter(([k])=>relevant.has(k)));
  const allowed=g=>tradable(g)&&!r.protect(g)&&!context.构筑任务.locked.includes(g.slot)&&context.构筑任务.budget!==0;
- return {...context,玩家:who,已答记录:history,导入攻略:guide,DPS试算:dpsData(input.dps,p),天赋试算:statScenario(input.points,p,targets,floor),
+ context.技能来源与镶嵌=p.skills.map(g=>({技能:short(g.name),提供部位:g.grantedBy||null,品质:g.quality??null,基础保留:g.reservation??null,
+  嵌入:(g.linked||[]).map(x=>({名称:short(x.name),等级:x.level,品质:x.quality,辅助:x.support,需求:short(x.req),基础保留:x.reservation}))}));
+ context.珠宝资料=require('./squire-jewels.cjs').jewelFacts(p,job.weaponSet);
+ if(c){
+  context.旋风击侍从=knight.facts(p,c);
+  if(focus){
+   // Replace the generic single-slot simulation. It assumes 75% caps and
+   // cannot model mirrored rings, granted skills or socketed banner gems.
+   context.装备试算={weaponSet:c.set,floor,locked:c.locked,notes:['按旋风击侍从的抗性、映射和技能来源评估整套。面板为导入原值，不再叠加旗帜或重复乘属性。']};
+   for(const [i,k] of ['fire','ice','light'].entries()){
+    targets[k]=c.resist.caps[i];
+    gaps[k]=Math.max(0,targets[k]-c.resist.baseline[i])
+   }
+  }
+ }
+ return {...context,玩家:who,已答记录:history,导入攻略:guide,DPS试算:dpsData(input.dps,p),天赋试算:statScenario(input.points,p,targets,floor,focus?c:null),
   可搜索部位:r.marketGear().filter(allowed).map(g=>g.slot),已识别最低属性:floor,
   职业:p.role,国服职业:job.role,保留机制装备:p.gear.filter(g=>r.protect(g)).map(g=>g.slot),区服:p.league,等级:p.level,面板:{生命:p.life,护盾:p.es,精魂上限:p.spirit,魔力:p.mana,力敏智:[p.str,p.dex,p.int],火冰电混:p.res,物减闪避格挡:p.def},
   技能:p.skills.map(({name,level,count,supports,req})=>({name,level,count,supports,req})),装备:p.gear.map(g=>({部位:g.slot,类别:g.kind,基底:g.base,词缀:g.mods.slice(0,16).map(x=>short(x,110)),属性:short(g.props),需求:g.req,符文:g.runes,已识别数值:nonzero(r.itemValues(g))})),
   玩家设定目标:Object.fromEntries(Object.entries(prefs).filter(([k])=>!['summon','price','strategy'].includes(k))),
   目标:targets,缺口:nonzero(gaps),每件崇高上限:Math.min(prefs.price||10,prefs.strategy.budget??999),灵体门槛:gm,装备召唤等级加成:job.plus,
   辅助对照:job.active&&!guide?p.skills.map(g=>({技能:g.name,空槽:r.skillGap(g).free,待核对:r.skillGap(g).missing})).filter(x=>x.待核对.length):[],
-  备选:r.upgradePlan().picks.filter(({g})=>allowed(g)).map(({g,v,gains,left})=>({部位:g.slot,卸下损失:nonzero(r.itemValues(g)),搜索:nonzero(v),净提升:gains,仍缺:left})),
+  备选:focus?[]:r.upgradePlan().picks.filter(({g})=>allowed(g)).map(({g,v,gains,left})=>({部位:g.slot,卸下损失:nonzero(r.itemValues(g)),搜索:nonzero(v),净提升:gains,仍缺:left})),
   PoB025:poB,PoE2DB:ref,路线手动记录:short(input.road),学习记录:short(input.lesson),
   核对资料:'1.0异界主线从多里亚尼领引路石，到先驱高塔、远古通道四控制杆、燃石巨塔、东西通道和谜题大厅、灰烬仲裁官、起源之塔。征服者赛季另找瓦瑞克，剧情收集补给招兵，终局建据点选阵营，攻城开宝库，指挥官解锁后分配兵力与富余引路石。全服攻城需要完成赛季终局剧情。'};
 }
@@ -209,7 +227,8 @@ async function advise(archive,input,dir,pob=null){
  ]);
  if(getSettings().revision!==revision)return {error:'AI 接口设置已变化，请重新分析。'};
  const evidenceRule=pob?'\nPoB2对照是独立的理论试验。先核对技能和武器组是否与目标相同，再解释改动、基准偏差、适用范围和实战复测。以国服面板为准。不可把角色属性差值当成伤害增幅，不得把主技能理论值当作实战或召唤队伍总伤。未覆盖、null 或试算组不符时禁止引用对应伤害数值。灵体动作假设独立于主技能，必须注明变体、动作与假设。整组动作估算缺失时禁止自行乘算或增召，精魂保留口径冲突时说明差异。未应用的奖励仅是推测。试穿结果先检查换装前后缺口、引擎与国服面板差值和改动清单。有缺口的配置不得直接推荐购买，多项同时变化不能归因于单件。各档对照中 selected 是展开的方案序号，不代表最优。0 表示保留现装并应用相同天赋和技能等改动。fromRetained 只看相对该对照的换装差异，fromOriginal 是相对原构筑的总变化。先剔除有 error 或 gaps 的方案，再比较各档花费、首领伤害和生存。intermediate 有缺口则明确调整操作顺序。若保留现装更合算要明确建议不买。档位只是目标，不得承诺毕业。辅助替换仅覆盖指定主技能或灵体动作，核对原辅助失去的效果、单次与每秒魔耗、剩余精魂和属性，输出增幅不一定改善清图或整组输出。符文变动会失去原孔效果，runes 步骤由引擎重算，需列明替换部位、材料需求和损失，不假定已拥有或免费。逐步试算的百分比相对上一步，整体变化相对原构筑，不可相加。天赋路线按节点编号及力敏智选择给出，不重复计入假设点数。列明中间缺口，若某一步不满足要求，不建议照此顺序实装。各币种分别列出，价格只代表联查快照，不承诺在售。没有花费证据时不要推断价格。':'';
- const prompt=instructions+planner.instructions+evidenceRule+'\n资料如下\n'+JSON.stringify(data);
+ const squireRule=data.旋风击侍从?'旋风击侍从需分别核对本体、侍从及异界无旗和有旗状态。优先已校准总抗，领袖英姿不可重复叠加。以环境试算为准。减抗只用于额外假设，不能替换现装面板。过抗性后伤害只是一层。剧情奖励和装备授予的净化不能再加回分享值。每次更换权杖都检查净化技能与精魂。比较输出戒指时映射两份，比较暴击率、攻速、伤害、力量和生命。不要根据未提供的侍从装备猜总伤或套用本体伤害。装备授予的技能应另核，旗帜品质和覆盖需列明。':'';
+ const prompt=instructions+planner.instructions+evidenceRule+squireRule+'\n资料如下\n'+JSON.stringify(data);
  const key=crypto.createHash('sha256').update(JSON.stringify([provider,revision,schema,prompt])).digest('hex');
  const file=path.join(dir,'ai-'+key+'.json');
  if(fs.existsSync(file)&&!input.force){

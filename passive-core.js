@@ -2,6 +2,7 @@
 // Classic browser script after passive-tree.js, or a standalone CommonJS module.
 const passiveCore=(()=>{
  const tree=typeof module!=='undefined'&&module.exports?require('./passive-tree.js'):passiveTree;
+ const quest=typeof module!=='undefined'&&module.exports?require('./campaign.js'):typeof campaign!=='undefined'?campaign:null;
  const rows=new Map(tree.nodes.map(r=>[r[0],r])),roles=new Map(),asc=new Map();
  const starts=tree.nodes.filter(r=>r[4]==='start');
  const norm=x=>typeof x==='string'?x.trim().toLowerCase().replace(/[\s_-]/g,''):'';
@@ -44,7 +45,7 @@ const passiveCore=(()=>{
    .slice(0,Math.min(100,Math.max(0,Number.isInteger(limit)?limit:20))).map(x=>x.n)
  }
  function route(allocatedIds,targetId,role=''){
-  const ids=new Set((Array.isArray(allocatedIds)?allocatedIds:[]).map(number).filter(Boolean));
+  const ids=new Set((Array.isArray(allocatedIds)?allocatedIds:[]).map(number).filter(id=>id&&!quest?.known(id)));
   const unknown=[...ids].filter(k=>!rows.has(k)),target=rows.get(number(targetId)),who=roles.get(norm(role));
   const error=reason=>({ok:false,reason,points:null,path:[],from:null,unknown});
   if(!target)return error('未在当前版本找到目标节点');
@@ -86,6 +87,6 @@ const passiveCore=(()=>{
   if(unknown.length||ignored.length)notes.push('仅按已核实的连接试算');
   return {ok:true,reason:notes.join('，'),points:path.length,path,from:view(rows.get(id),who),unknown}
  }
- return {version:tree.version,lookup,search,neighbors,route}
+ return {version:tree.version,lookup,search,neighbors,route,quest}
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=passiveCore;

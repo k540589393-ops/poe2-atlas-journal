@@ -12,13 +12,16 @@ const choice=(...values)=>({type:'string',enum:values});
 const list=(items,maxItems,minItems=0)=>({type:'array',items,minItems,maxItems});
 const each=(keys,type)=>Object.fromEntries(keys.map(k=>[k,type]));
 const gear=obj({slot:text(32,1),...each(['kind','name','base'],text(120)),props:text(512),req:text(300),
- mods:list(text(300),40),runes:list(text(100),8)},['slot','mods']);
-const skill=obj({name:text(100,1),level:{anyOf:[num(100),text(30)]},count:num(12),supports:list(text(100,1),12),req:text(300)},['name','level','count','supports']);
+ mods:list(text(300),40),runes:list(text(100),8),grants:list(text(100),12)},['slot','mods']);
+const optValue={anyOf:[num(9999),{type:'null'}]};
+const skill=obj({name:text(100,1),level:{anyOf:[num(100),text(30)]},count:num(12),supports:list(text(100,1),12),req:text(300),grantedBy:text(32),
+ quality:optValue,reservation:optValue,linked:list(obj({name:text(100,1),level:optValue,quality:optValue,support:{type:'boolean'},reservation:optValue,req:text(300)},['name']),12)},['name','level','count','supports']);
 const nodeId=num(65535,1),nodeList=list(nodeId,512),weaponSet=choice('auto','1','2');
 const overrides={type:'object',maxProperties:512,propertyNames:{pattern:'^[1-9][0-9]{0,4}$'},
  additionalProperties:obj(each(['str','dex','int'],num(5,5)),[])};
 const names={...overrides,additionalProperties:text(18,2)};
-const talents=obj({allocated:nodeList,set1:nodeList,set2:nodeList,overrides,names,stale:{type:'boolean'}},['allocated']);
+const rewards={...overrides,additionalProperties:nodeId};
+const talents=obj({allocated:nodeList,set1:nodeList,set2:nodeList,overrides,names,rewards,version:text(14),stale:{type:'boolean'}},['allocated']);
 const optional=s=>({anyOf:[s,{type:'null'}]});
 const strategy=obj({mode:choice('improve','idea','convert'),target:text(100),weaponSet,locked:list(text(32,1),20),
  budget:optional(num(99999)),available:optional(num(150)),goalNode:optional(nodeId)},[]);
@@ -27,7 +30,8 @@ const profile=obj({
  ...each(['mana','es','spirit','str','dex','int'],num(1e7)),
  res:{...list(num(2000,-2000),4,4),description:'火、冰、电、混沌抗性，按此顺序填写百分数'},
  def:{...list(num(100,0,'number'),3,3),description:'物理减伤、闪避、格挡，按此顺序填写百分数'},
- gear:list(gear,40),skills:list(skill,50),talents:{anyOf:[talents,{type:'null'}]}
+ gear:list(gear,40),skills:list(skill,50),talents:{anyOf:[talents,{type:'null'}]},
+ jewels:optional(list(obj({slot:num(65535),name:text(40),base:text(40),radius:num(3000,1),mods:list(text(240),24)},['slot','name','base','mods']),128))
 },['role','league','level','life','mana','es','spirit','str','dex','int','res','def','gear','skills']);
 const targets=obj({summon:{type:'boolean'},price:num(999,1),...each(['str','dex','int','life','es','chaos'],num(30000))},[]);
 const answers=obj(each(['目标','卡点','主技能','玩法','阶段','升华','召唤','赛季','备注','上次追问','补充'],text(180)),[]);
@@ -54,6 +58,12 @@ const tools=[
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling。可按同档案反复调用，结果不改变角色。',
+  inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
+   squire:obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},
+    environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40)},[]),
+    weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]),
+   trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
  {name:'gem_lookup',description:'用国服中文名称查本地 PoE2DB 技能或辅助。已收录的机制按分段返回，未收录的等级数据返回 null。',
   inputSchema:obj({name:text(100,1),level:num(100,1)},['name'])},
  {name:'compare_dps',description:'同一伤害来源的持续 DPS。每套填单位数 units、有效输出时间 uptime（0–100）和单单位 dps，或平均命中 hit 及每秒有效命中 rate。缺数据先询问玩家。',
@@ -71,11 +81,11 @@ const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 function validate(v,s,key){
  if(s.anyOf){
   if(v===null&&s.anyOf.some(x=>x.type==='null'))return null;
-  const variant=s.anyOf.find(x=>x.type==='object'?plain(v):x.type==='integer'?Number.isInteger(v):typeof v===x.type);
+  const variant=s.anyOf.find(x=>x.type==='object'?plain(v):x.type==='array'?Array.isArray(v):x.type==='integer'?Number.isInteger(v):typeof v===x.type);
   if(variant)return validate(v,variant,key);
  }else if(s.type==='object'&&plain(v)){
   const out={};
-  if(s===overrides||s===names){
+  if(s===overrides||s===names||s===rewards){
    if(Object.keys(v).length>s.maxProperties)throw new Invalid('属性节点过多。');
    for(const [k,a] of Object.entries(v)){
     if(!/^[1-9]\d{0,4}$/.test(k)||Number(k)>65535)throw new Invalid('无效的属性节点编号。');
@@ -187,7 +197,11 @@ function passiveRoute(a,id){
  if(weaponSet==='auto'&&(set1.length||set2.length))result.note='按两组武器的公用节点计算，可指定 1 或 2 复核专精路线。';
  return result
 }
-const handlers={build_context:buildContext,gem_lookup:gemLookup,compare_dps:compareDps,trade_search:tradeSearch,passive_route:passiveRoute};
+function squireReview(a,id){
+ const p=a.profile==='local'?validate(localProfile(id),profile,'profile'):a.profile;
+ try{return require('./squire.cjs').report(p,a)}catch(e){throw new Invalid(e.publicMessage||'请检查装备与市集设置。')}
+}
+const handlers={build_context:buildContext,squire_review:squireReview,gem_lookup:gemLookup,compare_dps:compareDps,trade_search:tradeSearch,passive_route:passiveRoute};
 function execute(tool,args,id){
  try{
   if(!tool)throw new Invalid('未知工具。');

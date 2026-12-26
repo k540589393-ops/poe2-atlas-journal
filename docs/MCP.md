@@ -170,3 +170,25 @@
 `node mcp.cjs` 启动后会等待客户端通过标准输入发来请求。它遵循 [MCP stdio 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)，每行一条 UTF-8 JSON-RPC 消息，每条请求上限 96 KiB。兼容 [initialize 握手](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) 和 [2026-07-28 版本协商](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 及 [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)。[工具列表与调用](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) 使用 `tools/list` 和 `tools/call`。成功返回 `structuredContent` 及等值 JSON 文本，计算失败返回 `isError: true`。
 
 在项目根目录运行 `node --test test/mcp.test.cjs` 可检查进程通信、参数校验、档案边界、伤害试算和市集筛选。Node.js 应用也可直接使用 `require('./mcp.cjs').callTool(name, args)`，同步返回计算结果或 `{error}`。直接调用时不开放本机档案读取。
+
+## 旋风击骑士的本机环境
+
+在授权档案中已导入召唤侍从并连接旋风击时，调用 `squire_review`。用同一份快照先跑现装，再传候选词缀跑一次。每次调用均从快照起算，互不改动，不会向市集下单。
+
+以下为虚构参数。实际调用时应将 `neutral` 替换为已确认的未计旗帜总抗，或改用 `map` 传常驻旗帜生效时的实测总抗。三项均按火、冰、电排序。没有证据时省略对应字段。切换档案或武器组后重新核对。
+
+```json
+{
+  "profile": "local",
+  "strategy": {"weaponSet": "1"},
+  "squire": {
+    "neutral": [50, 45, 48],
+    "environment": {"hit": 1000, "penalty": 12, "maxPenalty": 2, "recent": 1, "whirling": 20}
+  },
+  "trial": [{"slot":"Ring","req":"等级 74","mods":["+15 力量","召唤生物的攻击和施法速度提高 9%"]}]
+}
+```
+
+- `basis.ledger` 解释现装固定来源，`tree.campaign` 标记剧情分支。已体现在面板中的词缀不再累加。
+- `simulation.stages` 仅结算抗性层。`penalty` 和 `maxPenalty` 为这次场景额外减少的百分点，作用于三种元素。`hit` 为每种单元素伤害。`recent` 是最近八秒的不同技能数，范围 0 到 2。`whirling` 为旋风击试算等级，填 0 沿用原技能。
+- `simulation.attack` 比较四种覆盖场景。需要提供侍从武器与手套条件，缺数据时保留空数组。`unmet` 列出已知属性需求差额。各项输入与限制见[骑士计算说明](SQUIRE-OUTPUT.md)。

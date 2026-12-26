@@ -1,0 +1,153 @@
+'use strict';
+const squireUI=(()=>{
+ const enabled=()=>online&&P.skills?.some(s=>s.name==='召唤侍从'&&s.supports.includes('旋风击'));
+ const stateKey=()=>[hash,saved.strategy?.weaponSet||'auto'].join('/');
+ const input=()=>enabled()&&saved.squire?.stamp===stateKey()?saved.squire.data:undefined;
+ const fmt=v=>v==null?'未核实':v.join(' / ')+'%';
+ const signed=n=>n>0?'+'+n:String(n);
+ const names={minionDamage:'召唤伤害',minionSpeed:'召唤攻速',minionCrit:'召唤暴击率提高',allyDamage:'友军伤害',allySpeed:'友军攻速',allyCrit:'友军暴击率提高',allyFlat:'友军攻击平均点伤'};
+ const metrics=out=>Object.entries(names).map(([k,label])=>`<div><small>${label}</small><strong>${out.before[k]}${out.delta[k]?' → '+out.after[k]:''}${k==='allyFlat'?'':'%'}</strong></div>`).join('');
+ function scenes(s){
+  if(!s)return '';
+  const e=s.settings,k=s.skill;
+  return `<section class="sqProof"><h3>异界环境试算 · 火 / 冰 / 电</h3>
+  <p>额外减抗 ${e.penalty} 个百分点，抗性上限降低 ${e.maxPenalty} 个百分点。每种元素单独承受 ${e.hit} 点伤害。</p>
+  <div class="sqScroll"><table><thead><tr><th>场景</th><th>生效抗性</th><th>过抗性后伤害</th></tr></thead><tbody>
+  ${s.stages.map(x=>'<tr><td>'+cleanText(x.label)+'</td><td>'+fmt(x.effective)+'</td><td>'+x.taken.join(' / ')+'</td></tr>').join('')}</tbody></table></div>
+  <p>${k.base?'旋风击 '+k.level+' 级，基础攻击伤害倍率 '+k.base+'%。'+(k.goal!==k.level?'试算 '+k.goal+' 级为 '+k.projected+'%，仅倍率变化 '+signed(k.gainPct)+'%。':''):''}过去 8 秒假设使用 ${k.recent} 种不同技能，对应总增 ${k.morePct}%。</p>
+  ${s.attack.length?'<div class="sqScroll"><table><thead><tr><th>侍从位置</th><th>同杖攻击指数</th><th>换装</th><th>含等级变化</th></tr></thead><tbody>'+s.attack.map(x=>'<tr><td>'+cleanText(x.label)+'</td><td>'+x.before+' → '+x.after+'</td><td>'+signed(x.changePct)+'%</td><td>'+(x.withLevelPct==null?'待核':signed(x.withLevelPct)+'%')+'</td></tr>').join('')+'</tbody></table></div>':''}
+  <p>${s.cautions.map(cleanText).join(' ')}</p><small>${cleanText(s.scope)}</small></section>`
+ }
+ function detail({resist:r,output:o,simulation}){
+  const v=o.estimate,miss=r.gap.some(Boolean),delta=Object.keys(names).filter(k=>o.delta[k]).map(k=>names[k]+' '+signed(o.delta[k])+(k==='allyFlat'?'':'%'));
+  return `<div class="sqReview"><b>${cleanText(r.source)}　${fmt(r.total)}</b>
+   <p>${miss?'火 / 冰 / 电缺口 '+fmt(r.gap):'高于目标 '+fmt(r.excess)} · ${r.capConfirmed?'自定上限':'估算上限'} ${fmt(r.caps)}</p>${scenes(simulation)}
+   ${r.neutralAfter?'<p>未计旗帜的装备基线 '+fmt(r.neutralAfter)+'</p>':''}${!r.confirmed?'<p>估算值需核对异界面板，不代表实测满抗。</p>':''}
+   <p>${delta.join('　')||'已识别的侍从攻击词缀无变化'}</p>
+   ${v.ok?`<b>同杖攻击指数变化 · 在场 ${signed(v.inside.gainPct)}%　离场 ${signed(v.outside.gainPct)}%</b>`:'<b>只比较词缀，未算实战总 DPS</b>'}
+   <p>${o.weaker?'已识别的输出词缀只有损失，建议保留现装。':o.mixed?'输出有得有失，请结合侍从节杖与实际覆盖率验证。':''}</p>
+   <details><summary>计算条件和未计入项</summary><p>${v.limits.map(cleanText).join(' ')}</p>
+    <p>${[...new Set([...o.before.ignored,...o.after.ignored])].map(cleanText).join(' · ')}</p></details></div>`
+ }
+ function foundationView(d){
+  const {tree:t,basis:b,resistance:r}=d,flag=t.banner,sp=b.spirit,esc=cleanText;
+  const lines=a=>a.map(esc).join('、');
+  const pct=v=>v==null?'待核对':v+'%';
+  const p=flag.effects||{},l=b.ledger,q=t.campaign;
+  const foot=b.jewels.items.map(j=>'<p><b>'+esc(j.name)+'</b>　'+lines(j.mods)+(j.notables?.length?'<br>覆盖 '+lines(j.notables):'')+'</p>').join('');
+  return '<div class="sqProof"><b>'+ (r.permanent?'溃灭之阵 · 不灭传承 '+(sp.legacyLevel||'未知')+' 级 · 按常驻试算':'未计常驻战旗')+'</b>'+
+   (r.permanent?'<p>'+lines(sp.flags)+'。传承光环强度 '+pct(flag.more)+'，已识别增幅 '+pct(flag.increased)+'。'+(flag.perBanner!=null?'领袖英姿每旗 '+flag.perBanner+'%，逐旗向下取整合计 '+flag.floorPerBannerTotal+'%。':'')+'</p>'+
+   '<p>战旗攻击伤害总增 '+pct(p.attackDamageMore)+'，攻速提高 '+pct(p.attackSpeed)+'。恐怖战旗元素抗性上限增量 '+pct(p.maxEleRes)+'，均为取整前估算。</p>':'')+
+   '<p>传承内旗帜基础保留 '+sp.flagBase+'，辅助额外保留标注 '+sp.extra+'。未读到实际开关，保留效能与剩余精魂待核对。</p></div>'+
+   '<details><summary>国服规则与来源核对 · 现装精魂 '+l.spiritKnown+' / '+sp.ceiling+' · 剧情奖励 '+q.rows.length+'</summary>'+
+   '<p>精魂来源　剧情 '+(q.sum.spirit||0)+'　'+l.gear.filter(x=>x.spirit).map(x=>esc(slots[x.slot]||x.slot)+' '+x.spirit).join('　')+'。'+(l.spiritGap?'待解释差额 '+signed(l.spiritGap):'已与分享上限对齐')+'。</p>'+
+   '<p>固定火 / 冰 / 电抗性　装备 '+fmt(l.gearRes)+'　剧情 '+fmt(l.storyRes)+'。分项仅供追溯，不再加到导入面板。</p>'+
+   l.purity.map(x=>'<p>'+esc(slots[x.slot]||x.slot)+'授予 '+x.level+' 级'+esc(x.name)+'，基础 +'+x.base+'%。换武器需重新核对。</p>').join('')+
+   '<p>已识别力 / 敏 / 智增幅 '+fmt([d.rates.str,d.rates.dex,d.rates.int])+'，对固定数值净变化向下取整。'+(l.squireBase?'侍从技能每项基础属性 +'+l.squireBase+'，镶嵌与装备另算。':'')+'</p>'+
+   '<p>剧情记录　'+lines(q.rows.map(x=>x.name+(x.id?'':'（分支待确认）')))+'。</p>'+
+   '<p>本版按国服 1.0 客户端静态表与 PoB2 0.26.0 校对。每次计算只读取当前快照，不实时连接游戏。</p></details>'+
+   '<details><summary>现装授予技能、镶嵌物与全部技能组</summary>'+
+   b.sources.map(g=>'<p><b>'+esc(slots[g.slot]||g.slot)+' · '+esc(g.name)+'</b>　'+lines([...g.grants,...g.runes])+'</p>').join('')+
+   b.groups.map(g=>'<p><b>'+esc(g.name)+' '+esc(g.level||'')+'</b>　'+(g.source?esc(slots[g.source]||g.source)+'授予　':'')+(g.reservation?'基础保留 '+g.reservation+'　':'')+g.linked.map(x=>esc(x.name)+(x.level?' '+x.level+'级':'')+(x.quality!=null?' '+x.quality+'%品':'')).join(' · ')+'</p>').join('')+
+   '<p>辅助红 / 绿 / 蓝 '+[b.counts.str,b.counts.dex,b.counts.int].join(' / ')+'，未分类 '+b.counts.unknown+'。嵌入的主动技能不计入颜色。</p></details>'+
+   '<details><summary>天赋 '+t.nodeCount+' · 涂油 '+(lines(t.anoints)||'未核实')+' · 珠宝 '+(b.jewels.known?b.jewels.items.length:'未核实')+'</summary>'+
+   '<p>顽强的战友传递力量 '+(t.companionStrength??'未核实')+'，未换算伤害。天赋在场范围提高 '+t.presence+'%，装备提高 '+t.gearPresence+'%。</p>'+
+   '<p>天赋提供伙伴与召唤伤害提高 '+t.mods.minionDamage+'%，攻速提高 '+t.mods.minionSpeed+'%，在场友军伤害提高 '+t.mods.allyDamage+'%。</p>'+
+   '<p>额外冰霜 '+t.extraCold+'%，额外混沌 '+t.extraChaos+'%，独立于伤害提高。</p>'+
+   '<p>节点选择 '+(lines(t.overrides.map(x=>x.name))||'未见')+'。未映射 '+t.unknown.length+' 项。</p>'+
+   foot+[...b.jewels.notes,...t.limits].map(n=>'<p>'+esc(n)+'</p>').join('')+
+   '<details><summary>天赋逐条依据</summary>'+t.contributions.map(x=>'<p>'+esc(x.name)+'　'+esc(x.stat)+'</p>').join('')+'</details></details>'
+ }
+ function panel(){
+  if(!enabled())return '';
+  const a=input()||{},esc=cleanText;
+  const triple=(k,label)=>`<fieldset class="sqTriple"><legend>${label}</legend>${['火','冰','电'].map((l,i)=>`<label>${l}<input type="number" name="${k}${i}" value="${esc(a[k]?.[i]??'')}" min="${k==='caps'?75:-200}" max="${k==='caps'?90:2000}" placeholder="${k==='caps'?'75':'待测'}"></label>`).join('')}</fieldset>`;
+  const weapon=[['dps','节杖总秒伤'],['aps','每秒攻击次数'],['crit','暴击率 %']].map(([k,label])=>`<label>${label}<input type="number" name="${k}" value="${esc(a.weapon?.[k]??'')}" step="any" min="0"></label>`).join('');
+  return `<section class="panel content sqPanel"><div class="head"><h2>旋风击 · 骑士侍从</h2><a class="more" href="https://docs.qq.com/doc/DWlVoeVNLa09UcFln" target="_blank" rel="noopener noreferrer">原攻略第三部分 ↗</a></div>
+   <div id="sqNow"></div>
+   <form id="sqForm">
+   <details><summary>校准异界抗性与侍从节杖${a.neutral?' · 已记录无旗面板':''}</summary>
+   <p>同一武器组、无减抗词缀的异界，填未触发咒符时括号里的总抗。每行填三项或全部留空。有常驻实测时直接用，只有无旗总抗时按不灭传承与天赋试算。</p>
+   <div class="sqGrid">${triple('neutral','未计旗帜 · 火冰电')+triple('map','常驻战旗 · 火冰电')+triple('caps','常驻抗性上限')}</div>
+   <button type="button" class="more" id="sqCopy">分享值填入无旗栏</button>
+   <button type="button" class="more" id="sqMap">分享值已含常驻战旗</button>
+   <p><label><input type="checkbox" name="disableFlags" ${a.disableFlags?'checked':''}> 不启用不灭传承，按无旗状态试算</label></p>
+   <p>只在确认当前镶嵌和侍从手套后计算同杖攻击指数。本体权杖单独计算，不能填在这里。</p>
+   <div class="sqGrid">${weapon}<label>手套暴击率提高 %<input type="number" min="20" max="30" name="gloveCrit" placeholder="按 20 试算" value="${esc(a.gloveCrit??'')}"></label></div>
+   <label><input name="maligaro" type="checkbox" ${a.maligaro?'checked':''}> 侍从已装备马雷格罗的玫红手套</label>
+   </details>
+   <details><summary>模拟环境 · 地图、技能与伤害</summary>
+   <p>可用同一套装备反复试算。减抗填本次额外减少的百分点，别重复填已经反映在面板上的惩罚。技能等级留空则沿用现装。</p>
+   <div class="sqGrid">${[['penalty','额外降低三抗',100,0],['maxPenalty','降低三抗上限',30,0],['hit','单次元素伤害',10000000,1000],['recent','过去 8 秒侍从用过几种技能',2,0],['whirling','试算旋风击等级',40,'']].map(([key,label,max,def])=>'<label>'+label+'<input type="number" name="'+key+'" min="0" max="'+max+'" value="'+esc(a.environment?.[key]??def)+'"></label>').join('')}</div></details>
+   <details><summary>整套试穿 · 粘贴候选装备词缀</summary>
+    <p>每行一条有效词缀，含保留符文。等级与属性需求填在单独一栏，不填则只校验保留件。空白部位沿用现装。带精魂或友军词缀的权杖仅供手动查价试穿，多件联查会保护此类权杖。</p>
+    <div id="sqTrial" class="sqGrid"></div></details>
+   <details><summary>按原攻略查国服市集</summary><p>每种通货独立上限，未填不查。崇高石另受本机单件和总预算约束。仅节杖供侍从使用，已购时无需勾选。</p>
+   <div class="sqGrid">${['divine','chaos','exalted'].map(k=>`<label>${coinNames[k]}<input name="${k}" type="number" min="0" max="99999" placeholder="不查"></label>`).join('')}</div>
+   <label><input name="staff" type="checkbox"> 同时检索侍从节杖</label></details>
+   <button class="gold" type="submit">保存校准并试算</button> <a class="more" href="#market">多件联查</a>
+   <p id="sqStatus" role="status"></p></form><div id="sqResult"></div></section>`
+ }
+ function init(){
+  const form=$('#sqForm');if(!form)return;
+  const status=$('#sqStatus'),stamp=stateKey(),info=$('#sqResult'),el=form.elements;
+  let turn=0,mapFromShare=input()?.mapFromShare===true;
+  for(let i=0;i<3;i++)el['map'+i].addEventListener('input',()=>{mapFromShare=false});
+  const val=k=>el[k].value===''?undefined:Number(el[k].value);
+  function config(){
+   const a={disableFlags:el.disableFlags.checked,maligaro:el.maligaro.checked,gloveCrit:val('gloveCrit')};
+   a.mapFromShare=mapFromShare;
+   a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
+   for(const k of ['neutral','map','caps']){
+    const v=[0,1,2].map(i=>val(k+i));
+    if(v.some(n=>n!=null))a[k]=v
+   }
+   const w={dps:val('dps'),aps:val('aps'),crit:val('crit')};
+   if(Object.values(w).some(n=>n!=null)){
+    if(Object.values(w).some(n=>n==null))throw Error('请完整填写三项节杖数据。');
+    a.weapon=w
+   }
+   return a
+  }
+  for(const [id,mode] of [['#sqCopy','neutral'],['#sqMap','map']])$(id).onclick=()=>{
+   P.res.slice(0,3).forEach((n,i)=>{el[mode+i].value=n;el[(mode==='map'?'neutral':'map')+i].value=''});
+   mapFromShare=mode==='map';el.disableFlags.checked=false;form.oninput()
+  };
+  async function run(submit){
+   const current=++turn;
+   status.textContent='正在核对本体和侍从…';info.replaceChildren();
+   try{
+    const squire=submit?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].map(k=>[k,val(k)||0]));
+    const trial=Array.from(form.querySelectorAll('textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
+    const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({hash,squire,trial,wallet,includeStaff:el.staff.checked,league:league(),strategy:saved.strategy,targets:{price:saved.price||10}})});
+    if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
+    const d=await response.json();
+    if(current!==turn||!form.isConnected||stamp!==stateKey())return;
+    if(d.error)throw Error(d.error);
+    if(submit){
+     saved.squire={stamp,data:squire};save();
+     if($('#liveForm'))$('#liveForm').dispatchEvent(new Event('input'));
+    }
+    const show=a=>a.map(g=>cleanText(g.name)+(g.seen?(g.level?' '+g.level+'级'+(g.quality!=null?' / '+g.quality+'%品':' / 品质未回传'):''):' · 未见')).join('　');
+    $('#sqNow').innerHTML=`<p>本体武器组 ${d.set==='auto'?'待确认':d.set}　精魂上限 ${d.spirit}　${d.copy?'卡兰德之触已按双份计算':''}</p>
+    <p>${show(d.skills)}</p><p>${show(d.flags)}</p>
+    <p>领袖英姿 ${d.leader==null?'待核':d.leader?'已点':'未见'}　宝石爱好者 ${d.gemFan==null?'待核':d.gemFan?'已点':'未见'}</p>
+    ${foundationView(d)}<h3>装备提供的侍从输出词缀</h3>
+    <div class="sqStats">${metrics(d.output)}</div><p>${cleanText(d.resistance.source)}　火冰电 ${fmt(d.resistance.baseline)}　混沌 ${P.res[3]}%</p>
+    <details><summary>核对原攻略与技能来源</summary>${d.notes.map(n=>'<p>'+cleanText(n)+'</p>').join('')}</details>`;
+    if(!$('#sqTrial').children.length){
+     $('#sqTrial').innerHTML=['Ring','Ring2','Belt','Gloves','Boots',d.set==='1'?'Weapon':d.set==='2'?'Weapon2':null].filter(k=>k&&!d.locked.includes(k)).map(k=>`<div><label>${cleanText(slots[k])}<textarea rows="4" name="${k}" placeholder="填写完整词缀"></textarea></label><label>穿戴需求<input type="text" maxlength="300" name="req${k}" placeholder="等级 70，力量 50"></label></div>`).join('')
+    }
+    let s=detail({resist:d.resistance,output:d.output,simulation:d.simulation});
+    if(trial.length)s+=`<p>装备固定生命净变化 ${signed(d.net.life)}，换后力敏智估算 ${Object.values(d.attrs).join(' / ')}，混抗 ${d.chaosAfter}%</p>`+d.unmet.map(x=>`<p>${cleanText(slots[x.item]||x.item)} 缺 ${x.missing} ${({str:'力量',int:'智慧',dex:'敏捷',level:'等级'})[x.key]}</p>`).join('');
+    if(d.queries.length)s+='<h3>按现装搜索 · 未复核在售</h3>'+d.queries.map(q=>`<p><a class="more" href="${cleanText(q.url)}" target="_blank" rel="noopener noreferrer">${cleanText(q.label)} ≤ ${q.price} ${coinUnits[q.currency]} ↗</a>　${cleanText(q.detail)}</p>`).join('');
+    info.innerHTML=s;
+    status.textContent=submit?'校准仅用于当前装备快照与武器组。试穿词缀不发送给 AI。':''
+   }catch(e){if(turn===current)status.textContent=e.message}
+  }
+  form.onsubmit=e=>{e.preventDefault();run(true)};
+  form.oninput=()=>{turn++;info.replaceChildren();status.textContent='输入已变更，请重新试算。'};
+  run(false)
+ }
+ return {input,panel,init,detail}
+})();

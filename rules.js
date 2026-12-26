@@ -95,7 +95,8 @@ function activeRequirements(){
  // In auto mode, keep enough of each attribute to switch between both sets.
  const gear=P.gear.filter(g=>group==='auto'||!groupOf(g)||groupOf(g)===group);
  return [...gear.map(g=>({slot:g.slot,name:g.name||g.base,req:requirements(g.req)})),
-  ...P.skills.map(s=>({slot:null,name:s.name,req:requirements(s.req)}))];
+  ...P.skills.filter(s=>!s.grantedBy||!P.gear.some(g=>g.slot===s.grantedBy&&g.grants?.includes(s.name))).map(s=>({slot:null,name:s.name,req:requirements(s.req)})),
+  ...P.skills.flatMap(s=>s.name==='不灭传承'?(s.linked||[]).filter(g=>g.support===false).map(g=>({slot:null,name:g.name,req:requirements(g.req)})):[])];
 }
 function buildNeeds(){
  const job=vocation(),gm=gemGoal(),floor={int:0,dex:0,str:0};
@@ -245,7 +246,7 @@ function itemValues(g){
  if(!g)return out;
  out.es=Number((g.props||'').match(/能量护盾\s*[:：]?\s*([0-9,]+)/)?.[1]?.replace(/,/g,'')||0);
  for(let m of g.mods){
-  if(/羁绊|每[有点个]|每\s*\d+|附近|队友|召唤生物的|期间|时，|有几率|当你/.test(m))continue;
+  if(/羁绊|每[有点个]|每\s*\d+|附近|队友|友军|伙伴|扈从|召唤生物(?!技能等级)|期间|时，|有几率|当你|若你|咒符生效/.test(m))continue;
   const v=Number(m.match(/[+-]?\d+(?:\.\d+)?/)?.[0]||0);
   rollStats(m,out,v);
   if(m.includes('所有召唤生物技能等级'))out.minion+=v;
@@ -267,6 +268,7 @@ function marketGear(){
 }
 function protect(g){
  if(g.empty)return '';
+ if(['法师之血','卡兰德之触','斯瓦林','溃灭之阵','圣洁君临'].includes(g.name)||g.mods?.some(m=>/映射另一枚戒指|配置\s*庞大侍从/.test(m)))return '流派机制';
  if(g.slot==='Offhand'&&!/法器|盾牌|轻盾|箭袋/.test(g.kind||g.props||''))return '非防具副手';
  if(/永恒紧缩之戒/.test(g.name)||g.mods?.some(m=>/在场的友军|附近的友军|友方.*额外|获得等同于.*额外.*伤害|伤害转换|伤害转化为/.test(m)))return '流派机制';
  return ''

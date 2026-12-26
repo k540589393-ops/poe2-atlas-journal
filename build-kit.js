@@ -22,7 +22,7 @@ const buildKit=(()=>{
   const points={str:0,dex:0,int:0},notables=[],unknown=[];
   for(const id of ids){
    const n=graph.lookup(id,role);
-   if(!n){unknown.push(id);continue}
+   if(!n){if(!graph.quest?.known(id))unknown.push(id);continue}
    if(['notable','keystone','ascendancy','socket'].includes(n.kind)||tree.names?.[id]){
     const name=tree.names?.[id]||n.name;
     notables.push({id,name,kind:n.kind,stats:name===n.name?n.stats.slice(0,3):[]})

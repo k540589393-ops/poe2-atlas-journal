@@ -3,7 +3,7 @@ const coinNames={exalted:'崇高石',chaos:'混沌石',divine:'神圣石'};
 const coinUnits={exalted:'E',chaos:'C',divine:'D'};
 const coinText=obj=>Object.entries(obj).filter(([,n])=>n>0).map(([k,n])=>n+' '+coinNames[k]).join(' ＋ ');
 let liveState={busy:false,status:'',wallet:null,count:2,request:'',relax:true,evidence:true,result:'',key:''};
-const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,pointCounts(),saved.interview,saved.dialog,guideInput(),dpsAdvice()]);
+const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,typeof squireUI!=='undefined'?squireUI.input():null,pointCounts(),saved.interview,saved.dialog,guideInput(),dpsAdvice()]);
 function livePanel(){
  const f=liveState,valid=f.key===liveKey(),policy=marketPolicy();
  const {kept,allowed,group}=marketCore.liveGear(P,{vocation,marketGear,protect,itemValues},saved.strategy?.locked||[]);
@@ -20,9 +20,10 @@ function livePanel(){
  ${Object.keys(coinNames).map(k=>`<label>${coinNames[k]} · ${coinUnits[k]}<input name="${k}" type="number" step="1" min="0" max="99999" placeholder="不查" value="${f.wallet?.[k]??(k==='exalted'?policy.budget??saved.price??10:'')}"></label>`).join('')}</div>
  <label>换装目标<input name="request" maxlength="120" placeholder="例如 保留两枚输出戒指，优先补电抗和智慧，鞋子至少 25 移速" value="${cleanText(f.request)}"></label>
  <label class="liveOption"><input type="checkbox" name="relax" ${f.relax?'checked':''}>允许自动重查一次。零匹配时降低起搜值。市集物理秒伤达标但当前面板整批不足时，提高市集筛选值再找，保留面板下限。预算、类别和等级不变。</label>
+ <label class="liveOption"><input type="checkbox" name="recover" ${f.recover?'checked':''}>首次复核时若每套都有挂单失效，自动补查受影响部位并让 AI 重新组装一次，最多增加 1 次 API 调用。手动刷新库存仍只查价。</label>
  <label class="liveOption"><input type="checkbox" name="evidence" ${f.evidence?'checked':''}>向所选模型提供已导入的攻略正文、近期问答与有效 DPS 试算（如有）。</label>
  <small>${weaponHint}崇高石另受单件 ${saved.price||10} E${policy.budget!=null?'、总额 '+policy.budget+' E':''} 限制。${kept.length?'本轮保护 '+kept.map(g=>slots[g.slot]).join('、')+'。':''}</small>
- <div class="liveFooter"><button class="gold" ${!online||policy.budget===0?'disabled':''}>${f.busy?'正在联查…':'查询在售并让 AI 组装'}</button><small>最多调用两次所选 AI API，发送脱敏构筑、目标与候选属性和原价。只读查询，不购买。</small></div>
+ <div class="liveFooter"><button class="gold" ${!online||policy.budget===0?'disabled':''}>${f.busy?'正在联查…':'查询在售并让 AI 组装'}</button><small>常规联查最多调用两次所选 AI API，发送脱敏构筑、目标与候选属性和原价。只读查询，不购买。</small></div>
  </fieldset></form>
  <details ${(!bridge||!onlineAPI)&&!f.busy?'open':''}><summary>首次使用与数据范围</summary><p>在 Chrome 或 Edge 的扩展管理中开启开发者模式，选择「加载已解压的扩展程序」，选手记目录下的 trade-export 文件夹。刷新本页，在同一浏览器打开并登录国服市集。扩展通过官方页面发起查询，不向手记或 AI 提交登录凭据。</p><p>在「AI 接口设置」选择 Responses 或 Chat Completions。每个部位按每种启用的币种读取最多 8 个低价候选。结果只代表此次样本，购买前请回到市集核对属性、价格和库存。</p></details>
  <div id="liveStatus" role="status">${cleanText(valid?f.status:f.key?'资料或目标有变化，旧结果已隐藏。':'')}</div><div id="liveOutput">${valid?f.result:''}</div></section>`
@@ -141,7 +142,9 @@ function showCombination(d,league){
  if(!d.items?.length)return output+'<p>'+esc(d.risks)+'</p>';
  const misses=Object.entries(d.missing).map(([k,n])=>tradeNames[k]+'差 '+n).join(' · ');
  const changes=Object.entries(d.loss).filter(([,n])=>n).map(([k,n])=>tradeNames[k]+' '+(n>0?'+':'')+n).join(' · ');
- return output+`<div class="sumLine"><b>合计　${esc(coinText(d.paid))}</b><p>试算火 / 冰 / 电 / 混　${rkeys.map(k=>Math.min(75,d.after[k])+'%').join(' / ')}　　力 / 敏 / 智　${['str','dex','int'].map(k=>d.after[k]).join(' / ')}</p><small>${esc(misses||'按识别的三抗和属性目标达标')}　${esc(changes)}</small></div>
+ return output+`<div class="sumLine"><b>合计　${esc(coinText(d.paid))}</b><p>试算总抗 火 / 冰 / 电 / 混　${rkeys.map(k=>d.after[k]+'%').join(' / ')}　　力 / 敏 / 智　${['str','dex','int'].map(k=>d.after[k]).join(' / ')}</p><small>${esc(misses||(d.squire&&!d.squire.resist.confirmed?'仅为场景试算，购买前需核对实测总抗和上限':'按识别的三抗和属性目标达标'))}　${esc(changes)}</small></div>
+ ${d.squire?squireUI.detail(d.squire):''}
+ ${d.sequence?.length?'<div class="swapSequence"><b>建议换装顺序</b><ol>'+d.sequence.map(x=>'<li>'+esc(slots[x.slot])+'　换后力量 '+x.str+' · 敏捷 '+x.dex+' · 智慧 '+x.int+'</li>').join('')+'</ol><small>按当前加点假设逐件替换。每步核对已识别的装备与技能需求，实际操作前请确认游戏面板。</small></div>':''}
  <div class="quoteGrid">${d.items.map(x=>`<article><small>${slots[x.slot]}　·　${esc(x.base)}</small><h3>${esc(x.name||x.base)}</h3><b>${esc(x.price)} ${coinNames[x.currency]}</b><p>${esc(x.why)}</p>${x.audit?'<small>'+esc(auditText(x.audit))+'</small>':''}<details><summary>核对挂单词缀</summary><p>${esc(x.props)}<br>${esc(x.req)}<br>${x.mods.map(esc).join('<br>')}</p></details>${stockLink(league,x.queryId)}</article>`).join('')}</div>
  <p>${esc(d.risks)}</p><small>原面板可能隐藏溢出抗性。血盾仅比较装备直接数值，条件效果、天赋倍率和技能可用性需游戏核对。</small>`
 }
@@ -160,28 +163,69 @@ function initLivePanel(){
  }
  function read(){
   const data=Object.fromEntries(new FormData(form));
-  f.request=data.request;f.relax=!!data.relax;f.evidence=!!data.evidence;f.count=Number(data.quantity);
+  f.request=data.request;f.relax=!!data.relax;f.recover=!!data.recover;f.evidence=!!data.evidence;f.count=Number(data.quantity);
   f.wallet=Object.fromEntries(Object.keys(coinNames).map(k=>[k,data[k]||'']))
  }
- form.oninput=()=>{read();f.key='';f.result='';f.status='';f.stock=null;$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
- async function recheck(status,verify){
+ function clearQuotes(){
+  if(linkedPob?.quoted)linkedPob=null;
+  f.verified=null;f.confirmed=[];f.stock=null;f.result=''
+ }
+ form.oninput=()=>{read();clearQuotes();f.key='';f.status='';$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
+ async function chooseBatch(batchPlan,round,status,verify){
+  const batches=await officialQuery(batchPlan);verify();
+  if(batches.some(b=>b.items?.some(it=>!/^[a-f0-9]{64}$/.test(it.fingerprint))))throw Error('缺少物品校验码，请重新加载市集扩展并刷新官方页面。');
+  f.result+='<details><summary>'+round+'</summary>'+batchPlan.queries.map((q,i)=>'<p>'+slots[q.slot]+'　'+(q.label?cleanText(q.label):q.key==='totalEle'?'总元素抗性':marketCore.weaponLabels[q.key]||tradeNames[q.key])+' ≥ '+q.min+'　≤ '+q.price+' '+coinNames[q.currency]+'　·　'+sampleText(batches[i],q.query,q.panelMin)+'　'+stockLink(batchPlan.league,batches[i].queryId)+reviewOffers(batches[i],q.query,q.panelMin).filter(x=>x.audit).map(x=>'<br><small>'+cleanText(x.name||x.base||'武器')+'　'+cleanText(auditText(x.audit))+'</small>').join('')+'</p>').join('')+'</details>';
+  status('正在按实际在售词缀与原价比较方案…');
+  const result=await livePost({phase:'choose',id:batchPlan.id,batches,hash,settingsRevision:aiSettingsRevision()});
+  verify();return result
+ }
+ async function recoverStock(status,verify){
+  verify();
+  const {result,realm,records,checks}=f.stock;
+  if(!checks||!result.recovery)throw Error('补查已结束，请重新联查。');
+  f.stock=null;f.result=records;
+  if(Date.now()>=result.recoveryUntil)throw Error('补查已过期，请重新联查。');
+  status('正在核对失效部位和原始筛选条件…');
+  const plan=await livePost({phase:'recover',id:result.recovery,batches:checks,hash,settingsRevision:aiSettingsRevision()});
+  verify();
+  const affected=[...new Set(plan.queries.map(q=>slots[q.slot]))].join('、');
+  status('正在补查'+affected+'，保留已复核且未失效的报价…');
+  const replacement=await chooseBatch(plan,'失效补查 · '+affected,status,verify);
+  if(!replacement.items?.length){
+   f.result=showCombination(replacement,realm)+f.result;
+   status('补查结束，未找到合适的完整组合。');
+   return
+  }
+  f.stock={result:replacement,realm,records:f.result,recovered:affected};
+  await recheck(status,verify)
+ }
+ async function recheck(status,verify,automatic=false){
   const {result,realm,records}=f.stock;
   if(linkedPob?.quoted)linkedPob=null;
   f.verified=null;f.confirmed=[];
   f.result=records;
+  const checks=[];
   const {option,confirmed,changed}=await marketCore.confirmStock(result,async(queries,i)=>{
    status('正在复核第 '+(i+1)+' 套的库存、属性和原价…');
    const rows=await officialQuery({id:crypto.randomUUID(),league:realm,queries});verify();
-   return rows
+   checks.push(rows);return rows
   },true).catch(err=>{
    f.result='<button type="button" id="recheckStock" class="more">重试库存复核 · 不调用 AI</button>'+records;
    throw err
   });
   const affected=changed.map(x=>slots[x]).join('、');
+  if(!option&&result.recovery){
+   if(Date.now()>=result.recoveryUntil)throw Error(affected+'挂单已失效，补查已过期，请重新联查。');
+   f.stock.checks=checks;
+   if(automatic)return await recoverStock(status,verify);
+   f.result='<button type="button" id="recoverStock" class="more">补查'+affected+'并重新组装 · 最多 1 次 AI 调用</button>'+records;
+   status(affected+'挂单已失效，所有方案均受影响。可在本轮选案后 5 分钟内补查一次。');
+   return
+  }
   if(!option)throw Error(affected+'挂单属性、价格或库存已变，没有通过复核的替代组合。请重新联查或查看官方搜索记录。');
   f.confirmed=confirmed;
   showTiers(option);
-  const msg=(option!==result?'已切换至备用方案。':'')+(changed.length?affected+'有挂单发生变化，相关方案已移除。':'');
+  const msg=(f.stock.recovered?'已补查'+f.stock.recovered+'并重组。':'')+(option!==result?'已切换至备用方案。':'')+(changed.length?affected+'有挂单发生变化，相关方案已移除。':'');
   status('国服市集查询完成　'+stamp(Date.now(),true)+'　'+confirmed.length+' 套通过库存、原价及物品属性复核。'+msg+'购买前请再次确认。')
  }
  $('#liveOutput').onclick=async e=>{
@@ -204,7 +248,7 @@ function initLivePanel(){
    },{once:true});
    location.hash='skills';return
   }
-  if(e.target.id!=='recheckStock'||f.busy||!f.stock||f.key!==liveKey())return;
+  if(!['recheckStock','recoverStock'].includes(e.target.id)||f.busy||!f.stock||f.key!==liveKey())return;
   f.busy=true;form.querySelector('fieldset').disabled=true;
   const key=f.key;
   const verify=()=>{if(key!==liveKey())throw Error('资料有变化，请重新联查。')};
@@ -212,13 +256,13 @@ function initLivePanel(){
    f.status=t;
    if($('#liveStatus')&&key===liveKey()){$('#liveStatus').textContent=t;$('#liveOutput').innerHTML=f.result}
   };
-  try{await recheck(status,verify)}catch(err){status(err.message)}
+  try{if(e.target.id==='recoverStock')await recoverStock(status,verify);else await recheck(status,verify)}catch(err){status(err.message)}
   finally{f.busy=false;if($('#liveForm')){$('#liveForm fieldset').disabled=false;$('#liveForm .gold').textContent='查询在售并让 AI 组装'}}
  };
  form.onsubmit=async e=>{
   e.preventDefault();if(f.busy)return;
-  if(linkedPob?.quoted)linkedPob=null;
-  read();f.key=liveKey();f.busy=true;f.result='';f.stock=null;
+  clearQuotes();
+  read();f.key=liveKey();f.busy=true;
   function status(t){
    f.status=t;
    if($('#liveStatus')&&f.key===liveKey()){$('#liveStatus').textContent=t;$('#liveOutput').innerHTML=f.result}
@@ -237,24 +281,16 @@ function initLivePanel(){
    status('1 / 3　AI 正在按角色和预算拆分条件…');
    const info=coachInput();
    const evidence=f.evidence?{guide:info.guide,dialog:info.dialog,dps:info.dps}:{};
-   const plan=await livePost({phase:'plan',hash,settingsRevision:aiSettingsRevision(),strategy:info.strategy,answers:{...info.answers,备注:[f.request,info.answers?.备注].filter(Boolean).join('。')},points:info.points,targets:info.targets,count:f.count,wallet,league:league(),relax:f.relax,...evidence});
+   const plan=await livePost({phase:'plan',hash,settingsRevision:aiSettingsRevision(),strategy:info.strategy,squire:info.squire,answers:{...info.answers,备注:[f.request,info.answers?.备注].filter(Boolean).join('。')},points:info.points,targets:info.targets,count:f.count,wallet,league:league(),relax:f.relax,...evidence});
    verify();status('2 / 3　'+plan.why+'　正在查国服官方市集，共 '+plan.queries.length+' 组筛选。');
-   async function run(batchPlan,round){
-    const batches=await officialQuery(batchPlan);verify();
-    if(batches.some(b=>b.items?.some(it=>!/^[a-f0-9]{64}$/.test(it.fingerprint))))throw Error('缺少物品校验码，请重新加载市集扩展并刷新官方页面。');
-    f.result+='<details><summary>'+round+'</summary>'+batchPlan.queries.map((q,i)=>'<p>'+slots[q.slot]+'　'+(q.key==='totalEle'?'总元素抗性':marketCore.weaponLabels[q.key]||tradeNames[q.key])+' ≥ '+q.min+'　≤ '+q.price+' '+coinNames[q.currency]+'　·　'+sampleText(batches[i],q.query,q.panelMin)+'　'+stockLink(batchPlan.league,batches[i].queryId)+reviewOffers(batches[i],q.query,q.panelMin).filter(x=>x.audit).map(x=>'<br><small>'+cleanText(x.name||x.base||'武器')+'　'+cleanText(auditText(x.audit))+'</small>').join('')+'</p>').join('')+'</details>';
-    status('3 / 3　正在按实际在售词缀与原价比较方案…');
-    const result=await livePost({phase:'choose',id:batchPlan.id,batches,hash,settingsRevision:aiSettingsRevision()});
-    verify();return result
-   }
-   let result=await run(plan,'官方搜索记录');
+   let result=await chooseBatch(plan,'官方搜索记录',status,verify);
    if(result.retry){
     status('部分部位未找到合格样本，保留预算与类别，正在补查…');
-    result=await run(result.retry,'补查记录')
+    result=await chooseBatch(result.retry,'补查记录',status,verify)
    }
    if(result.items?.length){
     f.stock={result,realm:plan.league,records:f.result};
-    return await recheck(status,verify)
+    return await recheck(status,verify,f.recover)
    }
    f.result=showCombination(result,plan.league)+f.result;
    status('国服市集查询完成　'+stamp(Date.now(),true))
