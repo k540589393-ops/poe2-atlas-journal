@@ -149,3 +149,9 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 复用 [PoB2 0.26.0 的 CalcOffence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/CalcOffence.lua) 和 [CalcSetup](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/CalcSetup.lua) 的分类与额外伤害处理思路。通过[本机静态核验](../tools/verify-client/README.md)补充国服 1.0 侍从等级、武器限制和技能词缀分组。固定版引擎未能从 WeGame 档案还原侍从的独立装备和攻击行为。手记沿用原有攻击指数、等级表与战斗回放，补充节杖面板与已知点伤对照。未复制客户端资源或服务器代码。
 
 沿用 [Exiled Exchange 2 dc2a099b](https://github.com/Kvan7/Exiled-Exchange-2/tree/dc2a099b925dd3812540d1cf4188a3da0a8f68ea) 的查询适配与 [国服词缀目录](https://poe.game.qq.com/api/trade2/data/stats)，复用本项目的武器面板解析、国服扩展和挂单指纹校验。新增节杖类别、国服词缀来源与孔位核对，保留已鉴定物品的分项和武器暴击率。旧扩展缺字段时保留未知。`node tools/sync-trade-fields.cjs --check` 检查映射，`node --test` 覆盖剪贴文本、合成挂单、预算和试穿。国服实查与模拟测试分列在[验收记录](../ROADMAP.md#v15-验收清单)。许可与上游署名沿用上述固定版本的记录。
+
+## 本体与侍从联合试穿 · alpha.15
+
+复用上述固定版 PoB2、国服静态核验和 Exiled Exchange 2 适配层。对照 [召唤侍从](https://poe2db.tw/cn/Summon_Squire)、[旋风击](https://poe2db.tw/cn/Whirling_Assault) 和 [圣焰羁绊](https://poe2db.tw/us/Holyflame_Link) 的技能说明。手记对装备来源和技能开关另做校验。既有引擎无法从国服档案复现侍从行为，也不能根据人物生命词缀净值直接确定羁绊最终火伤。沿用 `trade-live.cjs` 的可替换部位、三币限制和抗性保护，将原逐件穿戴检查提取为 `squire-sequence.cjs`。复用 `kit-frontier.cjs` 选择样本，在共同基准下重算两侧输出。没有新增运行时依赖。
+
+[不灭传承兼容性记录](SQUIRE-SPIRIT.md)说明已安装的 [PoB2 0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5) 在合成技能组中的精魂差异。使用 `node tools/probe-squire-spirit.cjs` 显式复测，`node --test` 仅使用模拟引擎验证探针本身。普通旗的剩余精魂不能直接作为传承内旗帜的启动证据，保留开关差值校准。原作者配置参考[旋风击骑士攻略第三部分](https://docs.qq.com/doc/DWlVoeVNLa09UcFln)已有整理。本轮未重新加载到腾讯文档正文。

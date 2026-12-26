@@ -122,6 +122,7 @@ const staffUI=(()=>{
      if(slot==null){msg.textContent='已填满三把，请先留出一个空位。';return}
      el['staffItem'+slot].value=offer.text;el['staffPrice'+slot].value=offer.price;el['staffCoin'+slot].value=offer.currency;
      $('#staffManual').open=true;
+     form.dispatchEvent(new Event('staffCandidateChanged'));
      take.disabled=true;msg.textContent='已加入候选 '+(slot+1)+'，未保存。';verified.delete(id);
      result.textContent='已添加候选，请点「本机比较节杖」或保存校准。';return
     }

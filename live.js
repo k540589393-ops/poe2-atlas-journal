@@ -291,7 +291,7 @@ function coachInput(){
  for(const k of ['int','str','dex','es','life','chaos'])if(saved[k]!=null)targets[k]=saved[k];
  const b=routeState();
  const g=guideInput();
- return {squire:typeof squireUI!=='undefined'?squireUI.input():undefined,pobKey:typeof currentPobKey==='function'?currentPobKey():undefined,strategy:saved.strategy||{},hash,dialog:saved.dialog||[],guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
+ return {kit:typeof squireUI!=='undefined'?squireUI.kit():undefined,squire:typeof squireUI!=='undefined'?squireUI.input():undefined,pobKey:typeof currentPobKey==='function'?currentPobKey():undefined,strategy:saved.strategy||{},hash,dialog:saved.dialog||[],guide:g?{title:g.title,text:g.text}:null,dps:dpsAdvice(),points:pointCounts(),dbRevision:db.revision,settingsRevision:aiSettingsRevision(),targets,answers:saved.interview||{},road:b.done.size?'已标记 '+b.done.size+' 步，正在查看 '+routeBook[b.at][0]:'未记录',lesson:lessons.filter((_,i)=>seasonDone()[i]).map(l=>l[0]).join('、')}
 }
 function activeAdvice(){
  const a=saved.analysis;

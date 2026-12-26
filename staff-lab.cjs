@@ -86,27 +86,58 @@ function retained(c,before,after){
 }
 // Apply typed gains once from the unmodified base, before elemental attack
 // support. No conversion or enemy resistance is inferred from panel colours.
-function compare(c,common,a,b){
+function side(c,common,item){
+ if(!own(c?.parameters)||!own(c?.tree)||!own(common?.mods)||!own(common?.banner)||!own(item))
+  return {reason:'缺少侍从节杖、本体攻击词缀或战旗配置。'};
+ if(c.parameters.maligaro!==true)return {reason:'未确认侍从的马雷格罗手套，暂不计算暴击期望。'};
+ if(!c.combat?.whirling)return {reason:'未确认侍从的旋风击等级。'};
+ if(item.requirements?.wearable===false)return {reason:'节杖与侍从穿戴要求冲突。'};
+ if(!Number.isFinite(item.aps)||item.aps<=0||!Number.isFinite(item.crit))
+  return {reason:'缺少有效的侍从节杖攻速或暴击率。'};
  const {mods,elementalFlat,banner}=common;
  const supports=c.combat.supports,link=c.combat.holyflame;
+ const nonnegative=v=>Number.isFinite(v)&&v>=0;
+ const {allyFlat=0}=mods;
+ if(![item.physical,item.elemental,item.chaos,elementalFlat,allyFlat,
+  c.tree.extraCold??0,c.tree.extraChaos??0].every(nonnegative)||elementalFlat>allyFlat)
+  return {reason:'请核对节杖伤害、额外冰霜混沌和在场元素点伤。'};
+ if(link!=null&&(!own(link)||!Array.isArray(link.added)||link.added.length!==2||
+  !nonnegative(link.added[0])||!nonnegative(link.added[1])||link.added[0]>link.added[1]||
+  (link.linkPct!=null&&(!nonnegative(link.linkPct)||link.linkPct>100))))
+  return {reason:'请核对圣焰羁绊附加伤害和覆盖比例。'};
  const e=supports?.elemental?supportData.elementalArmament.elementalAttackMorePct/100:0;
- const base=1+(c.tree.extraCold||0)*(1+e)/100+(c.tree.extraChaos||0)/100;
+ const base=1+(c.tree.extraCold??0)*(1+e)/100+(c.tree.extraChaos??0)/100;
  const scaled=(all,elemental)=>all*base+elemental*e;
- const weapon=item=>({aps:item.aps,crit:item.crit,dps:scaled(item.physical+item.elemental+item.chaos,item.elemental)*item.aps});
- const fixed={...mods,allyFlat:scaled(mods.allyFlat,elementalFlat)};
- const fractions=link?(link.linkPct==null?[0,100]:[link.linkPct]):[0];
+ const weapon={aps:item.aps,crit:item.crit,dps:scaled(item.physical+item.elemental+item.chaos,item.elemental)*item.aps};
+ const fixed={...mods,allyFlat:scaled(allyFlat,elementalFlat)};
+ const flat=pct=>{
+  const fire=link?average(link.added)*pct/100:0;
+  return scaled(fire,fire)
+ };
+ return {weapon,fixed,banner,flat,link}
+}
+function joint(c,next,commonBefore,commonAfter,a,b){
+ const old=side(c,commonBefore,a),now=side(next,commonAfter,b);
+ if(old.reason||now.reason)return {ok:false,reason:old.reason||now.reason};
+ const {gloveCrit=20,recentSkills=0}=next.parameters;
+ // Unknown coverage is varied together, not optimised for the candidate.
+ // A measured value, or absence of a link, belongs to that side alone.
+ const fractions=[old,now].some(s=>s.link&&s.link.linkPct==null)?[0,100]:[0];
  const cases=[];
- for(const linkPct of fractions){
-  const fire=link?average(link.added)*linkPct/100:0;
-  const estimate=compareSquireOutput({...c.parameters,weapon:weapon(a),before:fixed,after:fixed,flags:[banner,banner],
-   base:{damage:0,speed:0,crit:0,flat:scaled(fire,fire)}},weapon(b));
-  const blend=coverage(estimate,c.environment.weights);
+ for(const assumed of fractions){
+  const rate=s=>s.link?s.link.linkPct??assumed:null;
+  const left=rate(old),right=rate(now);
+  const estimate=compareSquireOutput({...c.parameters,weapon:old.weapon,before:old.fixed,after:now.fixed,
+   flags:[old.banner,now.banner],base:{damage:0,speed:0,crit:0,flat:old.flat(left)}},now.weapon,
+   {flat:now.flat(right),gloveCrit,recentSkills});
+  const blend=coverage(estimate,c.environment?.weights);
   if(!blend.ok)return {ok:false,reason:blend.reason};
   const scenes=positions.map(key=>{
    const {before,after,gainPct}=estimate[key];
    return {key,gainPct,crit:[before.critChance,after.critChance],uses:[before.aps,after.aps]}
   });
-  cases.push({linkPct:link?linkPct:null,scenes,minPct:blend.minPct,maxPct:blend.maxPct,weightedPct:blend.weightedPct})
+  const rates=left===right?{linkPct:left}:{linkPct:null,linkPctBefore:left,linkPctAfter:right};
+  cases.push({...rates,scenes,minPct:blend.minPct,maxPct:blend.maxPct,weightedPct:blend.weightedPct})
  }
  return {ok:true,cases,minPct:Math.min(...cases.map(x=>x.minPct)),maxPct:Math.max(...cases.map(x=>x.maxPct))}
 }
@@ -121,7 +152,7 @@ function study(c,common,feed){
   const affordable=price==null?null:price<=(budget[currency]||0);
   const blocked=b.requirements.wearable===false?'侍从未达到穿戴要求。':affordable===false?'超出该币种的可用预算。':null;
   const reason=blocked||missing;
-  const result=reason?{ok:false,reason}:compare(c,common,a,b);
+  const result=reason?{ok:false,reason}:joint(c,c,common,common,a,b);
   const outcome=blocked?'blocked':!result.ok?'unknown':result.minPct>0?'higher':result.maxPct<0?'lower':
    result.minPct===0&&result.maxPct===0?'equal':'conditional';
   return {id:i+1,staff:b,price,currency,affordable,outcome,result,panelGainPct:a?pct(a.dps,b.dps):null,
@@ -144,4 +175,4 @@ function summary(study){
  return {...study,current:trim(study.current),rows:study.rows.map(({staff,result,...row})=>({...row,staff:trim(staff),
   result:result.ok?{...result,cases:result.cases.map(({scenes,...s})=>s)}:result}))}
 }
-module.exports={prepare,limits,study,summary,panel,retained};
+module.exports={prepare,limits,study,summary,panel,retained,describe,joint};

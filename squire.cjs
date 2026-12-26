@@ -86,6 +86,13 @@ function setup(p,input={}){
  const banner=p.skills.find(g=>g.name==='不灭传承');
  const b=tree.banner,sp=basis.spirit;
  const permanent=sp.formed&&sp.flags.length>0&&x.disableFlags!==true;
+ // Sample only free Spirit. The difference cancels other reservations when
+ // the weapon set, gear and all other switches remain unchanged.
+ const on=x.freeSpirit??null,off=x.freeWithoutFlags??null;
+ check([on,off].every(n=>n==null||Number.isSafeInteger(n)&&n>=0&&n<=p.spirit),'剩余精魂应为 0 到当前精魂上限之间的整数。');
+ check(on==null&&off==null||permanent,'测量开关前后剩余精魂需要本组已配置常驻战旗。');
+ check(on==null||off==null||off>on,'开启后剩余精魂应更低。请核对同组装备和其他技能开关。');
+ sp.measured={on,off,reserved:on!=null&&off!=null?off-on:null,other:off==null?null:p.spirit-off};
  const estimate=permanent&&leader===true&&Number.isFinite(b?.floorPerBannerTotal)&&b.floorPerBannerTotal>0;
  const projected=estimate&&neutral&&!map?neutral.map(n=>n+b.floorPerBannerTotal):null;
  // The built-in skill keeps the socketed banners on the wearer. A measured
@@ -153,9 +160,12 @@ function totals(p,c,items=[],cache,typed){
 const offenseKeys=['minionDamage','minionSpeed','minionCrit','allyDamage','allySpeed','allyCrit','allyFlat'];
 const combine=(terms,tree)=>Object.fromEntries(Object.entries(terms).map(([k,v])=>[k,k==='ignored'?[...v,...(tree.mods?.ignored||[])]:v+(tree.mods?.[k]||0)]));
 const banner=x=>x.resist.permanent&&x.tree.banner?.allies?x.tree.banner.effects:{};
+function attackContext(p,c,items=[]){
+ const typed={elemental:0},mods=combine(totals(p,c,items,null,typed),c.tree);
+ return {mods,elementalFlat:typed.elemental,banner:banner(c)}
+}
 function staffReview(p,c,feed){
- const typed={elemental:0},mods=combine(totals(p,c,[],null,typed),c.tree);
- return staffLab.study(c,{mods,elementalFlat:typed.elemental,banner:banner(c)},feed)
+ return staffLab.study(c,attackContext(p,c),feed)
 }
 function compare(p,c,items,next=c,cache){
  const before=cache?.before||totals(p,c),after=totals(p,c,items,cache?.lines);
@@ -209,14 +219,21 @@ function balance(resist,net=[0,0,0]){
 function resistanceRisk(before,after){
  const capLoss=before.caps.map((v,i)=>Math.max(0,v-after.caps[i]));
  const independent=after.confirmed?after.total:after.neutralAfter||after.total;
- const unverified=independent.map((n,i)=>!after.confirmed&&n<(after.neutral?.[i]??before.baseline[i])?
-  Math.max(0,after.caps[i]-n):0);
+ const unverified=independent.map((n,i)=>{
+  const reference=after.neutral?.[i]??before.baseline[i];
+  if(after.confirmed||n>=reference)return 0;
+  // A share tagged as buffed still isn't a separate measurement. No
+  // neutral reading means we cannot prove how much overcap is permanent.
+  if(after.map&&!after.neutral)return reference-n;
+  return Math.max(0,after.caps[i]-n)
+ });
  return {capLoss,unverified}
 }
 function facts(p,c){
  const {ignored,...terms}=totals(p,c);
  const scenario=sim.simulate(c,balance(c.resist),compare(p,c,[]),p);
  return {参考:'原攻略第三部分 · 旋风击骑士侍从。主攻及风雷钟由侍从使用，本体权杖的友军攻击词缀与在场范围生效条件分开核对。',
+  常驻精魂:{上限:p.spirit,战旗基础:c.basis.spirit.flagBase,差分实测:c.basis.spirit.measured,说明:'on 和 off 均为剩余精魂。只有两次读数齐全时 reserved 才是实测保留。不可从基础值或引擎普通战旗推断实战剩余。'},
   环境试算:scenario,侍从属性:c.companion,现装战旗校准:c.calibration,侍从战斗:combat.summary(c.combat),
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
@@ -293,4 +310,4 @@ function report(p,input={}){
   ...(c.staff?{staff:staffReview(p,c)}:{}),
   trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,combat:c.combat,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }
-module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes,resistanceRisk};
+module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes,resistanceRisk,attackContext};

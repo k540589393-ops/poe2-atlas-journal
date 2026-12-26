@@ -1,0 +1,177 @@
+'use strict';
+// An opt-in, read-only experiment. Stock or saved reservations are never
+// evidence of a purchase. No model output participates in arithmetic.
+const knight=require('./squire.cjs');
+const staff=require('./staff-lab.cjs');
+const {shortlist}=require('./kit-frontier.cjs');
+const {adjustLink}=require('./squire-link.cjs');
+const {requirements}=require('./transition-core.js');
+const wait=()=>new Promise(resolve=>setImmediate(resolve));
+const coins={divine:'神圣石',chaos:'混沌石',exalted:'崇高石'};
+const gate=(ok,category,msg)=>{if(!ok)throw Object.assign(Error(msg),{category,publicMessage:msg})};
+const order=['higher','mixed','equal','lower','unknown'];
+const baseScope='同一档案按现装重算，列入单换与合换。ids 是本体候选下标，staffId 为节杖编号，0 表示保留。只统计首个拦截原因。按实际填写的三种通货独立累计，不换算。';
+const scope=baseScope+' 只比较已识别来源的旋风击指数，未计有效等级变化、敌方减伤、实际命中或风雷钟。合格仅指通过已识别的硬条件。待核项、试算价格和历史快照都不能作为下单依据。';
+function cost(ctx,body,choice){
+ const all={};
+ for(const it of choice?[...body,choice]:body){
+  const {price,currency:k}=it;
+  gate(price>0&&Object.hasOwn(coins,k)&&Math.abs(price*1000-Math.round(price*1000))<1e-6,
+   '报价待核','缺少候选价格、币种或价格多于三位小数。');
+  const limit=ctx.limits[k]||0;
+  const single=k==='exalted'?ctx.facts.单件崇高上限:limit;
+  gate(price<=single&&(it!==choice||price<=(ctx.c.staff.budget[k]||0)),coins[k]+'预算','单价超过'+coins[k]+'可用上限。');
+  all[k]=(all[k]||0)+Math.round(1000*price);
+  gate(all[k]<=1000*limit,coins[k]+'预算','本体和侍从合计需要 '+(all[k]/1000)+' '+coins[k]+'，超出上限 '+limit+'。')
+ }
+ return Object.fromEntries(Object.entries(all).map(([k,n])=>[k,n/1000]))
+}
+function protection(ctx,body,choice){
+ gate(!choice||!ctx.c.locked.includes('SquireWeapon'),'锁定部位','侍从节杖已锁定。');
+ for(const it of body){
+  const old=ctx.p.gear.find(g=>g.slot===it.slot);
+  const lines=[...(old?.mods||[]),...it.mods];
+  const oil=g=>(g?.mods||[]).filter(m=>/配置|Allocates/i.test(m)).sort().join('\n');
+  gate(oil(old)===oil(it),'涂油变化','涂油节点发生变化，需要先重建天赋和属性。');
+  gate(!old?.grants?.length&&!lines.some(x=>/精魂|保留效|技能等级|授予.*技能|获得等级.*技能|配置.*侍从/.test(x))&&
+   !/精魂/.test(it.props||''),'技能或精魂','涉及技能来源、等级或精魂变化，不能直接沿用现有技能配置。')
+ }
+}
+function distribution(result){
+ if(!result.ok)return {outcome:'unknown',coverage:null,cases:[]};
+ const {minPct,maxPct}=result;
+ const cases=result.cases.map(({scenes,...x})=>x);
+ const weighted=cases.map(x=>x.weightedPct);
+ const byTime=weighted.length&&weighted.every(Number.isFinite);
+ const low=byTime?Math.min(...weighted):minPct,high=byTime?Math.max(...weighted):maxPct;
+ return {outcome:low>0?'higher':high<0?'lower':low===0&&high===0?'equal':'mixed',
+  coverage:{minPct,maxPct,weightedPct:byTime&&low===high?low:null},low,high,byTime:!!byTime,cases}
+}
+function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlone){
+ const {p,c}=ctx,{after,missing,loss,sequence,squire:{resist,simulation},next}=proof;
+ const link=adjustLink(p,c,next,group,after,loss.life||0,observedLife);
+ const changed={...next,combat:{...next.combat,holyflame:link.after}};
+ const panel=c.staff.panel&&{...c.staff.panel};
+ if(panel&&after.str!==p.str){
+  if(c.tree.stale||typeof c.tree.sturdyAlly!=='boolean')panel.str=null;
+  else if(c.tree.sturdyAlly&&Number.isInteger(panel.str))panel.str+=after.str-p.str
+ }
+ // Never judge a gated candidate from the pre-swap panel. A strength
+ // increase on a copied ring can enable it during the selected sequence.
+ changed.staff={...c.staff,panel};
+ const b=staff.describe(choice?.item||c.staff.current,changed);
+ const a={...c,combat:{...c.combat,holyflame:link.before}};
+ const attack=knight.attackContext(p,changed,group);
+ const estimate=staff.joint(a,changed,before,attack,current,b);
+ const notes=[];
+ if(!resist.confirmed||!resist.capConfirmed)notes.push('异界常驻总抗或上限未实测');
+ if(resist.permanent&&c.basis.spirit.measured.reserved==null)notes.push('战旗精魂保留未做开关实测');
+ if(!choice&&(b.requirements.wearable!==true||current.requirements.wearable!==true))notes.push('现用节杖穿戴待核');
+ if(link.note)notes.push(link.note);
+ if(!estimate.ok)notes.push(estimate.reason);
+ if(c.parameters.maligaro===true&&c.parameters.gloveCrit==null)notes.push('手套暴击率按低值试算');
+ if(group.some(i=>!Object.values(requirements(i.req)).some(Boolean)&&!/^无(?:需求)?$/.test(i.req)))notes.push('本体候选的穿戴需求未填全');
+ if(choice){
+  if(b.risks.length)notes.push('候选节杖的孔位、状态或工艺需核对');
+  if(b.levels.bonus!==current.levels.bonus||b.levels.bonus==null)notes.push('节杖技能等级变化未计入指数');
+ }
+ if((choice||after.str!==p.str)&&c.companion.checks.some(g=>!g.covered&&
+    (!Object.keys(g.needs).length||Object.entries(g.needs).some(([k,n])=>!(panel?.[k]>=n)))))
+  notes.push('侍从镶嵌主动技能仍依赖未确认的独立装备属性');
+ if(c.tree.stale||c.leader==null)notes.push('天赋同步状态需核对');
+ if(attack.mods.ignored.length||before.mods.ignored.length)notes.push('存在未计入的条件词缀');
+ const spread=distribution(estimate);
+ // Quote the extra spend against exactly the same body, only if retaining
+ // the original staff passed that outfit's requirements and defense checks.
+ let marginal=null;
+ if(choice&&group.length&&bodyAlone){
+  const old=staff.describe(c.staff.current,changed);
+  const extra=staff.joint(changed,changed,attack,attack,old,b);
+  if(extra.ok&&old.requirements.wearable===true){
+   const {low,high,outcome,byTime}=distribution(extra);
+   marginal={low,high,outcome,byTime,currency:choice.currency,price:choice.price,
+    levelComparable:old.levels.bonus!=null&&old.levels.bonus===b.levels.bonus}
+  }
+ }
+ return {ids:group.map(x=>x.id),staffId:choice?.id||0,paid,after,loss,missing,
+  ...spread,marginal,order:sequence.map(x=>x.slot),sequence,stress:simulation.stages[0]?.shortfall??null,
+  confirmed:resist.confirmed,capConfirmed:resist.capConfirmed,caps:resist.caps,source:resist.source,
+  linkMode:link.mode,lifeAfter:link.mode==='observed'?observedLife:null,needsCheck:!!notes.length,notes}
+}
+function rank(rows,limit=18){
+ const winners=[],seen=new Set();
+ const joint=x=>x.ids.length&&x.staffId;
+ const sorted=rows.slice().sort((a,b)=>order.indexOf(a.outcome)-order.indexOf(b.outcome)||
+  Number(a.needsCheck)-Number(b.needsCheck)||(b.low??0)-(a.low??0));
+ if(sorted.length<=limit)return sorted;
+ // Encode the independent weapon only for frontier identity. It must
+ // never alias a body item in the same input. Keep representative single
+ // changes visible, even when the highest increase comes from a pair.
+ const append=x=>{if(x&&!seen.has(x)&&winners.length<limit){seen.add(x);winners.push(x)}};
+ const groups=[sorted.filter(joint),sorted.filter(x=>!x.staffId),sorted.filter(x=>!x.ids.length)];
+ for(const g of groups)append(g[0]);
+ const front=shortlist(sorted.map(x=>({...x,ids:[...x.ids,100+x.staffId],row:x})),limit);
+ for(const v of front)append(v.row);
+ for(const x of sorted)append(x);
+ return winners
+}
+async function evaluate(ctx,pool,verify,life,effective){
+ const {c,p}=ctx;
+ gate(c?.staff?.current,'缺少现装','请粘贴侍从当前节杖。');
+ gate(c.staff.options.length,'缺少候选','请至少填写一把候选节杖及其价格。');
+ const slots=[...new Set(pool.map(x=>x.slot))],buckets=slots.map(slot=>pool.filter(x=>x.slot===slot));
+ gate(buckets.every(g=>g.length<=8),'候选过多','联合试穿每个本体部位最多 8 件。');
+ gate(life==null||buckets.every(g=>g.length===1),'生命实测','仅当每个本体部位一件候选时，可以录入全部换上后的生命。');
+ const before=knight.attackContext(p,c),current=staff.describe(c.staff.current,c);
+ const cache={old:new Map(ctx.allowed.map(g=>[g.slot,effective(ctx,g)])),
+  requirements:ctx.r.activeRequirements(),lines:new WeakMap(),before:knight.totals(p,c)};
+ const staffs=[null,...c.staff.options.map((x,i)=>({...x,id:i+1}))];
+ const groups=buckets.reduce((list,bucket)=>list.flatMap(x=>[x,...bucket.map(it=>[...x,it])]),[[]]);
+ const rows=[],rejected={},examples={};let total=0;
+ for(const group of groups){
+  let bodyAlone=false;
+  const subset={...ctx,facts:{...ctx.facts,件数:group.length}};
+  const answer={decision:'联合试穿',choices:group.map(x=>({id:x.id}))};
+  for(const choice of staffs){
+   if(!group.length&&!choice)continue;
+   if(++total%48===0)await wait();
+   try{
+    protection(ctx,group,choice);
+    const paid=cost(ctx,group,choice);
+    const proof=verify(subset,pool,pool,answer,cache,{choice});
+    rows.push(sample(ctx,before,current,group,choice,paid,proof,group.length===pool.length?life:null,bodyAlone));
+    if(!choice)bodyAlone=true
+   }catch(e){
+    if(!e.publicMessage)throw e;
+    const key=e.category||'其他校验';
+    rejected[key]=(rejected[key]||0)+1;
+    examples[key]??={ids:group.map(x=>x.id),staffId:choice?.id||0,message:e.publicMessage}
+   }
+  }
+ }
+ const samples=rank(rows);
+ return {model:'CN-1.0-joint/1',scope,limits:ctx.limits,
+  baseline:{totals:c.resist.baseline,caps:c.resist.caps,confirmed:c.resist.confirmed,source:c.resist.source,
+   permanent:c.resist.permanent,spirit:p.spirit,flagBase:c.basis.spirit.flagBase,measured:c.basis.spirit.measured,life:p.life,staffDps:current.dps,points:ctx.flat},
+  items:pool.map(({id,slot,price,currency})=>({id,slot,price,currency})),
+  summary:{total,passed:rows.length,shown:samples.length,rejected,examples,
+   outcomes:Object.fromEntries(order.map(k=>[k,rows.filter(x=>x.outcome===k).length]))},samples}
+}
+// Model input is always recomputed. Never trust an imported result, pass
+// through clipboard text, arbitrary rejection messages or seller data.
+function digest(report){
+ const {model,scope,summary:{examples,...summary},baseline,limits,items,samples}=report;
+ return {model,scope,baseline,limits,items,summary,samples:samples.map(({sequence,cases,...s})=>s)}
+}
+async function fromWeb(p,input){
+ const {kit,squire,points,targets,strategy}=input;
+ gate(kit&&Array.isArray(kit.items)&&kit.items.length<=24,'载入失败','请确认组合候选。');
+ const {items,wallet,jointLife}=kit;
+ // Use the same allowlist on the local website and in MCP. Never take a
+ // supplied profile or a ready-made result from the joint comparison form.
+ const args=JSON.parse(JSON.stringify({profile:p,items,wallet,joint:true,jointLife,squire,points,targets,strategy}));
+ const result=await require('./mcp.cjs').callTool('compare_kits',args);
+ gate(result?.model==='CN-1.0-joint/1','试穿失败',result?.error||'联合试穿数据不完整。');
+ return result
+}
+module.exports={evaluate,digest,fromWeb};

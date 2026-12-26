@@ -52,7 +52,7 @@ const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,
 const staff=obj({current:text(8192,1),panel:obj(each(['str','dex','int'],num(100000)),[]),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
  candidates:list(obj({text:text(8192,1),currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
-const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,
+const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
@@ -70,11 +70,11 @@ const tools=[
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
- {name:'compare_kits',description:'只读批量试穿。提供两个或三个非主武器部位的完整候选属性及独立币种预算，每部位最多 24 件。重复物品跨戒位需用相同整数 ref。ids 自 0 开始，结果为假设，未查价或购买。可更换候选或调整 squire 的环境参数重跑。仅比较现有 BD。',
-  inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,strategy,squire,
+ {name:'compare_kits',description:'只读批量试穿当前流派。通常提供两个或三个非主武器部位，每部位最多 24 件。旋风击侍从可设 joint=true 联合试穿，需 squire.staff.current、卸杖后 panel 和已标价 candidates，另加一至三个本体部位，每部位最多 8 件。保留现装也参与比较。每个本体部位仅一件时可用 jointLife 填全部换好后的实测生命。freeSpirit 与 freeWithoutFlags 是开旗和关旗后剩余精魂，填在 squire 内。各币种独立预算。重复物品跨戒位需用相同整数 ref。本体 ids 从 0 开始，staffId 从 1 开始，0 为原杖。未查价或购买。',
+  inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,strategy,squire,joint:{type:'boolean'},jointLife:num(1e7,1),
    points:obj(each(['str','dex','int'],num(30,-30)),[]),wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    items:list(obj({slot:choice(...Object.keys(lookup.cats)),ref:num(99999),req:text(300),props:text(260),mods:list(text(300,1),40,1),
-    price:num(99999,0.001,'number'),currency:choice('chaos','divine','exalted')},['slot','price','currency','mods']),72,2)},['profile','items','wallet'])},
+     price:num(99999,0.001,'number'),currency:choice('chaos','divine','exalted')},['slot','price','currency','mods']),72,1)},['profile','items','wallet'])},
  {name:'gem_lookup',description:'用国服中文名称查本地 PoE2DB 技能或辅助。已收录的机制按分段返回，未收录的等级数据返回 null。',
   inputSchema:obj({name:text(100,1),level:num(100,1)},['name'])},
  {name:'compare_dps',description:'同一伤害来源的持续 DPS。每套填单位数 units、有效输出时间 uptime（0–100）和单单位 dps，或平均命中 hit 及每秒有效命中 rate。缺数据先询问玩家。',

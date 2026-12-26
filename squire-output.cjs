@@ -61,7 +61,7 @@ function terms(raw,keys){
 }
 const unavailable=reason=>({ok:false,dps:null,inside:null,outside:null,presenceOnly:null,bannerOnly:null,limits:[reason]});
 
-function compareSquireOutput(request,replacement){
+function compareSquireOutput(request,replacement,afterContext){
  if(!record(request))return unavailable('需要同一把侍从节杖及换装前后词缀。');
  const {weapon:w,maligaro,before,after,recentSkills=0,gloveCrit=20}=request;
  if([w,replacement===undefined?w:replacement].some(x=>!record(x)||!valid(x.dps,0.01,1e6)||!valid(x.aps,0.01,100)||!valid(x.crit,0,100)))
@@ -73,8 +73,16 @@ function compareSquireOutput(request,replacement){
  const a=terms(before,modKeys),b=terms(after,modKeys);
  const base=terms(request.base===undefined?{}:request.base,['damage','speed','crit','flat']);
  if(!a||!b||!base)return unavailable('请核对换装前后词缀和共用增幅。数值需为有限数字。');
+ // Keep the old weapon and its own baseline as the single denominator.
+ // A changed link supplies flat damage even outside both aura ranges.
+ const prior={flat:base.flat,gloveCrit,recentSkills};
+ const post=afterContext===undefined?prior:afterContext;
+ if(!record(post)||!valid(post.flat,0,100000)||!valid(post.gloveCrit,20,30)||
+  !Number.isInteger(post.recentSkills)||!valid(post.recentSkills,0,2))
+  return unavailable('请核对换装后的羁绊点伤、手套暴击率与近期技能数。');
  const limits=[
-  replacement?'仅替换侍从节杖，固定旋风击等级与辅助。':'同一侍从节杖、同等级旋风击和相同辅助下的攻击指数。只对比已识别词缀，未计算总 DPS。',
+  afterContext?'以现装为共同基准对照两套本体装备和侍从节杖，固定旋风击等级。':
+   replacement?'仅替换侍从节杖，固定旋风击等级与辅助。':'同一侍从节杖、同等级旋风击和相同辅助下的攻击指数。只对比已识别词缀，未计算总 DPS。',
   '假设命中率 100%，各类点伤同权。未计敌人减伤、属性转伤、技能等级变化、风雷钟额外命中及实战覆盖率。',
   '手套固定暴击伤害加成 250%，暴击总倍率 3.5，额外暴击伤害加成不叠加。'
  ];
@@ -92,24 +100,24 @@ function compareSquireOutput(request,replacement){
   }))return unavailable('请核对换装前后的战旗攻击加成。无战旗时使用空词缀。');
   limits.push('在场档同时计入权杖和已配置的常驻战旗，离场档两者都不计。两个范围可能不同，另列只受在场加成和只受战旗加成的情况。')
  }
- function value(mods,presence,recent,flag={},staff=w){
+ function value(mods,presence,context,flag={},staff=w){
   const weaponHit=staff.dps/staff.aps,attackTime=1/staff.aps+1.5;
   const extra=k=>presence?mods[k]:0;
-  const flat=base.flat+extra('allyFlat');
+  const flat=context.flat+extra('allyFlat');
   const inc=base.damage+mods.minionDamage+extra('allyDamage');
   const speed=base.speed+5+mods.minionSpeed+extra('allySpeed')+(flag.attackSpeed||0);
-  const crit=base.crit+gloveCrit+mods.minionCrit+extra('allyCrit');
+  const crit=base.crit+context.gloveCrit+mods.minionCrit+extra('allyCrit');
   if(speed<=-100||inc<=-100)return null;
   const critChance=Math.max(0,Math.min(100,Math.round(staff.crit*(100+crit))/100));
   const aps=(1+speed/100)/attackTime;
-  const expected=(weaponHit+flat)*(1+inc/100)*(1+2.5*critChance/100)*(1+0.2*recent)*(1+(flag.attackDamageMore||0)/100);
+  const expected=(weaponHit+flat)*(1+inc/100)*(1+2.5*critChance/100)*(1+0.2*context.recentSkills)*(1+(flag.attackDamageMore||0)/100);
   return {raw:expected*aps,critChance,aps:round(aps),flat,damageInc:inc,speedInc:speed,critInc:crit}
  }
- const reference=value(terms({},modKeys),false,0);
+ const reference=value(terms({},modKeys),false,{...prior,recentSkills:0});
  if(!reference)return unavailable('请核对基础攻速和伤害提高值。');
  function scene(presence,banner){
   const flags=banner?request.flags:undefined;
-  const old=value(a,presence,recentSkills,flags?.[0]),next=value(b,presence,recentSkills,flags?.[1],replacement);
+  const old=value(a,presence,prior,flags?.[0]),next=value(b,presence,post,flags?.[1],replacement);
   if(!old||!next)return null;
   const show=({raw,...stats})=>({...stats,index:round(100*raw/reference.raw)});
   const change=damage.compare({total:old.raw,peak:old.raw},{total:next.raw,peak:next.raw});

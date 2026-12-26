@@ -3,6 +3,8 @@ const squireUI=(()=>{
  const enabled=()=>online&&P.skills?.some(s=>s.name==='召唤侍从'&&s.supports.includes('旋风击'));
  const stateKey=()=>[hash,saved.strategy?.weaponSet||'auto'].join('/');
  const input=()=>enabled()&&saved.squire?.stamp===stateKey()?saved.squire.data:undefined;
+ const kitStamp=()=>JSON.stringify([stateKey(),saved.strategy,saved.price,pointCounts()]);
+ const kit=()=>input()&&saved.squire.kitStamp===kitStamp()?saved.squire.kit:undefined;
  const fmt=v=>v==null?'未核实':v.join(' / ')+'%';
  const signed=n=>n>0?'+'+n:String(n);
  const names={minionDamage:'召唤伤害',minionSpeed:'召唤攻速',minionCrit:'召唤暴击率提高',allyDamage:'友军伤害',allySpeed:'友军攻速',allyCrit:'友军暴击率提高',allyFlat:'友军攻击平均点伤'};
@@ -40,7 +42,7 @@ const squireUI=(()=>{
   return '<div class="sqProof"><b>'+ (r.permanent?'溃灭之阵 · 不灭传承 '+(sp.legacyLevel||'未知')+' 级 · 按常驻试算':'未计常驻战旗')+'</b>'+
    (r.permanent?'<p>'+lines(sp.flags)+'。传承光环强度 '+pct(flag.more)+'，已识别增幅 '+pct(flag.increased)+'。'+(flag.perBanner!=null?'领袖英姿每旗 '+flag.perBanner+'%，逐旗向下取整合计 '+flag.floorPerBannerTotal+'%。':'')+'</p>'+
    '<p>战旗攻击伤害总增 '+pct(p.attackDamageMore)+'，攻速提高 '+pct(p.attackSpeed)+'。恐怖战旗元素抗性上限增量 '+pct(p.maxEleRes)+'，均为取整前估算。</p>':'')+
-   '<p>传承内旗帜基础保留 '+sp.flagBase+'，辅助额外保留标注 '+sp.extra+'。未读到实际开关，保留效能与剩余精魂待核对。</p></div>'+
+   '<p>传承内旗帜基础保留 '+sp.flagBase+'，辅助标注 '+sp.extra+'。开旗剩余 '+(sp.measured?.on??'待测')+'，关旗剩余 '+(sp.measured?.off??'待测')+'，实测占用 '+(sp.measured?.reserved??'待测')+'。</p></div>'+
    (d.calibration?.prediction?'<p>现装常驻总抗估算 '+fmt(d.calibration.prediction)+(d.calibration.delta?'　实测 '+fmt(d.calibration.observed)+'　实测减估算 '+d.calibration.delta.map(signed).join(' / ')+' 个百分点。':'　等待实测对照。')+'</p>':'')+
    (ally?'<details><summary>侍从 '+(ally.level??'未知')+' 级 · '+(d.trial.length?'试穿后':'当前')+'已知力敏智 '+stats(ally.known)+'</summary>'+
     '<p>每项基础 '+(ally.base??'待核实')+'　品质每项 '+(ally.qualityBonus??'待核实')+'（'+esc(ally.qualitySource)+'）　继承力量 '+(ally.inheritedStr??'待核实')+'</p>'+
@@ -81,6 +83,8 @@ const squireUI=(()=>{
    <button type="button" class="more" id="sqCopy">分享值填入无旗栏</button>
    <button type="button" class="more" id="sqMap">分享值已含常驻战旗</button>
    <p><label><input type="checkbox" name="disableFlags" ${a.disableFlags?'checked':''}> 不启用不灭传承，按无旗状态试算</label></p>
+   <div class="sqGrid"><label>开旗后剩余精魂<input type="number" name="freeSpirit" min="0" max="${P.spirit}" value="${esc(a.freeSpirit??'')}" placeholder="可留空"></label><label>关旗后剩余精魂<input type="number" name="freeWithoutFlags" min="0" max="${P.spirit}" value="${esc(a.freeWithoutFlags??'')}" placeholder="可留空"></label></div>
+   <small>在安全区域保持同一武器组和其他技能开关，只切换不灭传承。填两次剩余精魂即可测出实际占用。试算无旗状态时清空这两栏。</small>
    <p>只在确认当前镶嵌和侍从手套后计算同杖攻击指数。本体权杖单独计算，不能填在这里。</p>
    <div class="sqGrid">${weapon}<label>手套暴击率提高 %<input type="number" min="20" max="30" name="gloveCrit" placeholder="按 20 试算" value="${esc(a.gloveCrit??'')}"></label></div>
    <label><input name="maligaro" type="checkbox" ${a.maligaro?'checked':''}> 侍从已装备马雷格罗的玫红手套</label>
@@ -92,6 +96,7 @@ const squireUI=(()=>{
    <p>侍从在各种位置的输出时间占比，合计 100%。没有实测可以全部留空。填写后，市集联查将排除加权攻击指数降低的组合。</p>
    <div class="sqGrid">${['在场且有战旗','仅在场','仅有战旗','两者都没有'].map((label,i)=>'<label>'+label+' %<input type="number" name="weight'+i+'" min="0" max="100" value="'+esc(a.environment?.weights?.[i]??'')+'"></label>').join('')}</div></details>
    ${staffUI.panel(a.staff)}
+   ${jointUI.panel(kit())}
    ${squireCombatUI.panel(a.combat)}
    <details><summary>整套试穿 · 粘贴候选装备词缀</summary>
     <p>每行一条有效词缀，含保留符文。等级与属性需求填在单独一栏，不填则只校验保留件。空白部位沿用现装。带精魂或友军词缀的权杖仅供手动查价试穿，多件联查会保护此类权杖。</p>
@@ -111,6 +116,7 @@ const squireUI=(()=>{
   function config(){
    const a={disableFlags:el.disableFlags.checked,maligaro:el.maligaro.checked,gloveCrit:val('gloveCrit'),quality:val('sqQuality')};
    a.mapFromShare=mapFromShare;
+   a.freeSpirit=val('freeSpirit');a.freeWithoutFlags=val('freeWithoutFlags');
    a.combat=squireCombatUI.config(el,val);
    a.staff=staffUI.config(el,val);
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
@@ -135,6 +141,10 @@ const squireUI=(()=>{
    mapFromShare=mode==='map';el.disableFlags.checked=false;form.oninput()
   };
   const bellView=$('#bellView'),staff=staffUI.init(form,config,stateKey);
+  const joint=jointUI.init(form,config,kitStamp,(data,basket)=>{
+   saved.squire={stamp,data,kitStamp:kitStamp(),kit:basket};save();
+   if($('#liveForm'))$('#liveForm').dispatchEvent(new Event('input'));
+  });
   function resetLog(){
    for(const name of ['bellEvents','avgstrike','avgimpact','avgwave'])el[name].value='';
    el.durationMs.value=8000;form.oninput()
@@ -179,7 +189,7 @@ const squireUI=(()=>{
       squire.staff.budget=d.staff.budget;
       for(const k of Object.keys(coinNames))el['staffCap_'+k].value=d.staff.budget[k]??''
      }
-     saved.squire={stamp,data:squire};save();
+     saved.squire={stamp,data:squire};save();joint.reset(true);
      if($('#liveForm'))$('#liveForm').dispatchEvent(new Event('input'));
     }
     const show=a=>a.map(g=>cleanText(g.name)+(g.seen?(g.level?' '+g.level+'级'+(g.quality!=null?' / '+g.quality+'%品':' / 品质未回传'):''):' · 未见')).join('　');
@@ -202,8 +212,8 @@ const squireUI=(()=>{
    }catch(e){if(turn===current)status.textContent=e.message}
   }
   form.onsubmit=e=>{e.preventDefault();run(true)};
-  form.oninput=()=>{turn++;staff.reset();info.replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
+  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
   run(false)
  }
- return {input,panel,init,detail}
+ return {input,kit,panel,init,detail}
 })();

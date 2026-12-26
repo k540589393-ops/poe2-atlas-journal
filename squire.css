@@ -39,3 +39,18 @@
 .staffLab textarea{margin-top:6px}
 .staffLab .sqScroll{margin:10px 0}
 .staffLab a{color:#e2bd82}
+
+.sqJoint .jointPick summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap;line-height:1.6;color:#d5c3a4}
+.sqJoint .jointPick summary::before{content:"＋";font-weight:bold;color:var(--gold)}
+.sqJoint .jointPick[open] summary::before{content:"−"}
+.sqJoint .jointPick summary b{margin-left:auto;color:#e7c996}
+.sqJoint .jointPick summary b.higher{color:#a5d3ac}
+.sqJoint .jointPick summary b.lower{color:#eba48c}
+.sqJoint .jointPick li{line-height:1.8}
+.sqJoint .staffTools [data-drop]{align-self:flex-end}
+.sqJoint [data-piece] .sqGrid{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.sqJoint [data-mods]{min-height:146px}
+.sqJoint .staffCard label{display:block}
+.sqJoint .staffCard input,.sqJoint .staffCard textarea{width:100%}
+.sqJoint .jointPick[open]{background:#9b79490c;padding-inline:12px}
+.sqJoint [data-number]{color:var(--gold,#d2ad75)}

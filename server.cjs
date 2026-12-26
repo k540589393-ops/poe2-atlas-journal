@@ -79,6 +79,7 @@ const dbUpdate=require('./update-poe2db.cjs').attach(storeDir,dbStore);
 const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/witch-ui.js','/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 files.add('/squire-ui.js');
+files.add('/squire-joint-ui.js');
 files.add('/squire-combat-ui.js');
 files.add('/staff-ui.js');
 files.add('/squire.css');
@@ -222,6 +223,10 @@ const server=http.createServer(async(req,res)=>{
    let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>192000)return reject(413)}
    const input=JSON.parse(body);
    if(card.failed||!card.archive.profile||input.hash!==card.archive.hash)return json({error:'角色已变化或尚未同步，请先更新。'});
+   if(input.kit){
+    const result=await require('./squire-joint.cjs').fromWeb(card.archive.profile,input);
+    return json(card.archive.hash===input.hash&&!card.failed?result:{error:'试穿中角色发生变化，请重新同步。'})
+   }
    return json(require('./squire.cjs').report(card.archive.profile,input))
   }catch(e){return json({error:e.publicMessage||'请核对侍从和市集参数。'})}
  }
@@ -245,7 +250,7 @@ const server=http.createServer(async(req,res)=>{
   const card=profiles.get(api[1]);if(!card)return reject(404);
   if(!card.archive.profile||card.failed)return json({error:'请先成功同步当前构筑。'});
   try{
-   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>64000)return reject(413)}
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>192000)return reject(413)}
    const input=JSON.parse(body);
    if(input.dbRevision&&input.dbRevision!==dbStore.revision)return json({error:'编年史资料已更新，请刷新页面后再分析。'});
    const settings=aiConfig.getSettings();

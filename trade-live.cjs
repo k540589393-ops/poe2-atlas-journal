@@ -1,9 +1,8 @@
 'use strict';
 const crypto=require('node:crypto'),rules=require('./rules.js'),market=require('./market-core.js');
 const {payload}=require('./ai.cjs');
-const {requirements}=require('./transition-core.js');
+const {checkRequirements,sequence:swapSequence}=require('./squire-sequence.cjs');
 const knight=require('./squire.cjs');
-const staffLab=require('./staff-lab.cjs');
 const lab=require('./kit-lab.cjs');
 async function runStructured(prompt,schema,revision){
  const {getSettings,runAPI}=require('./ai-settings.cjs');
@@ -45,7 +44,7 @@ function budget(input){
  check(Object.keys(limits).length&&input.strategy?.budget!==0,'请设置通货预算。总预算为 0 时暂停采购。');
  return limits
 }
-function context(p,input){
+function context(p,input,joint=false){
  const data=payload(p,input),s=data.构筑任务,limits=budget(input);
  const r=rules(p,()=>({strategy:s}));
  const {allowed,group}=market.liveGear(p,r,s.locked);
@@ -53,7 +52,7 @@ function context(p,input){
  if(c)for(const g of r.marketGear()){
   if(g.empty&&['Ring','Ring2','Belt'].includes(g.slot)&&!c.locked.includes(g.slot))allowed.push(g)
  }
- check(input.count===2||input.count===3,'请选择两件或三件。');
+ check(input.count===2||input.count===3||joint&&input.count===1,'请选择两件或三件。');
  check(allowed.length>=input.count,'可替换部位不足。已排除锁定、精魂、等级和机制装备。');
  const stats=Object.fromEntries(statKeys.map((k,i)=>[k,i<4?p.res[i]:data.天赋试算?.[k]?.试算值??p[k]]));
  const target={...data.目标,fire:75,ice:75,light:75};
@@ -137,61 +136,11 @@ function candidates(ctx,queries,batches){
  }
  return pool
 }
-function checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat){
- const retained=staffLab.retained(ctx.c,ctx.p,after);
- if(retained)check(false,retained.message,'保留侍从节杖');
- const kept=requirementsInUse.filter(x=>!used.has(x.slot));
- const incoming=items.map(it=>({name:it.name||it.base,req:requirements(it.req),values:it.values}));
- for(const {name,req,values,slot} of [...kept,...incoming]){
-  for(const [key,label] of [['str','力量'],['dex','敏捷'],['int','智慧'],['level','等级']]){
-   if(!req[key])continue;
-   const own=Math.max(0,values?.[key]||0);
-   const available=key==='level'?facts.等级:ctx.c&&own?knight.attributes(ctx.p,{[key]:flat[key]-own},ctx.c)[key]:after[key]-own;
-   const kind=values?'候选装备':slot?'保留装备':'保留技能';
-   check(Number.isFinite(available),'无法确认换装后的'+label+'，请重新同步。');
-   check(available>=req[key],kind+'「'+(clean(name,60)||'未命名')+'」需要 '+req[key]+' '+label+
-    '，可用 '+available+'，还缺 '+(req[key]-available)+' '+label+'，已拦截该组合。',kind+'需求')
-  }
- }
-}
-// Each step is one slot replacement. Check the remaining original gear and
-// every installed candidate after each step, including its own stat cost.
-function swapSequence(ctx,requirementsInUse,items,cache){
- const {stats,r,allowed,facts}=ctx;
- const attributes=['str','dex','int'];
- const deltas=new Map(items.map(it=>{
-  const old=cache?.old.get(it.slot)||effective(ctx,allowed.find(g=>g.slot===it.slot));
-  return [it.slot,Object.fromEntries(attributes.map(k=>[k,(it.values[k]||0)-(old[k]||0)]))]
- }));
- let firstError;
- function visit(installed,panel){
-  if(installed.length===items.length)return [];
-  for(const it of items){
-   if(installed.includes(it))continue;
-   const raw=Object.fromEntries(attributes.map(k=>[k,panel[k]+deltas.get(it.slot)[k]]));
-   const next=ctx.c?knight.attributes(ctx.p,raw,ctx.c):raw;
-   const equipped=[...installed,it];
-   try{
-    checkRequirements(requirementsInUse,new Set(equipped.map(i=>i.slot)),equipped,facts,next,ctx,raw)
-   }catch(e){
-    if(!e.publicMessage)throw e;
-    firstError??=e.publicMessage;
-    continue
-   }
-   const rest=visit(equipped,raw);
-   if(rest)return [{slot:it.slot,...next},...rest]
-  }
-  return null
- }
- const steps=visit([],ctx.c?ctx.flat:stats);
- check(steps,'整套最终属性达标，但逐件替换时没有能维持已识别需求的顺序。'+(firstError||''),'逐件替换');
- return steps
-}
-function verify(ctx,queries,pool,answer,cache){
+function verify(ctx,queries,pool,answer,cache,joint){
  const {facts,limits,stats,target,r,allowed}=ctx,used=new Set(),paid={},items=[];
  const decision=clean(answer.decision,420),risks=clean(answer.risks,400);
  check(decision&&Array.isArray(answer.choices),'AI 未返回有效的组合判断。');
- if(!answer.choices.length)return {decision,risks,items};
+ if(!answer.choices.length&&!joint)return {decision,risks,items};
  check(answer.choices.length===facts.件数,'AI 只选了部分部位，已拒绝不完整组合。');
  const after={...stats},loss={};
  for(const choice of answer.choices){
@@ -210,8 +159,8 @@ function verify(ctx,queries,pool,answer,cache){
  const requirementsInUse=cache?.requirements||r.activeRequirements();
  const flat=Object.fromEntries(['str','dex','int'].map(k=>[k,after[k]-stats[k]+(ctx.flat?.[k]||0)]));
  if(ctx.c)Object.assign(after,knight.attributes(ctx.p,flat,ctx.c));
- checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat);
- const sequence=swapSequence(ctx,requirementsInUse,items,cache);
+ checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat,joint?.choice);
+ const sequence=swapSequence(ctx,requirementsInUse,items,cache,joint?.choice);
  const missing={},goals={...target,...ctx.desired};
  for(const k of statKeys)if(after[k]<goals[k])missing[k]=goals[k]-after[k];
  const result={decision,risks,items,paid,after,missing,loss,sequence};
@@ -226,14 +175,17 @@ function verify(ctx,queries,pool,answer,cache){
   check(!risk.unverified.some(Boolean),'这套减抗依赖未实测的战旗余量，请填入异界常驻时括号内的总抗后再试。','战旗余量待实测');
   check(after.chaos>=Math.min(stats.chaos,target.chaos),'换装后混沌抗性跌破原有保护值，已拦截。','混沌抗性');
   const output=knight.compare(ctx.p,ctx.c,items,next,cache);
-  check(!output.weaker,'已识别的侍从攻击词缀只有损失，已拦截。','侍从词缀');
+  // Joint experiments grade the final kit once, on a common scale. A weaker
+  // owner-only item may enable a better staff. All defense checks still apply.
+  if(!joint)check(!output.weaker,'已识别的侍从攻击词缀只有损失，已拦截。','侍从词缀');
   const simulation=require('./simulation.cjs').simulate(next,resist,output,after,items);
   const spread=simulation.coverage;
-  if(spread.ok){
+  if(!joint&&spread.ok){
    check(spread.maxPct>0||spread.minPct>=0,'侍从攻击指数有下降且没有受益场景，已拦截。','四档输出');
    check(spread.weightedPct===null||spread.weightedPct>=0,'按填写的站位时间比例，侍从攻击指数降低，已拦截。','加权输出')
   }
   result.squire={resist,output,copy:ctx.c.copy,simulation};
+  if(joint)result.next=next;
  }
  return result
 }
@@ -246,17 +198,21 @@ async function evaluate(ctx,queries,pool,fresh){
 // no seller, and no route from these rows to the purchase UI.
 async function compareKits(p,input){
  const slots=new Set(input.items.map(i=>i.slot));
- const ctx=context(p,{...input,count:slots.size});
+ const joint=input.joint===true;
+ if(joint)check(slots.size>=1&&slots.size<=3,'联合试穿需一至三个本体部位。');
+ const ctx=context(p,{...input,count:slots.size},joint);
+ if(joint)check(ctx.c?.staff?.current,'联合试穿需要当前旋风击侍从档案及现用节杖原文。');
  const pool=input.items.map((row,id)=>{
   const {slot,currency,price,ref,...data}=row;
   check(!/^Weapon/.test(slot)&&ctx.allowed.some(g=>g.slot===slot)&&!ctx.c?.locked.includes(slot),'候选 '+id+' 的部位受保护或不能试穿。');
-  check(ctx.limits[currency]&&price<=ctx.limits[currency]&&(currency!=='exalted'||price<=ctx.facts.单件崇高上限)&&
+  check((joint||ctx.limits[currency]&&price<=ctx.limits[currency]&&(currency!=='exalted'||price<=ctx.facts.单件崇高上限))&&
    price>0&&Math.abs(price*1000-Math.round(price*1000))<1e-6,'候选 '+id+' 单价越界、超过预算或币种未启用。价格最多三位小数。');
   const item={slot,name:'候选 '+id,base:'',props:'',req:'',...data};
   check(!market.unsafeReplacement(item)&&!item.mods.some(m=>/映射另一枚戒指/.test(m)),'候选 '+id+' 含无法安全试穿的机制。');
   return {...item,id,listing:ref==null?'single'+id:'shared'+ref,price,currency,values:effective(ctx,item)}
  });
  check([...slots].every(s=>pool.filter(x=>x.slot===s).length<=24),'每个部位最多试算 24 件。');
+ if(joint)return require('./squire-joint.cjs').evaluate(ctx,pool,verify,input.jointLife,effective);
  const {report}=await evaluate(ctx,pool,pool);
  return {...report,source:'手填假设，编号为原数组下标。未查价、未验证在售。',baseline:ctx.stats,targets:{...ctx.target,...ctx.desired},
   environment:ctx.facts.旋风击侍从?.环境试算||null}

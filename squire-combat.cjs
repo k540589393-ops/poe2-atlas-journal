@@ -89,4 +89,4 @@ function summary(result){
  const {custom,replay:run,...facts}=result;
  return {...facts,replay:run?{...run,cases:run.cases.map(({timeline,...row})=>row)}:null}
 }
-module.exports={combat,summary,effects};
+module.exports={combat,summary,effects,link};

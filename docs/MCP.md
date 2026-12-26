@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | `build_context` | `profile` 必填，可附 `strategy`、`targets`、`answers`、`points`、`guide`、`dps`、`road`、`lesson` | 返回网页 AI 使用的计算依据。属性点和 DPS 是假设情景，不会改动角色。缺失的天赋、地图与实战信息应由 AI 询问玩家。 |
 | `squire_review` | 骑士档案和可选的 `squire`、`trial` | 查看侍从属性、战旗校准、同杖攻击指数、独立换杖对照、地图承伤假设和风雷钟战斗回放。 |
-| `compare_kits` | `profile`、`wallet` 和 `items`，可附同一份 `squire` | 枚举两件或三件组合，列出拦截原因，返回至多 18 套。输入示例见下文。 |
+| `compare_kits` | `profile`、`wallet` 和 `items`，可附同一份 `squire` | 默认枚举两件或三件组合。骑士可设 `joint=true` 同时试穿侍从节杖。返回至多 18 套与分类拦截原因。输入示例见下文。 |
 | `passive_route` | 用 `query` 查关键词或 `targetId` 指定天赋。计算路径需要已同步的 `profile: "local"` 或手填职业和节点 | 返回候选及新增节点路径。候选超过一个时先选定目标。没有已点数据或同步失败时不规划加点。 |
 | `gem_lookup` | `{"name":"寒霜爆","level":3}` | 在随包的国服 PoE2DB 快照中查询，返回版本、属性和来源链接。已收录机制时，facts.parts 给出每段词条，values.damagePct 是表列攻击倍率。部分技能有等级表，查不到对应行时 `values` 为 `null`。 |
 | `pob_minions` | 查询 `query` 输入英文名、变体、动作或「混沌狂热者」，可选 `offset` | 从本机 PoB2 读取有动作数据的灵体，每次最多 12 个。名称不能唯一确认变体。 |
@@ -275,4 +275,30 @@
 
 `current` 与旧的 `squire.weapon` 三项面板互斥。`panel` 只填侍从卸杖后的属性。`candidates` 最多三件，每件最多 8192 个字符。价格和币种同时给出或同时留空。外层 `wallet` 和节杖预算按逐币取低值。`staff.rows` 的 `panelGainPct` 只表示武器面板差，`result.cases` 提供条件指数。`needsCheck` 提醒核对需求、价格、技能等级和装备状态，不能代替库存复核。
 
-`build_context` 可读摘要。`compare_kits` 对本体进行多件试穿，保留已提供的现用节杖。`trial` 不会改变本次独立换杖的参照组。网页交易使用本机 `POST /api/squire/<档案编号>`，在原有 `hash`、`wallet` 和 `squire` 外传 `staffSearch`，选择 `currency` 和 `variant`（`primary` 或 `fallback`）。先取查询，再将同一查询的扩展回传作为 `staffSearch.batch` 复核。MCP 不负责登录、下单或承诺库存。
+`build_context` 可读摘要。`compare_kits` 默认对本体进行多件试穿，保留已提供的现用节杖。`trial` 不会改变本次独立换杖的参照组。网页交易使用本机 `POST /api/squire/<档案编号>`，在原有 `hash`、`wallet` 和 `squire` 外传 `staffSearch`，选择 `currency` 和 `variant`（`primary` 或 `fallback`）。先取查询，再将同一查询的扩展回传作为 `staffSearch.batch` 复核。MCP 不负责登录、下单或承诺库存。
+
+### 联合试穿参数
+
+对 `compare_kits` 设置 `joint: true`。沿用上文的 `profile`、`squire`、`wallet` 和 `strategy`。在同一参数对象中加入下面的字段。示例使用假设报价，档案需要允许替换此戒位。
+
+```json
+{
+  "joint": true,
+  "items": [
+    {
+      "slot": "Ring",
+      "req": "等级 64",
+      "mods": ["+23 智慧", "召唤生物的攻击和施法速度提高 9%", "召唤生物的暴击率提高 30%"],
+      "price": 1,
+      "currency": "chaos"
+    }
+  ],
+  "wallet": { "divine": 5, "chaos": 1 }
+}
+```
+
+- `squire.freeSpirit` 和 `squire.freeWithoutFlags` 为可选整数，分别代表开启和关闭不灭传承后面板的剩余精魂。两次读数缺一时，`baseline.measured.reserved` 为 null。独立节杖预算 `squire.staff.budget` 仍然生效。
+- `items` 允许一到三个本体部位，各最多八件。`jointLife` 是可选的整套本体换后实测生命，仅限每部位各一件候选。`points` 可附力敏智节点数净变化。`baseline.points` 是折算为基础属性后的变化值。
+- `ids` 对应本体候选原数组下标。`staffId` 取 0 表示原杖，1 至 3 对应候选顺序。`sequence` 包括本体或 `SquireWeapon` 各步换后的属性。`summary.examples` 为每类首个拦截示例。`paid` 按三币独立累计。
+- `low/high` 是相对现装的旋风击指数区间，`byTime` 表示已用站位占比。`marginal` 以同一套新本体配旧杖为基准，无法建立此对照时为 null。`needsCheck`、`notes` 和 `linkMode` 提示未实测条件。`summary.passed` 包含待核或输出下降的样本，不能直接当作推荐数。
+- 本机网页通过 `POST /api/squire/<档案编号>` 传入 `hash`、`squire`、`kit: {items,wallet,jointLife?}` 及策略、属性点和目标。与 MCP 共用输入校验和试算逻辑。顾问接收重新计算的摘要，不信任前端传入的结论。此接口不上传档案、不请求挂单或提交订单。
