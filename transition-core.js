@@ -27,6 +27,21 @@ const transitionCore=(()=>{
   for(const req of items)for(const k of Object.keys(out))out[k]=Math.max(out[k],req[k]);
   return out
  }
+ // The trade and transition checks must agree on the sign and the exact
+ // label. A number in a condition is not a permanent attribute roll.
+ function singleRoll(raw){
+  const line=raw.normalize('NFKC').replace(/−/g,'-').replace(/\s+/g,'')
+   .replace(/(?:\((?:implicit|rune|desecrated|fractured|crafted|explicit|enchant|mutated|augmented|符文|亵渎)\))+$/i,'');
+  const start=line.match(/^([+-]?\d+)(%?)(.+)$/);
+  const end=line.match(/^(.+?)(提高|增加|降低|减少)?([+-]?\d+)(%?)$/);
+  if(!start&&!end)return;
+  const label=(start?start[3]:end[1]).replace(/^点/,'');
+  const percent=start?start[2]:end[4];
+  const n=start?Number(start[1]):/降低|减少/.test(end[2])?-Math.abs(Number(end[3])):Number(end[3]);
+  if(!Number.isSafeInteger(n)||!n)return;
+  const flatAttribute=!percent&&/^(?:全属性|所有属性|全部属性|(?:力量|敏捷|智慧)(?:[与和、及](?:力量|敏捷|智慧))*)$/.test(label);
+  return {label,percent,n,flatAttribute}
+ }
  function readItem(g){
   const slot=g.slot,set=sets[slot]||null,props=scrub(g.props,350);
   const kind=scrub(g.kind,50)||props.split(/[·\s]/)[0];
@@ -34,23 +49,19 @@ const transitionCore=(()=>{
   const levels=[],loss={},req=requirements(g.req);
   const add=(k,n)=>{loss[k]=(loss[k]||0)+n};
   for(const raw of mods){
-   const line=raw.replace(/[（(](?:rune|desecrated|符文|亵渎)[）)]/gi,'').replace(/\s+/g,'');
+   const line=raw.replace(/\s+/g,'');
    if(/羁绊|每[有点个秒\d]|附近|队友|期间|有几率|当你|击杀|若你|处于/.test(line))continue;
    if(/技能等级|授予.*等级.*技能|获得等级.*技能/.test(line))levels.push(raw);
    // Only unconditional, single-value modifiers. E.g. “上限提高 10%” isn't +10 life.
-   const start=line.match(/^([+-]?\d+)(%?)(.+)$/);
-   const end=line.match(/^(.+?)(提高|增加|降低|减少)?([+-]?\d+)(%?)$/);
-   if(!start&&!end)continue;
-   const label=(start?start[3]:end[1]).replace(/^点/,'');
-   const percent=start?start[2]:end[4];
-   const n=start?Number(start[1]):Number(end[3])*(/降低|减少/.test(end[2])?-1:1);
-   if(!Number.isSafeInteger(n)||!n)continue;
+   const roll=singleRoll(raw);
+   if(!roll)continue;
+   const {label,percent,n,flatAttribute}=roll;
    if(percent){
     if(label==='移动速度')add('move',n);
     if(!/^(?:所有元素|全元素|(?:火焰|冰霜|闪电|混沌|[与和、及])+?)抗性$/.test(label))continue;
     for(const [k,word] of Object.entries(resist))if(label.includes(word)||k!=='chaos'&&label.includes('元素'))add(k,n)
    }else{
-    if(/^(?:全属性|所有属性|(?:力量|敏捷|智慧|[与和、及])+)$/.test(label)){
+    if(flatAttribute){
      for(const [k,word] of Object.entries(attrs))if(label.includes(word)||label.includes('属性'))add(k,n)
     }
     if(/^(生命上限|最大生命)$/.test(label))add('life',n);
@@ -113,6 +124,6 @@ const transitionCore=(()=>{
   if(!items.length)notes.push('没有可识别的装备记录，不能据此判定槽位空缺。');
   return {target,weaponSet,locked,budget,sets:groups,floor:floor(null),slots,notes}
  }
- return {analyze,requirements}
+ return {analyze,requirements,singleRoll}
 })();
 if(typeof module!=='undefined')module.exports=transitionCore;

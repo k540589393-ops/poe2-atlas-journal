@@ -375,3 +375,111 @@ test('联合试穿的命中期望按新旧本体重算，AI 摘要保留分歧�
   {cleanText:String,coinText:JSON.stringify,slots:{Ring:'戒指'},tradeNames:{chaos:'混沌抗性'},coinNames:{divine:'神圣石'}});
  assert.match(ui.result(second),/整套旋风击 · 计入命中、暴击与减伤/)
 });
+
+function training(){
+ const a=request(),s=a.squire.staff;
+ const path=require('../passive-core.js').route([],18519,'Knight');
+ a.profile.talents.allocated=path.path.slice(0,-1).map(n=>n.id);
+ a.squire.growth={available:2,whirling:1,bell:1};
+ a.squire.combat={bellElements:'火电',bellStacks:2,replay:{durationMs:4000,
+  log:'0 击\n100 击\n200 击\n300 击\n500 钟 1 中\n600 敲 1 中\n720 敲 1 中\n910 敲 1 中 无\n1600 敲 1 中 火'}};
+ s.precision={chance:87};s.candidates[0].precision={chance:85};
+ a.items=[body('Ring',['召唤生物的伤害提高 45%','召唤生物的暴击率提高 25%'])];
+ return a
+}
+test('联合重算天赋、技能、装备和回放，天赋与换装的增幅相加或直接相乘都不正确',async()=>{
+ const a=training(),input=structuredClone(a);
+ const r=await run(a),all=row(r,[0],1),alone=row(r,[0],0);
+ assert.deepEqual(a,input);
+ assert.equal(r.training.selected,1);
+ assert.equal(r.training.routes[0].nodes[0].id,18519);
+ assert.equal(r.training.delta.minionDamage,12);
+ const passive=r.reference.passives.rows[0],skill=r.reference.skills.rows[0],both=r.reference.both.rows[0];
+ assert.ok(passive.pace[0]>0&&skill.pace[0]>0&&both.pace[0]>passive.pace[0]);
+ assert.ok(both.window[0]>passive.window[0]&&both.window[0]>skill.window[0]);
+ assert.ok(all.growthTrial.rows[0].window[0]>all.view.rows[0].window[0]);
+ assert.ok(all.bellTrial.cases.every(c=>c.rows.length>0));
+ assert.notDeepEqual(all.growthTrial,alone.growthTrial);
+ const combined=all.growthTrial.rows[0].pace[0],base=all.view.rows[0].pace[0];
+ assert.ok(Math.abs(combined-(base+both.pace[0]))>.1);
+ assert.ok(Math.abs(combined-((100+base)*(1+both.pace[0]/100)-100))>.1);
+ assert.deepEqual(all.paid,{chaos:2,divine:3});
+ delete a.squire.growth;
+ const other=row(await run(a),[0],1);
+ assert.equal(other.growthTrial,null);assert.deepEqual(other.view,all.view);
+ assert.deepEqual(other.evidence,all.evidence);assert.deepEqual(other.bellTrial,all.bellTrial);
+ const slim=digest(r);
+ assert.deepEqual(slim.reference,r.reference);
+ assert.doesNotMatch(JSON.stringify(slim),/private-character|匿名测试节杖|910 敲|timeline/);
+ assert.deepEqual(row(slim,[0],1).growthTrial,all.growthTrial)
+});
+test('可只对照本体，不强迫购买新杖。实际命中、等级、回放条件共同决定可否分档',async()=>{
+ const a=training(),s=a.squire.staff;
+ delete s.candidates;
+ let r=await run(a);
+ assert.equal(r.summary.total,1);assert.equal(r.tiers.length,1);
+ assert.deepEqual(r.tiers[0].labels,['低预算','性价比','长期']);
+ assert.equal(r.tiers[0].staffId,0);assert.equal(r.tiers[0].currency,'chaos');
+ delete s.precision;
+ r=await run(a);
+ assert.equal(r.tiers.length,0);assert.equal(r.samples[0].evidence.assumed,true);
+ s.precision={chance:80};
+ a.squire.combat.replay.log+='\n1950 敲 1';
+ r=await run(a);
+ assert.equal(r.tiers.length,0);assert.equal(r.summary.evidence.unknown,1);
+ assert.equal(r.samples[0].view.rows[0].window,null);
+ a.squire.combat.replay.log+=' 中';
+ s.observed={whirling:39,bell:39};
+ assert.equal((await run(a)).reference.skills.observed,true);
+ a.squire.growth.bell=2;
+ assert.match((await run(a)).reference.skills.unavailable,/范围/);
+});
+test('只用当前职业已连通普通节点，过期、另一组、珠宝改写和未知余额不能白拿增伤',async()=>{
+ const a=training(),knight=require('../squire.cjs');
+ const local=()=>knight.report(a.profile,a).growth;
+ const withCurrent=local();
+ const d=await callTool('squire_review',{profile:a.profile,squire:a.squire,strategy:a.strategy});
+ assert.deepEqual(d.growth,withCurrent);
+ assert.equal(withCurrent.skills.next[1].segments.length,2);
+ const orig=a.profile.talents.allocated;
+ a.profile.talents.set2=[18519];
+ assert.equal(local().selected,null);
+ a.profile.talents.set2=[];
+ a.profile.talents.allocated=orig.slice(-1);
+ assert.equal(local().selected,null);
+ a.profile.talents.allocated=orig;
+ a.profile.talents.stale=true;
+ assert.equal(local().selected,null);
+ a.profile.talents.stale=false;
+ a.profile.jewels=[{radius:500,mods:['范围内小点被改写']}];
+ assert.equal(local().selected,null);
+ a.profile.jewels=[];
+ delete a.squire.growth.available;
+ assert.equal(local().selected,null);assert.ok(local().routes.length);
+ a.squire.growth.available=0;
+ assert.equal(local().delta,null);
+ a.squire.growth.whirling=9;assert.match((await compare(a)).error,/whirling 格式或范围错误/);
+});
+test('三档不套汇率、不捏造缺失方案，混合币种保留在原表',()=>{
+ const {tiers}=require('../squire-comparison.cjs');
+ const setup=(paid,n,stress=0)=>({paid,evidence:{state:'higher',assumed:false,low:n},stress:[stress,0,0],missing:{}});
+ const small=setup({chaos:2},3),best=setup({chaos:3},7,9),high=setup({chaos:10},12),other=setup({exalted:9},6);
+ const invalid=setup({chaos:1},70);invalid.evidence.assumed=true;
+ const mixed=setup({exalted:1,chaos:3},90);
+ const t=tiers([high,other,best,mixed,invalid,small]);
+ assert.deepEqual(t.map(x=>x.row),[other,small,best,high]);
+ assert.deepEqual(t.slice(1).map(x=>x.labels[0]),['低预算','性价比','长期']);
+ assert.deepEqual(tiers([mixed,invalid]),[]);
+});
+test('手填最终均伤、出手速度和独立杖对照不会重复计入整套已命中回放',async()=>{
+ const a=training(),s=a.squire.staff;
+ const base=row(await run(a),[],1);
+ const standalone=require('../squire.cjs').report(a.profile,a).staff.rows[0];
+ assert.deepEqual(base.bellTrial,standalone.bellTrial);
+ a.squire.combat.replay.damage={strike:1e8,impact:50,wave:4};
+ s.candidates[0].text=s.candidates[0].text.replace('1.75','2.20');
+ const b=row(await run(a),[],1);
+ assert.deepEqual(b.bellTrial,base.bellTrial);
+ assert.notDeepEqual(b.view.rows[0].pace,base.view.rows[0].pace);
+ assert.deepEqual(b.growthTrial.rows[0].window,base.growthTrial.rows[0].window)
+});

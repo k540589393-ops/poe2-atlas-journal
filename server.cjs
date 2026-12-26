@@ -226,7 +226,8 @@ const server=http.createServer(async(req,res)=>{
    const input=JSON.parse(body);
    if(card.failed||!card.archive.profile||input.hash!==card.archive.hash)return json({error:'角色已变化或尚未同步，请先更新。'});
    if(input.kit){
-    const result=await require('./squire-joint.cjs').fromWeb(card.archive.profile,input);
+    const verify=input.pobKey?()=>require('./wegame-pob.cjs').checkedEvidence(card,input.pobKey):undefined;
+    const result=await require('./squire-joint.cjs').fromWeb(card.archive.profile,input,verify);
     return json(card.archive.hash===input.hash&&!card.failed?result:{error:'试穿中角色发生变化，请重新同步。'})
    }
    return json(require('./squire.cjs').report(card.archive.profile,input))
@@ -259,7 +260,8 @@ const server=http.createServer(async(req,res)=>{
    if((input.settingsRevision||settings.source==='local')&&input.settingsRevision!==settings.revision)return json({error:'AI 接口设置已改变，请刷新页面核对。'});
    if(input.hash!==card.archive.hash)return json({error:'角色资料已更新，请同步后再试。'});
    const proof=require('./wegame-pob.cjs').checkedEvidence(card,input.pobKey);
-   return json(await require('./ai.cjs').advise(card.archive,input,storeDir,proof))
+   return json(await require('./ai.cjs').advise(card.archive,input,storeDir,proof,
+    proof?()=>require('./wegame-pob.cjs').checkedEvidence(card,input.pobKey):undefined))
   }catch(e){return json({error:e.publicMessage||'分析请求未完成，请检查本机服务。'})}
  }
  if(u==='/profiles'&&req.method==='POST'){

@@ -43,24 +43,49 @@ function prepare(raw,playerLevel){
  }
  return list
 }
-function hit(ranges,factor,target,multiplier=1){
- if(!Number.isFinite(factor)||factor<=0||!Number.isFinite(multiplier)||multiplier<1)return null;
+const pair=r=>Array.isArray(r)&&r.length===2&&Number.isFinite(r[0])&&Number.isFinite(r[1])&&r[0]>=0&&r[0]<=r[1];
+function mean(r,scale){
+ return (Math.floor(r[0]*scale+.5)+Math.floor(r[1]*scale+.5))/2
+}
+// Scale the physical portion before calculating armour. Keep all other
+// types separate until after rounding, crit and their own resistance.
+function branch(armour,physical,untyped,fire,cold,lightning,chaos,rf,rc,rl,rx,m){
+ const d=physical*m;
+ const reduction=d?Math.min(.75,armour/(armour+10*d)):0;
+ return d*(1-reduction)+untyped*rf+fire*m*rf+cold*m*rc+lightning*m*rl+chaos*m*rx
+}
+// A caller with many skill factors can validate and bind the same
+// pre-mitigation ranges and opponent once. No input arrays are modified.
+function bind(ranges,target,multiplier,options){
+ if(!Number.isFinite(multiplier)||multiplier<1)return null;
  if(!Array.isArray(ranges?.untyped)||!keys.every(k=>Number.isFinite(target?.[k]))||target.armour<0)return null;
- const {armour,fire,cold,lightning}=target;
+ const {armour,fire,cold,lightning,chaos}=target;
  // Mixed unnamed elemental damage is usable only when all three
  // multipliers are identical. Never assume that a coloured line is fire.
  if(ranges.untyped.length&&(fire!==cold||cold!==lightning))return null;
- const scale=factor/100;
- // The PoB hit pass rounds each endpoint per damage type before
- // computing the mean. Rounding a combined elemental roll can differ.
- // Apply crit to the rounded endpoints, then mitigate the larger hit.
- const mean=r=>Array.isArray(r)&&r.length===2&&Number.isFinite(r[0])&&Number.isFinite(r[1])&&r[0]>=0&&r[0]<=r[1]?
-  (Math.floor(r[0]*scale+.5)+Math.floor(r[1]*scale+.5))/2*multiplier:NaN;
- const physical=mean(ranges.physical);
- const reduction=physical?Math.min(.75,armour/(armour+10*physical)):0;
- let total=physical*(1-reduction)+ranges.untyped.reduce((n,r)=>n+mean(r),0)*(1-fire/100);
- for(const k of elements)total+=mean(ranges[k])*(1-target[k]/100);
- return Number.isFinite(total)?total:null
+ const {physical,fire:f,cold:c,lightning:l,chaos:x,untyped}=ranges;
+ if(!pair(physical)||!pair(f)||!pair(c)||!pair(l)||!pair(x))return null;
+ for(const r of untyped)if(!pair(r))return null;
+ const rf=1-fire/100,rc=1-cold/100,rl=1-lightning/100,rx=1-chaos/100;
+ const chance=options?.chance,critEffective=options?options.crit*chance/100:0,p=critEffective/100;
+ return factor=>{
+  if(!Number.isFinite(factor)||factor<=0)return null;
+  const scale=factor/100,d=mean(physical,scale),a=mean(f,scale),b=mean(c,scale),e=mean(l,scale),z=mean(x,scale);
+  let n=0,k=0;
+  for(const r of untyped){
+   const u=mean(r,scale);
+   n+=u;k+=u*multiplier
+  }
+  const critical=branch(armour,d,k,a,b,e,z,rf,rc,rl,rx,multiplier);
+  if(!Number.isFinite(critical))return null;
+  if(!options)return critical;
+  const normal=branch(armour,d,n,a,b,e,z,rf,rc,rl,rx,1);
+  const onHit=normal*(1-p)+critical*p,perAttempt=onHit*(chance/100);
+  return Number.isFinite(onHit)?{normal,critical,critEffective,onHit,perAttempt}:null
+ }
+}
+function hit(ranges,factor,target,multiplier=1){
+ return bind(ranges,target,multiplier)?.(factor)??null
 }
 // Effective accuracy already includes any distance adjustment. A skill
 // which cannot be evaded should use 100 directly, outside this formula.
@@ -72,13 +97,12 @@ function accuracyChance(accuracy,evasion){
 // No block, lucky rolls or special crit rules. PoB confirms a rolled
 // critical with accuracy. Failure leaves an ordinary landed hit. Only
 // attempts (not an observed count of landed hits) pay for misses as well.
-function expected(ranges,factor,target,options){
+function bindExpected(ranges,target,options){
  const {chance,crit,multiplier}=options||{};
  if(![chance,crit].every(n=>Number.isFinite(n)&&n>=0&&n<=100)||!Number.isFinite(multiplier)||multiplier<1)return null;
- const normal=hit(ranges,factor,target),critical=hit(ranges,factor,target,multiplier);
- if(normal==null||critical==null)return null;
- const critEffective=crit*chance/100,p=critEffective/100;
- const onHit=normal*(1-p)+critical*p,perAttempt=onHit*(chance/100);
- return Number.isFinite(onHit)?{normal,critical,critEffective,onHit,perAttempt}:null
+ return bind(ranges,target,multiplier,options)
 }
-module.exports={prepare,hit,accuracyChance,expected};
+function expected(ranges,factor,target,options){
+ return bindExpected(ranges,target,options)?.(factor)??null
+}
+module.exports={prepare,hit,accuracyChance,expected,bindExpected};

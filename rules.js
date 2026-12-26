@@ -269,10 +269,17 @@ function rollStats(m,out,v){
   if(!/^(?:所有|全部|全|(?:所有|全部|全)?元素|(?:火焰|冰霜|闪电|混沌)(?:[与和、及](?:火焰|冰霜|闪电|混沌))*)抗性$/.test(m))return;
   v=start?Number(start[1]):/降低|减少/.test(end[2])?-Math.abs(Number(end[3])):Number(end[3])
  }
- if(!res&&(/%|需求|每有/.test(m)))return;
+ if(!res){
+  if(!/力量|敏捷|智慧|属性/.test(m))return;
+  const {singleRoll}=typeof module!=='undefined'?require('./transition-core.js'):transitionCore;
+  const roll=singleRoll(m);
+  if(!roll?.flatAttribute)return;
+  m=roll.label;
+  v=roll.n
+ }
  const keys=res?['fire','ice','light','chaos']:['str','dex','int'];
  const affected=res?(/所有抗性|全部抗性|全抗性/.test(m)?keys:m.includes('元素抗性')?keys.slice(0,3):keys.filter((k,i)=>m.includes(resNames[i]))):
-  (/全属性|所有属性/.test(m)?keys:keys.filter((k,i)=>m.includes(['力量','敏捷','智慧'][i])));
+  (m.includes('属性')?keys:keys.filter((k,i)=>m.includes(['力量','敏捷','智慧'][i])));
  const source=(res?resistanceGroups:attrGroups).find(g=>g.length===affected.length&&g.every(k=>affected.includes(k)));
  for(const k of source||affected)out[k]+=v
 }

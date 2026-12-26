@@ -41,6 +41,12 @@ function validateLevels(r,character){
    '本机 PoB2 未返回匹配的等级需求，已停止试算。请重新运行「安装构筑计算组件.cmd」刷新适配器，已有组件可离线更新。')
  }
 }
+function manaGap(state){
+ // PoB's payable pool may include energy shield. Never substitute max mana
+ // or evaluate a triggered spell / companion as a self-cast player skill.
+ return !state.unsupported&&!state.squireGroup&&!state.triggerUnverified&&!state.triggered&&!state.unit&&
+  Number.isFinite(state.payable)&&Number.isFinite(state.manaCost)&&state.manaCost>0&&state.manaCost>state.payable
+}
 function deficits(state){
  const gaps=[];
  const levels=state.levelRequirements;
@@ -57,6 +63,7 @@ function deficits(state){
  }
  if(state.spiritWarning)gaps.push(state.spiritWarning);
  else if(state.freeSpirit<0)gaps.push('精魂还缺 '+(-state.freeSpirit));
+ if(manaGap(state))gaps.push('当前魔力池不足以使用一次主技能');
  return gaps
 }
 function stages(request,r){
@@ -93,4 +100,4 @@ function summarize(baseline,rows){
   return result
  })
 }
-module.exports={plan,validate,validateLevels,stages,difference,deficits,summarize};
+module.exports={plan,validate,validateLevels,stages,difference,deficits,manaGap,summarize};

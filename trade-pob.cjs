@@ -18,7 +18,13 @@ function attach(ctx,card,input){
  }
  // The server owns the evidence and rechecks any underlying market tickets
  // across both model calls, every retry and the stock recovery path.
- ctx.checkEvidence=()=>checkedEvidence(card,key);
+ return attachChecked(ctx,()=>checkedEvidence(card,key),input)
+}
+// Trusted in-process callbacks only. Reuse the same proof when a confirmed
+// basket is split into individual swaps and recombined with a new staff.
+function attachChecked(ctx,checkEvidence,input){
+ if(checkEvidence==null)return;
+ ctx.checkEvidence=checkEvidence;
  const data=ctx.checkEvidence(),env=data?.模拟环境,set=data?.武器组;
  const {facts}=ctx;
  const skip=reason=>{
@@ -59,4 +65,4 @@ function attach(ctx,card,input){
  }
  return note
 }
-module.exports={attach};
+module.exports={attach,attachChecked};

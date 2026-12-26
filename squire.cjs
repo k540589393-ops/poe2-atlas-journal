@@ -7,6 +7,7 @@ const {passiveFacts}=require('./squire-passives.cjs');
 const {foundation}=require('./loadout.cjs');
 const {requirements}=require('./transition-core.js');
 const sim=require('./simulation.cjs');
+const progress=require('./squire-growth.cjs');
 const {squireAttributes}=require('./squire-attributes.cjs');
 const combat=require('./squire-combat.cjs');
 const staffLab=require('./staff-lab.cjs');
@@ -139,7 +140,7 @@ function setup(p,input={}){
  if(chosen&&!chosen.runes?.includes('殉道者之雕像')&&!chosen.runes?.includes('狂猿雕像'))notes.push('本体权杖未见原攻略的殉道者或狂猿雕像。比较光环幅度与在场覆盖后再换，别把原孔收益同时计入。');
  const grants=p.skills.filter(g=>g.grantedBy&&p.gear.some(it=>it.slot===g.grantedBy&&it.grants?.includes(g.name))).map(g=>g.name);
  if(grants.length)notes.push('装备自带技能另列 '+grants.join('、')+'。未据宝石需求判定已开启，换装备前复核来源。');
- const c={set,owner,copy:copy||null,locked:[...locked],s:{...s,weaponSet:set},rates,weaponFound:!!chosen,skills,flags,grants,notes,leader,gemFan:tree.gemEnthusiast,basis,tree,baseMax,
+ const c={growth:progress.config(x.growth),set,owner,copy:copy||null,locked:[...locked],s:{...s,weaponSet:set},rates,weaponFound:!!chosen,skills,flags,grants,notes,leader,gemFan:tree.gemEnthusiast,basis,tree,baseMax,
   companion:squireAttributes(p,tree,p,x.quality),combat:combat.combat({...p,gear:basis.sources},skills,environment,x.combat),
   calibration,
   resist:{raw,map:x.disableFlags?null:map,neutral,projected,baseline,caps,source,permanent,extraMax,confirmed:baseline===map&&!fromShare,capConfirmed:!!explicitCaps&&!x.disableFlags,chaos:p.res[3]},
@@ -179,6 +180,12 @@ function attackContext(p,c,items=[]){
 }
 function staffReview(p,c,feed){
  return staffLab.study(c,attackContext(p,c),feed)
+}
+function growthReview(p,c){
+ const common=attackContext(p,c),training=progress.review(p,c,common);
+ if(c.staff?.current)training.reference=require('./squire-comparison.cjs').reference(c,common,
+  staffLab.describe(c.staff.current,c),training,expectation.createCache());
+ return training
 }
 function compare(p,c,items,next=c,cache){
  const before=cache?.before||totals(p,c),after=totals(p,c,items,cache?.lines);
@@ -252,7 +259,7 @@ function facts(p,c){
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
   天赋与涂油:c.tree,珠宝:c.basis.jewels,精魂基础值:c.basis.spirit,来源核对:c.basis.ledger,已识别辅助颜色:c.basis.counts,固定属性净变化增幅百分比:c.rates,
-  侍从命中参照:expectation.goals(c.staff,p.level),
+  侍从命中参照:expectation.goals(c.staff,p.level),天赋技能对照:growthReview(p,c),
   ...(c.staff?{节杖对照:staffLab.summary(staffReview(p,c))}:{}),
   ...(c.sceptre?{仅试换本体权杖:trialReport(p,{},structuredClone(c),{}).sceptre}:{}),
   限制:'已计映射。召唤暴击率提高不是最终暴击率。友军抗性不算本体。侍从独立装备只以另行提供的资料为准，禁止用本体或节杖面板冒充实战总 DPS。'}
@@ -328,7 +335,7 @@ function trialReport(p,input,c,limits){
  const sceptre=c.sceptre&&require('./sceptre-lab.cjs').audit(p,c,r,trial,next,{attrs,unmet,resistance,risk,output,net});
  return {guide,set:c.set,copy:c.copy,locked:c.locked,skills:c.skills,flags:c.flags,leader:c.leader,notes:c.notes,gemFan:c.gemFan,queries,basis:c.basis,tree:next.tree,rates:c.rates,
   ...(sceptre?{sceptre}:{}),
-  hitGoals:expectation.goals(c.staff,p.level),
+  hitGoals:expectation.goals(c.staff,p.level),growth:growthReview(p,c),
   ...(c.staff?{staff:staffReview(p,c)}:{}),
   trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,combat:c.combat,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }

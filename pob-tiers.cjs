@@ -7,27 +7,61 @@ const check=(ok,message)=>{if(!ok)throw Object.assign(Error(message),{publicMess
 function baseline(scene){
  const {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,unit}=scene;
  return {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,
+  maximumHit:scene.maximumHit,enemyDefense:scene.enemyDefense,playerHitStats:scene.playerHitStats,playerHitDamage:scene.playerHitDamage,
+  manaCost:scene.manaCost,manaRate:scene.manaRate,payable:scene.payable,unsupported:scene.unsupported,
   showAverage:scene.showAverage,averageDamage:scene.averageDamage,statSet:scene.statSet,
   unit:unit&&[unit.id,unit.action,unit.count,unit.hitDps,unit.spiritCost]}
 }
+function sameBaseline(a,b){
+ const banner=x=>x.audit28?.banner?.before;
+ return a.engine===b.engine&&(!banner(a)||!banner(b)||isDeepStrictEqual(banner(a),banner(b)))&&
+  ['map','boss'].every(k=>isDeepStrictEqual(baseline(a.before[k]),baseline(b.before[k])))
+}
+// The MCP defense pool uses *ResistTotal. The character sheet has the
+// effective (capped) values. An absent pool must never become a zero.
+function defenses(scene){
+ const totalResist={};
+ for(const k of ['FireResist','ColdResist','LightningResist','ChaosResist']){
+  if(Number.isFinite(scene.pools[k]))totalResist[k]=scene.pools[k]
+ }
+ return {sheet:scene.sheet,...(Object.keys(totalResist).length?{totalResist}:{}),
+  life:scene.pools.Life,es:scene.pools.EnergyShield,freeSpirit:scene.freeSpirit,
+  manaCost:scene.manaCost,manaRate:scene.manaRate,payable:scene.payable}
+}
+function sceneEvidence(end){
+ const out={dps:end.dps??null,ehp:end.pools.TotalEHP??null,maximumHit:end.maximumHit};
+ if(Number.isFinite(end.averageDamage))Object.assign(out,{showAverage:end.showAverage,statSet:end.statSet,averageDamage:end.averageDamage});
+ if(end.unit)Object.assign(out,{hitDps:end.unit.hitDps,total:end.unit.scenario?.total??null,reason:end.unit.reason});
+ return out
+}
 function summary(r,control,ticket,index){
+ check(sameBaseline(r,control),'各档的试算基准不一致，已停止比较。');
  const state=r.after.map;
  const row={index,tier:ticket?.tier||'保留现装',paid:ticket?.paid||{},quoted:ticket?.time,
   items:ticket?.items.map(x=>({slot:x.slot,base:x.base}))||[],
   gaps:steps.deficits(state),intermediate:r.steps.slice(0,-1).filter(s=>s.gaps.length).map(s=>({kind:s.kind,gaps:s.gaps})),
-  sheet:state.sheet,requirements:state.requirements,levelRequirements:state.levelRequirements,freeSpirit:state.freeSpirit,manaCost:state.manaCost,manaRate:state.manaRate,life:state.pools.Life,es:state.pools.EnergyShield};
+  ...defenses(state),requirements:state.requirements,levelRequirements:state.levelRequirements};
+ if(r.audit28?.banner)row.banner=r.audit28.banner.after;
+ if(r.audit28?.scenario)row.spiritScenario=r.audit28.scenario[1];
+ if(!steps.manaGap(state)&&steps.manaGap(r.after.boss))row.gaps.push('标准首领场景魔力池不足以使用一次主技能');
  for(const key of ['map','boss']){
-  check(isDeepStrictEqual(baseline(r.before[key]),baseline(control.before[key])),'各档的试算基准不一致，已停止比较。');
   const end=r.after[key];
-  row[key]={dps:end.dps,ehp:end.pools.TotalEHP??null,fromOriginal:r.delta[key],
+  row[key]={...sceneEvidence(end),fromOriginal:r.delta[key],
    fromRetained:steps.difference(control.after[key],end)};
+  // The 0.28 audit already removes unverified actors, DoT and trigger data.
+  for(const [field,source] of [['enemyDefense','enemies'],['playerHitStats','hits'],['playerHitDamage','damage']]){
+   const value=r.audit28?.[source]?.after?.[key];
+   if(value)row[key][field]=value
+  }
+  if(key==='boss'&&(end.manaCost!==state.manaCost||end.payable!==state.payable)){
+   row[key].manaCost=end.manaCost??null;
+   row[key].payable=end.payable??null
+  }
   if(Number.isFinite(end.averageDamage)){
    const from=control.after[key];
-   Object.assign(row[key],{showAverage:end.showAverage,statSet:end.statSet,averageDamage:end.averageDamage});
    row[key].fromRetained.averageDamagePct=from.averageDamage>0&&from.statSet===end.statSet?
     100*(end.averageDamage/from.averageDamage-1):null
   }
-  if(end.unit)Object.assign(row[key],{hitDps:end.unit.hitDps,total:end.unit.scenario?.total??null,reason:end.unit.reason})
  }
  return row
 }
@@ -60,4 +94,4 @@ async function compare(card,keys,args,current,calculate=pob.compare){
  result.tiers={selected,rows};
  return result
 }
-module.exports={compare,summary};
+module.exports={compare,summary,sameBaseline,defenses,sceneEvidence};

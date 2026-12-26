@@ -19,54 +19,87 @@ function variations(row,per,limit){
  }
  return [...series.values()]
 }
-function compare({replay,bell},model,comparison,groups,sides,fn){
+// Prepare one compact set of distinct wave samples per durability rule.
+// Keep the original addition order inside each hypothesis (even at a
+// rounding boundary); ids deduplicate computation, never event counts.
+function compile(row,per,limit,cache){
+ let plan=cache?.plans.get(row);
+ if(plan&&plan.per===per&&plan.limit===limit)return plan;
+ const list=[],index=new Map();
+ const groups=variations(row,per,limit).map(values=>values.map(({elements,stacks,n})=>{
+  const key=elements+'-'+stacks;
+  let id=index.get(key);
+  if(id==null){
+   id=list.length;
+   index.set(key,id);
+   list.push({elements,scale:1+stacks*(per??0)/100})
+  }
+  return {id,n}
+ }));
+ const maxContacts=row.timeline.reduce((n,t)=>t.landed&&t.wave?Math.max(n,t.wave.contacts):n,0);
+ plan={groups,list,per,limit,maxContacts,hit:row.hit};
+ cache?.plans.set(row,plan);
+ return plan
+}
+function sums(plan,f,ctx){
+ const {hit}=plan;
+ let stored=ctx.windows?.get(plan);
+ const saved=stored?.get(f.key);
+ if(saved)return saved;
+ const base=(hit.strike?hit.strike*ctx.at(f.strike)?.landed:0)+(hit.impact?hit.impact*ctx.at(f.impact)?.landed:0);
+ const samples=plan.list.map(v=>ctx.at(f.wave*v.scale,v.elements)?.landed);
+ const values=plan.groups.map(waves=>{
+  let sum=base;
+  for(const {n,id} of waves)sum+=n*samples[id];
+  return sum
+ });
+ if(ctx.windows){
+  if(!stored)ctx.windows.set(plan,stored=new Map());
+  if(stored.size>=16)stored.delete(stored.keys().next().value);
+  stored.set(f.key,values)
+ }
+ return values
+}
+function compare({replay,bell},model,comparison,groups,sides,fn,cache){
  if(!replay||!model?.rows||!bell)return null;
  const {bounds,gain,coefficients,chance,one}=fn;
  const per=bell.morePerHitPct;
  const skip=reason=>({unavailable:reason});
  if(replay.actions.unresolved)return skip('这段记录有未确认的出手。');
  if(replay.cases.some(r=>r.timeline.some(t=>t.reason==='swap')))return skip('记录含换组，无法确认各次使用的节杖。');
+ const levels=comparison.rows.map(level=>({mode:level.mode,factors:[0,1].map(i=>{
+  const f=coefficients(level,i);
+  return {...f,key:[f.strike,f.impact,f.wave].join('/')}
+ })}));
  const cases=replay.cases.map(row=>{
   const {unknown,totals,mode,hit}=row;
   if(totals.invalid||unknown.impact||unknown.wave||!Object.values(hit).some(Boolean))
    return {mode,...skip('有无效事件、未确认的命中，或没有打中目标。')};
-  const plans=variations(row,per,bell.hitLimit);
-  const maxContacts=row.timeline.reduce((n,t)=>t.landed&&t.wave?Math.max(n,t.wave.contacts):n,0);
-  function trial(level,enemy){
-   const factors=[0,1].map(i=>coefficients(level,i));
+  const plan=compile(row,per,bell.hitLimit,cache),variants=plan.groups.length;
+  function trial(factors,enemy){
    const id=enemy.id;
    if(factors.some(f=>hit.strike&&!f.strike||hit.impact&&!f.impact||hit.wave&&!f.wave||
     row.peakBells&&!(f.max>=row.peakBells)))return {id,...skip('等级不明或并存上限不足。')};
    const scores=[];
    for(const group of groups){
-    const totals=sides.map((s,i)=>{
-     const values=plans.map(()=>0);
-     for(const {scene,w,packets} of group){
-      const packet=packets[i];
-      const rate=chance(s.item.precision,enemy,packet.banner);
-      if(!(rate>0))return null;
-      const onHit=(k,scale=1,elements)=>one(packet,enemy,factors[i][k]*scale,scene.crit[i],rate,elements)?.landed;
-      const base=(hit.strike?hit.strike*onHit('strike'):0)+(hit.impact?hit.impact*onHit('impact'):0);
-      const cache=new Map();
-      for(const [j,waves] of plans.entries()){
-       let sum=base;
-       for(const {n,elements,stacks} of waves){
-        const key=elements+'-'+stacks;
-        if(!cache.has(key))cache.set(key,onHit('wave',1+stacks*(per??0)/100,elements));
-        sum+=n*cache.get(key)
-       }
-       values[j]+=w*sum
-      }
+    const left=Array(variants).fill(0),right=Array(variants).fill(0);
+    for(const scene of group){
+     const selected=fn.resolve?fn.resolve(scene,sides,enemy):scene.packets.map((p,i)=>{
+      const rate=chance(sides[i].item.precision,enemy,p.banner);
+      return {rate,at:(factor,elements)=>one(p,enemy,factor,scene.scene.crit[i],rate,elements)}
+     });
+     if(!(selected[0].rate>0&&selected[1].rate>0))return {id,...skip('缺少命中依据或零命中与固定命中记录冲突。')};
+     const a=sums(plan,factors[0],selected[0]),b=sums(plan,factors[1],selected[1]);
+     for(let j=0;j<variants;j++){
+      left[j]+=scene.w*a[j];right[j]+=scene.w*b[j]
      }
-     return values
-    });
-    if(totals.includes(null))return {id,...skip('缺少命中依据或零命中与固定命中记录冲突。')};
-    for(let j=0;j<plans.length;j++)scores.push(gain(totals[0][j],totals[1][j]))
+    }
+    for(let j=0;j<variants;j++)scores.push(gain(left[j],right[j]))
    }
    return {id,pct:bounds(scores)}
   }
-  const rows=comparison.rows.map(level=>({mode:level.mode,targets:sides[0].actor.staff.targets.map(e=>trial(level,e))}));
-  return {mode,variants:plans.length,unknownElements:row.rhythm.unknownElements,maxContacts,rows}
+  const rows=levels.map(level=>({mode:level.mode,targets:sides[0].actor.staff.targets.map(e=>trial(level.factors,e))}));
+  return {mode,variants,unknownElements:row.rhythm.unknownElements,maxContacts:plan.maxContacts,rows}
  });
  const all=cases.flatMap(c=>(c.rows||[]).flatMap(r=>r.targets.flatMap(t=>t.pct||[])));
  const reversed=all.some(n=>n<0)&&all.some(n=>n>0);

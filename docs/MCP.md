@@ -334,7 +334,7 @@
 
 - `basis.rows` 列出每段武器基数，顺序由 `strike`、`impact`、`wave` 表示旋风击、落钟、震波。`secondsPerUse` 是仅用武器攻速的旋风击动作时间，`bellAnimationSeconds` 是不含连击、冷却和帧取整的放置动作时间。
 - `comparison.rows` 中 `fixed` 固定分享等级，`extra` 假设分享未含节杖，`included` 假设分享已含原杖，`observed` 只比较两侧实填的同一种技能。`gains` 为每段基数变化，`index` 为对应等级下的旋风击指数变化，`replay` 为相同已知击中次数下的基数变化。三者均以百分比表示，不能相加。`uncertain` 表示有假设会改变指数的升降判断。
-- 联合试穿的 `samples[].levels` 为不同等级情景下整套的旋风击指数变化。主排序固定等级。对照假设有冲突时先核实对应等级。单次平均伤害由 `averageDamage` 单独提供，`dps` 未覆盖时不得反推。
+- 联合试穿的 `samples[].levels` 为不同等级情景下整套的旋风击指数变化。固定等级指数用于对照，选取样本先看多场景证据。对照假设有冲突时先核实对应等级。单次平均伤害由 `averageDamage` 单独提供，`dps` 未覆盖时不得反推。
 
 ## 敌人防御与不同场景的换杖结果
 
@@ -359,7 +359,7 @@ PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的�
 
 - `hitGoals.rows` 提供敌人闪避、达到显示 90% 与 100% 所需的最低有效命中值。`current` 只保存现用输入对应的无旗、有旗命中率，资料不足时保留空值。
 - `staff.rows[].expectation` 的 `assumed` 按现用、候选排列。true 代表全中上界。`rows[].targets[]` 与原有等级条件和敌人 ID 对应。`pace` 为计入命中、暴击、已知增幅、敌方防御与旋风击频率后的相对变化。`required` 是可超越情景所需的最小整数命中百分比的范围，`failed` 是即使全中也未严格超过的情景数，`count` 是可比较情景总数。`hit` 和 `confirmedCrit` 对应命中和确认后暴击率范围。`attempts` 的三段变化不计攻击频率。
-- 联合试穿的 `samples[].expectation` 只给旋风击的精简对照，按改变后的在场点伤、暴击增幅和羁绊重算。若 `conflict` 或 `reversed` 为真，需分别说明旧指数和命中条件造成的差异。不得声称模拟值是实战 DPS。
+- 联合试穿的 `samples[].expectation` 按改变后的在场点伤、暴击增幅和羁绊重算，`samples[].view` 汇总三个攻击分段和可选回放。若 `conflict` 或 `reversed` 为真，需分别说明旧指数和命中条件造成的差异。不得声称模拟值是实战 DPS。
 - PoB2 0.28 的 `audit28.hits` 保留可确认的本体攻击主手、副手或法术读数。`accuracyHitChance` 不含敌人格挡，`hitChance` 已计入格挡。`preEffectiveCritChance` 与 `critChance` 区分暴击确认等规则结算前后。绝不能把本体命中值转给侍从。
 
 ## 钟的异常与同段命中
@@ -382,3 +382,16 @@ PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的�
 - `staff.rows[].expectation.rows[].targets[].attempts.wave` 为指定条件下的换杖百分比。`waveEffect.without` 为无异常零层的对照，`boost` 依次为现用与候选各自的变化，`flip` 表示至少一个同条件场景发生优劣反转。
 - `staff.rows[].bellTrial` 返回同段命中对照。每个耐久分支中的 `rows[].targets[].pct` 为各等级和目标下的变化区间。`overLimit` 表示接触数超过耐久，`unknownElements` 为异常状态缺失的已命中震波数，`unavailable` 列出停算原因。`conflict` 或 `reversed` 为真时应说明哪一类条件改变了判断。不得只选区间最高值。`build_context` 只向 AI 提供汇总，不包含事件文本。
 - 国服档案的 `skills[].grantSources` 仅列可能的授予部位。不要将它写成确定的 `grantedBy`，也不要据此免除宝石需求。
+
+### 不换装备的对照与整套重算
+
+`squire_review`、`build_context` 和 `compare_kits` 均接受可选的 `squire.growth`。以下参数为试算示例。
+
+```json
+{"available":2,"whirling":1,"bell":0}
+```
+
+- `available` 为剩余普通点数 0 到 150。留空仅预览，搜索深度最多 3 点。额外有效等级各 0 到 5，合计等级不能超过 40，不能与杖的加级重复计入。
+- `squire_review.growth` 包含逐档 `routes`、选中点数 `selected`、`skills.next`、`skills.selected` 与无法试算的原因。普通点数未知时不要假设玩家有点。`build_context` 通过「天赋技能对照」提供同类事实。
+- `compare_kits` 的 `joint: true` 支持只填现用杖和本体候选。`training` 为同一份调整，`reference` 在原装上独立试天赋、技能及两者。`samples[].view` 仅换装，`growthTrial` 同时试算所选调整。四类数值均相对原装，切勿叠乘。`evidence.low` 仅取参与评估的各项下界。`window` 仅在有命中记录时提供。
+- `tiers` 依据装备自身证据逐币比较，`labels` 可重复落在同一套。核对 `missing`、`needsCheck` 和同编号样本的 `notes`。空列表表示本次无法选档。由网页带入的 PoB 宝石证据由服务端复核，不接受外部直接传入的验证结论。详见[计算边界](SQUIRE-OUTPUT.md#天赋技能与装备对照)。

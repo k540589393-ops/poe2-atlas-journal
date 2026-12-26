@@ -126,11 +126,12 @@ async function fromCard(card,hash,read,digest,run=convert){
 }
 function evidence(result,profile,group){
  const base=result.before.map;
+ const {defenses}=require('./pob-tiers.cjs');
  const snapshot=row=>({主技能理论DPS:row.dps??null,
   ...(row.averageDamage!=null?{单次平均伤害:row.averageDamage,伤害口径:'已计命中率，不代表每秒伤害。不可用攻速外推。',...(row.statSet?{风雷钟部位:row.statSet===2?'落钟冲击':'震波'}:{})}:{}),
-  单次魔耗:row.manaCost,每秒魔耗:row.manaRate,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
+  单次魔耗:row.manaCost,每秒魔耗:row.manaRate,魔耗可支付池:row.payable,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
   ...(row.unit?{灵体动作假设:{名称:row.unit.name,动作:row.unit.actionName,单只命中DPS:row.unit.hitDps,整组动作估算:row.unit.scenario?.total??null,未估算原因:row.unit.reason,模拟整组保留:row.unit.spiritCost,模拟剩余精魂:row.unit.free}}:{}),
-  属性与生效抗性:row.sheet,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
+  属性与生效抗性:row.sheet,总抗性:defenses(row).totalResist,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
  const scenarios=k=>({改前:snapshot(result.before[k]),改后:snapshot(result.after[k]),变化百分比:result.delta[k]});
  return {来源:result.engine,转换器:converter,等级:result.level,技能组:result.audit28?.inputGroup??base.group,武器组:base.weaponSet,
   ...(result.audit28?{模拟环境:require('./pob28.cjs').summary(result),引擎减去国服属性与生效抗性:result.panelDifferences,改动前缺口:result.beforeGaps,改动后缺口:result.gaps}:{}),

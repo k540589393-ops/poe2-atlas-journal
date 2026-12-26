@@ -58,7 +58,7 @@ const staff=obj({current:text(8192,1),observed,precision,enemyEvasion:num(1e7),p
  targetLevel:num(85,1),enemy:obj({armour:num(1e7),...each(['fire','cold','lightning','chaos'],num(90,-200))}),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
  candidates:list(obj({text:text(8192,1),observed,precision,currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
-const squire=obj({sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
+const squire=obj({growth:obj({available:num(150),whirling:num(5),bell:num(5)},[]),sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
@@ -72,11 +72,11 @@ const tools=[
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。bellElements 为钟上异常，按火冰电顺序组合或无。bellStacks 为单次震波品质层数，convert 只填侍从全局物理转火冰电混的百分比。敲钟行末可单独注明异常，如 1500 敲 1 中 火电。bellTrial 只比较相同命中记录，不能推算实战总伤。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。现用和候选各可填 precision.chance 固定命中率，或 accuracy 和可选 bannerAccuracy 有效命中值。未填只看全中上界。expectation 的 pace, required 分别是旋风击模拟指数变化和严格超过现装所需命中率。enemyEvasion 填自定敌人闪避。targetLevel 指普通怪和标准首领等级，enemy 可另填敌方护甲和火冰电混生效抗性。vs 只对非暴击武器基数比较各段减伤，flips 为随敌人变化而正负反转的段，不能叠乘指数。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀、技能和相邻天赋。growth.available 为普通剩余点数。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。bellElements 为钟上异常，按火冰电顺序组合或无。bellStacks 为单次震波品质层数，convert 只填侍从全局物理转火冰电混的百分比。敲钟行末可单独注明异常，如 1500 敲 1 中 火电。bellTrial 只比较相同命中记录，不能推算实战总伤。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。现用和候选各可填 precision.chance 固定命中率，或 accuracy 和可选 bannerAccuracy 有效命中值。未填只看全中上界。expectation 的 pace, required 分别是旋风击模拟指数变化和严格超过现装所需命中率。enemyEvasion 填自定敌人闪避。targetLevel 指普通怪和标准首领等级，enemy 可另填敌方护甲和火冰电混生效抗性。vs 只对非暴击武器基数比较各段减伤，flips 为随敌人变化而正负反转的段，不能叠乘指数。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
- {name:'compare_kits',description:'只读批量试穿当前流派。通常提供两个或三个非主武器部位，每部位最多 24 件。旋风击侍从可设 joint=true 联合试穿，需 squire.staff.current、卸杖后 panel 和已标价 candidates，另加一至三个本体部位，每部位最多 8 件。保留现装也参与比较。每个本体部位仅一件时可用 jointLife 填全部换好后的实测生命。freeSpirit 与 freeWithoutFlags 是开旗和关旗后剩余精魂，填在 squire 内。各币种独立预算。重复物品跨戒位需用相同整数 ref。本体 ids 从 0 开始，staffId 从 1 开始，0 为原杖。未查价或购买。',
+ {name:'compare_kits',description:'只读批量试穿当前流派。通常提供两个或三个非主武器部位，每部位最多 24 件。旋风击侍从可设 joint=true 联合试穿，需 squire.staff.current、卸杖后 panel，可选已标价 candidates，另加一至三个本体部位，每部位最多 8 件。保留现装也参与比较。每个本体部位仅一件时可用 jointLife 填全部换好后的实测生命。freeSpirit 与 freeWithoutFlags 是开旗和关旗后剩余精魂，填在 squire 内。squire.growth 可填普通剩余点数 available、独立于装备的额外有效等级 whirling 和 bell（各 0 至 5）。growthTrial 按相同原装分解天赋、技能和合换。tiers 仅为已填条件下的比较。各币种独立预算。重复物品跨戒位需用相同整数 ref。本体 ids 从 0 开始，staffId 从 1 开始，0 为原杖。未查价或购买。',
   inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,strategy,squire,joint:{type:'boolean'},jointLife:num(1e7,1),
    points:obj(each(['str','dex','int'],num(30,-30)),[]),wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    items:list(obj({slot:choice(...Object.keys(lookup.cats)),ref:num(99999),req:text(300),props:text(260),mods:list(text(300,1),40,1),
@@ -230,7 +230,7 @@ function squireReview(a,id){
  try{return require('./squire.cjs').report(p,a)}catch(e){throw new Invalid(e.publicMessage||'请检查装备与市集设置。')}
 }
 const handlers={build_context:buildContext,squire_review:squireReview,gem_lookup:gemLookup,compare_dps:compareDps,trade_search:tradeSearch,passive_route:passiveRoute};
-function execute(tool,args,id){
+function execute(tool,args,id,checkEvidence){
  try{
   if(!tool)throw new Invalid('未知工具。');
   if(tool.name==='pob_supports'){
@@ -258,13 +258,15 @@ function execute(tool,args,id){
   if(tool.name==='compare_kits'){
    const input=validate(args,tool.inputSchema,tool.name);
    if(input.strategy?.mode&&input.strategy.mode!=='improve')throw new Invalid('整套试穿只比较当前流派。');
-   return require('./trade-live.cjs').compareKits(preparedProfile(input,id),input)
+   return require('./trade-live.cjs').compareKits(preparedProfile(input,id),input,checkEvidence)
     .catch(e=>({error:e.publicMessage||'请检查试穿候选和角色资料。'}))
   }
   return handlers[tool.name](validate(args,tool.inputSchema,tool.name),id)
  }catch(e){return {error:e instanceof Invalid?e.message:'计算失败，请确认输入和本地资料版本。'}}
 }
-function callTool(name,args){return execute(tools.find(t=>t.name===name),args)}
+// The optional verifier comes from the local server only. No JSON-RPC
+// argument may supply evidence for a hypothetical kit.
+function callTool(name,args,checkEvidence){return execute(tools.find(t=>t.name===name),args,undefined,checkEvidence)}
 module.exports={tools,callTool};
 
 const modern='2026-07-28',legacy='2025-11-25',supported=[modern,legacy,'2025-06-18'];

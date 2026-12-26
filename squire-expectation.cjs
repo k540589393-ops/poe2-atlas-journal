@@ -97,19 +97,90 @@ function packets(side,scene,isolated,forced){
  }
  return {shots,banner}
 }
-function one(p,enemy,factor,crit,rate,elements){
- if(!factor||rate==null)return null;
- let value=0,linear=0,quadratic=0,landed=0;
- for(const {weight,parts,mod} of p.shots){
-  const raw=wave.apply(parts,mod,elements);
-  const out=target.expected(raw,factor,enemy,{chance:rate,crit,multiplier:3.5});
-  if(!out)return null;
-  value+=out.perAttempt*weight;
-  landed+=out.onHit*weight;
-  linear+=out.normal*weight;
-  quadratic+=(out.critical-out.normal)*crit/100*weight
+function bindHits(p,enemy,crit,rate,elements){
+ const name=elements||'无';
+ const shots=p.shots.map(({weight,parts,mod,types})=>{
+  const raw=types?(types[name]??=wave.apply(parts,mod,elements)):wave.apply(parts,mod,elements);
+  return {weight,run:target.bindExpected(raw,enemy,{chance:rate,crit,multiplier:3.5})}
+ });
+ return factor=>{
+  let value=0,linear=0,quadratic=0,landed=0;
+  for(const {weight,run} of shots){
+   const out=run?.(factor);
+   if(!out)return null;
+   value+=out.perAttempt*weight;
+   landed+=out.onHit*weight;
+   linear+=out.normal*weight;
+   quadratic+=(out.critical-out.normal)*crit/100*weight
+  }
+  return {value,linear,quadratic,landed}
  }
- return {value,linear,quadratic,landed}
+}
+function one(packet,enemy,factor,crit,rate,elements){
+ return bindHits(packet,enemy,crit,rate,elements)(factor)
+}
+// Made by the caller once per batch, never attached to a returned model.
+// Everything in a batch is read-only. Bound the number of live numeric
+// samples even if every kit and every contact deals different damage.
+function createCache(){
+ const cache={packets:new Map(),plans:new WeakMap(),hits:0,results:new WeakMap()};
+ // A one-use handoff to compareWindow. Never expose actor references
+ // through Object.keys, JSON or the returned combat model.
+ return Object.defineProperty(cache,'last',{value:null,writable:true})
+}
+function recent(map,key){
+ const cached=map.get(key);
+ if(cached){map.delete(key);map.set(key,cached)}
+ return cached
+}
+function intern(packet,cache){
+ if(!cache)return packet;
+ // These are only the final typed endpoint pairs, the link mixture and
+ // the wave modifiers. Item names, slots and ids do not identify damage.
+ const key=JSON.stringify(packet);
+ const found=recent(cache.packets,key);
+ if(found)return found;
+ if(cache.packets.size>=512)cache.packets.delete(cache.packets.keys().next().value);
+ packet.memo=new Map();
+ for(const shot of packet.shots)shot.types=Object.create(null);
+ cache.packets.set(key,packet);
+ return packet
+}
+function context(packet,enemy,crit,rate,cache){
+ if(!cache)return {rate,at:(factor,elements)=>one(packet,enemy,factor,crit,rate,elements)};
+ // Evasion and banner accuracy are already in rate. Do not use the enemy
+ // id as a key: two "custom" opponents need not have the same defences.
+ const key=[enemy.armour,enemy.fire,enemy.cold,enemy.lightning,enemy.chaos,crit,rate].join('/');
+ let windows=recent(packet.memo,key);
+ if(!windows){
+  if(packet.memo.size>=16)packet.memo.delete(packet.memo.keys().next().value);
+  packet.memo.set(key,windows=new WeakMap())
+ }
+ const found=cache.results.get(windows);
+ if(found)return found;
+ const variants=Object.create(null);
+ const ctx={rate,windows,at(factor,elements){
+  const name=elements||'无';
+  const item=variants[name]??={run:bindHits(packet,enemy,crit,rate,elements),hits:new Map()};
+  const value=item.hits.get(factor);
+  if(value!==undefined)return value;
+  const result=item.run(factor);
+  item.hits.set(factor,result);cache.hits++;
+  return result
+ }};
+ cache.results.set(windows,ctx);
+ return ctx
+}
+// The scene is local to this pair of weapons, so we can share the selected
+// contexts between all level assumptions and both replay durability rules.
+function resolve(row,sides,enemy){
+ let selected=row.selected.get(enemy);
+ if(!selected){
+  selected=row.packets.map((p,i)=>context(p,enemy,row.scene.crit[i],
+   chance(sides[i].item.precision,enemy,p.banner),row.cache));
+  row.selected.set(enemy,selected)
+ }
+ return selected
 }
 // Solve for the smallest whole percentage that beats the current weapon.
 // Roundoff at exact equality must not turn a tie into a purchase signal.
@@ -121,7 +192,10 @@ function needed(base,a,b){
  while(l<h){const mid=(l+h)>>1;if(wins(mid))h=mid;else l=mid+1}
  return l
 }
-function build(before,after,scenes){
+function build(before,after,scenes,cache){
+ // Short-lived raw hits and reusable replay totals have different working
+ // sets. Cycling the raw hits must not evict a common control weapon.
+ if(cache&&cache.hits>65536){cache.results=new WeakMap();cache.hits=0}
  const both=[before,after];
  const uncertain=both.some(s=>s.actor.combat.holyflame&&s.actor.combat.holyflame.linkPct==null);
  const status=before.actor.combat.supports;
@@ -133,7 +207,7 @@ function build(before,after,scenes){
   const group=scenes.flatMap((s,i)=>{
    const w=weights?weights[i]/100:1;
    if(!w)return [];
-   return [{w,scene:s,packets:both.map(side=>packets(side,s,alone,fixed))}]
+   return [{w,scene:s,cache,selected:new Map(),packets:both.map(side=>intern(packets(side,s,alone,fixed),cache))}]
   });
   if(weights)groups.push(group);
   else for(const row of group)groups.push([row])
@@ -149,8 +223,9 @@ function measure(groups,sides,factors,enemy,onlyStrike){
  const rates=[[],[]],effective=[[],[]];
  for(const group of groups){
   let base=0,next=0,a=0,b=0;
-  for(const {w,scene,packets} of group){
-   const values=sides.map((s,i)=>chance(s.item.precision,enemy,packets[i].banner));
+  for(const row of group){
+   const {w,scene}=row,selected=resolve(row,sides,enemy);
+   const values=[selected[0].rate,selected[1].rate];
    if(values.includes(null))return {id:enemy.id,missing:true};
    for(const i of [0,1]){
     rates[i].push(values[i]);effective[i].push(scene.crit[i]*values[i]/100)
@@ -159,10 +234,11 @@ function measure(groups,sides,factors,enemy,onlyStrike){
     if(!factors[0][k]||!factors[1][k])continue;
     const active=changed&&k==='wave';
     const scale=active?1+config.stacks*bell.morePerHitPct/100:1;
-    const [x,y]=packets.map((p,i)=>one(p,enemy,factors[i][k]*scale,scene.crit[i],values[i],active&&config.elements));
+    const x=selected[0].at(factors[0][k]*scale,active&&config.elements);
+    const y=selected[1].at(factors[1][k]*scale,active&&config.elements);
     if(!x||!y)continue;
     if(active){
-     const [l,r]=packets.map((p,i)=>one(p,enemy,factors[i][k],scene.crit[i],values[i]));
+     const l=selected[0].at(factors[0][k]),r=selected[1].at(factors[1][k]);
      without.push(gain(l.value,r.value));
      boost[0].push(gain(l.value,x.value));boost[1].push(gain(r.value,y.value));
      if((r.value-l.value)*(y.value-x.value)<0)flip=true
@@ -183,14 +259,15 @@ function measure(groups,sides,factors,enemy,onlyStrike){
  if(without.length)result.waveEffect={without:bounds(without),boost:boost.map(bounds),flip};
  return result
 }
-function compare(before,after,estimate,comparison,onlyStrike=false){
+function compare(before,after,estimate,comparison,onlyStrike=false,cache){
  const sides=[before,after];
  if(!estimate?.ok||!comparison?.rows?.length||!before.actor.staff?.targets?.length)return null;
  // Combining unnamed elemental ranges with other elemental sources before
  // rounding cannot be reproduced. The previous neutral table still works.
  if(sides.some(s=>!s.item?.basis?.ranges||s.item.basis.ranges.untyped.length))
   return {unavailable:'合并元素伤害缺少分项，无法与其他来源逐类合并取整。'};
- const groups=build(before,after,estimate.cases[0].scenes);
+ const groups=build(before,after,estimate.cases[0].scenes,cache);
+ if(cache)cache.last=before.actor.combat.replay?{before,after,estimate,groups}:null;
  const rows=[];
  for(const mode of comparison.rows){
   const factors=[0,1].map(i=>coefficients(mode,i));
@@ -210,13 +287,17 @@ function compare(before,after,estimate,comparison,onlyStrike=false){
  return {assumed,byTime:!!before.actor.environment.weights,rows,reversed,conflict,
   ...(!onlyStrike&&config?{wave:config,flip:rows.some(r=>r.targets.some(t=>t.waveEffect?.flip))}:{})}
 }
-function compareWindow(before,after,estimate,comparison,model){
+function compareWindow(before,after,estimate,comparison,model,cache){
  if(!before.actor.combat.replay||!model?.rows)return null;
+ const last=cache?.last;
+ if(cache)cache.last=null;
+ const groups=last&&last.before===before&&last.after===after&&last.estimate===estimate?
+  last.groups:build(before,after,estimate.cases[0].scenes,cache);
  return require('./bell-window.cjs').compare(before.actor.combat,model,comparison,
-  build(before,after,estimate.cases[0].scenes),[before,after],{bounds,gain,coefficients,chance,one})
+  groups,[before,after],{bounds,gain,coefficients,chance,one,resolve},cache)
 }
 const limits=[
  'expectation 按无格挡、常规暴击确认、马雷格罗普通版 3.5 倍暴击试算。两把杖各自使用有效命中值或固定命中率，缺失侧仅取全中上界。各段共用输入，距离和旗帜带来的命中变化须由相应读数体现。',
  '只计已识别的攻击来源。仅计手填的侍从物理转伤。单次震波按指定品质层数和钟上异常，未知按零作参考。技能获得在先，伙伴额外冰混在后，交互未在国服实测。不含幸运、敌方异常或易伤。pace 按旋风击频率对比，不能换算为实战 DPS，不得再乘指数、回放或实际均伤。'
 ];
-module.exports={read,enemies,compare,compareWindow,needed,goals,limits};
+module.exports={read,enemies,compare,compareWindow,needed,goals,limits,createCache};

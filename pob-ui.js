@@ -607,6 +607,21 @@ function pobGaps(row,snapshot){
   ...['Fire','Cold','Lightning','Chaos'].map((k,i)=>[['火抗','冰抗','电抗','混抗'][i],snapshot.res[i],row.sheet?.[k+'Resist']])];
  return entries.map(([k,w,e])=>k+' '+w+' / '+(Number.isFinite(e)?e+'（'+(e>w?'+':'')+(e-w)+'）':'未知')).join('　')
 }
+function tierReadback(row,fmt){
+ const lines=[];
+ if(row.totalResist)lines.push('总抗 · 火 / 冰 / 电 / 混　'+['Fire','Cold','Lightning','Chaos'].map(k=>fmt(row.totalResist[k+'Resist'])).join(' / ')+' %');
+ if(row.banner)lines.push('战旗条件对照 · 火 / 冰 / 电生效抗性　'+row.banner.off.effective.join(' / ')+' → '+row.banner.on.effective.join(' / ')+' %。仅比较抗性，勿叠加。');
+ if(row.spiritScenario)lines.push('按模拟开关剩余精魂 '+fmt(row.spiritScenario.remaining)+'，未核实游戏内开关。');
+ if(Number.isFinite(row.manaCost)&&Number.isFinite(row.payable))lines.push('单次魔耗 '+fmt(row.manaCost)+'　可支付池 '+fmt(row.payable));
+ if('payable' in row.boss)lines.push('首领单次魔耗 '+fmt(row.boss.manaCost)+'　可支付池 '+fmt(row.boss.payable));
+ for(const [key,name] of [['boss','首领'],['map','普通怪']]){
+  const hit=row[key].maximumHit;
+  if(hit)lines.push(name+'单次最大承伤　'+Object.entries({Physical:'物理',Fire:'火',Cold:'冰',Lightning:'电',Chaos:'混沌'})
+   .map(([k,label])=>label+' '+fmt(hit[k])).join('　'))
+ }
+ const after=field=>({after:{map:row.map[field],boss:row.boss[field]}});
+ return [...lines,...playerHitText(after('playerHitStats'),fmt),...playerDamageText(after('playerHitDamage'),fmt),...enemyDefenseText(after('enemyDefense'),fmt)]
+}
 function renderPobTiers(form,tiers,fmt,pct){
  const box=document.createElement('section'),heading=document.createElement('strong'),note=document.createElement('p'),cards=document.createElement('div');
  box.className='pobTiers';
@@ -631,7 +646,14 @@ function renderPobTiers(form,tiers,fmt,pct){
    add(name+'　'+damage+'\nEHP '+fmt(x.ehp)+pct(change.ehpPct))
   }
   add('生命 '+fmt(row.life)+'　护盾 '+fmt(row.es)+'　剩余精魂 '+fmt(row.freeSpirit),'small');
-  add('火 / 冰 / 电 / 混　'+['Fire','Cold','Lightning','Chaos'].map(k=>fmt(row.sheet[k+'Resist'])).join(' / ')+' %','small');
+  add('生效抗性 · 火 / 冰 / 电 / 混　'+['Fire','Cold','Lightning','Chaos'].map(k=>fmt(row.sheet[k+'Resist'])).join(' / ')+' %','small');
+  const lines=tierReadback(row,fmt);
+  if(lines.length){
+   const detail=document.createElement('details'),label=document.createElement('summary');
+   label.textContent='查看本档承伤和技能明细';detail.append(label);
+   for(const line of lines){const el=document.createElement('small');el.textContent=line;detail.append(el)}
+   card.append(detail)
+  }
  }
  const tip=document.createElement('p');
  tip.textContent='详情对应当前所选方案。若转换失败，顺延至可计算的一套。回到市集可切换方案、查看官方搜索并刷新库存。';
@@ -737,13 +759,20 @@ async function runPobTrial(event){
     '只看辅助这一步　剩余精魂 '+fmt(prev.freeSpirit)+' → '+fmt(next.freeSpirit));
    if(!base.unit)rows.push('单次魔耗 '+fmt(prev.manaCost)+' → '+fmt(next.manaCost)+'　每秒魔耗 '+fmt(prev.manaRate)+' → '+fmt(next.manaRate))
   }
-  if(r.equipped||r.passives||r.changes.runes||r.changes.supports||r.gaps?.length){
+  if(r.audit28||r.equipped||r.passives||r.changes.runes||r.changes.supports||r.gaps?.length){
    const next=r.after.map;
    rows.push('以下均为引擎模拟值。基准与国服不同的项目会标出原面板。',
     ...['Str','Dex','Int','FireResist','ColdResist','LightningResist','ChaosResist'].map((k,i)=>
      ['力量','敏捷','智慧','火抗','冰抗','电抗','混抗'][i]+'　'+fmt(base.sheet[k])+(i>=3?'%':'')+' → '+fmt(next.sheet[k])+(i<3?'　引擎需求 '+fmt(next.requirements?.[k]):'%')+
      (r.panelDifferences[k]?'（国服原面板 '+fmt(base.sheet[k]-r.panelDifferences[k])+(i>=3?'%':'')+'）':'')),
     '剩余精魂　'+fmt(base.freeSpirit)+' → '+fmt(next.freeSpirit));
+   const res=['FireResist','ColdResist','LightningResist','ChaosResist'];
+   if([base,next].some(x=>res.some(k=>Number.isFinite(x.pools[k])))){
+    const totals=x=>res.map(k=>fmt(x.pools[k])).join(' / ');
+    rows.push('总抗 · 火 / 冰 / 电 / 混　'+totals(base)+' → '+totals(next)+' %（上方为生效抗性）')
+   }
+   if([base,next].every(x=>!x.unsupported&&Number.isFinite(x.manaCost)&&Number.isFinite(x.payable)))
+    rows.push('单次魔耗 / 可支付池　'+fmt(base.manaCost)+' / '+fmt(base.payable)+' → '+fmt(next.manaCost)+' / '+fmt(next.payable)+'。不含持续回复。');
    if(r.beforeGaps?.length)rows.push('引擎基准已有缺口　'+r.beforeGaps.join('，')+'。请先核对战役奖励和装备转换。');
    if(r.gaps?.length)rows.push('改后缺口或待核项　'+r.gaps.join('，')+'。以下结果仅为理论试算，核对后再考虑购买。')
   }

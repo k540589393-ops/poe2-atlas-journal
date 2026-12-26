@@ -211,3 +211,10 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 - [PoB2 v0.28.0 CalcOffence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcOffence.lua) 复用已锁定 MIT 版本和[署名](../POB-NOTICE.txt)。本体从引擎读取各手的转伤比例及普通、暴击的减伤后均值，校验每手和合并后的总值。`test/pob-damage.test.cjs` 以 10 份合成角色核对链式转换、额外获得、双持和不可用场景。缺失数据不从攻略推算。
 - 单独运行 `node tools/probe-bell-effects.cjs`。同一把纯物理武器与空树玩家的 15 组合成对照分别跑普通怪与标准首领。敌人异常开关未给钟补上额外元素，品质也没有令单次玩家震波随敲击变化。增加冷却回复后，引擎的动作冷却可短于 300 毫秒，不能当作震波触发间隔。对照组的通用额外火与物转火确实给出不同的物理剩余。适配层只在侍从对照中按指定钟上异常处理，复用既有敌人、辅助与命中判定。品质层数、实际触发和额外伤害的先后按已注明假设比较，不修补 PoB 的本体输出。
 - 交易延用现有 WeGame 导入与市集验证。当同名授予来自两组装备且无法识别唯一来源，保留多个候选来源用于防误拆，不能据此忽略普通技能的属性门槛。`test/trade-grant-safety.test.cjs` 为合成对照，未据此认定当前有货。
+
+## alpha.23 · 联合试算
+
+- 继续使用 [Path of Building Community PoE2 v0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/tag/v0.28.0)（MIT，`e149e23ace8f0af29a50b385d0703c28b3b74701`）和已有 0.26.0 适配层，复用本仓库的被动树、职业差异、等级数据和路径验证。用合成档案测试每档的保留、魔力和击中证据，核对国服独立侍从和玩家面板的区别。
+- [poe2lab](https://github.com/JavelinSx/poe2lab/tree/9b9440a3b519091a65210a6e1b280a051029b39a)（MIT）用于比较现有构筑优化功能。尚未核实其对国服 WeGame 侍从、常驻多旗和三种通货独立预算的支持，本次未引入代码或运行依赖。
+- 用 [Summon Squire](https://poe2db.tw/us/Summon_Squire)、[Whirling Assault](https://poe2db.tw/us/Whirling_Assault) 和 [Tempest Bell](https://poe2db.tw/us/Tempest_Bell) 交叉检查描述。在线资料可能随版本更新，国服数值沿用此前核对的表和引擎样本。网页资料不作为价格、实际命中次数或可用天赋点数的依据。
+- 对国服骑士快照使用虚构候选验证浏览器和 HTTP 与 MCP 的同源计算。批量回放、三档和市集证据使用合成数据。未接入游戏进程，未测试线上成交。

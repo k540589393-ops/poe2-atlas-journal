@@ -99,6 +99,17 @@ const squireUI=(()=>{
   return `<section class="panel content sqPanel"><div class="head"><h2>旋风击 · 骑士侍从</h2><a class="more" href="https://docs.qq.com/doc/DWlVoeVNLa09UcFln" target="_blank" rel="noopener noreferrer">原攻略第三部分 ↗</a></div>
    <div id="sqNow"></div>
    <form id="sqForm">
+   <details class="bellLab" id="growthPanel"><summary>先看天赋和技能 · 不换装备</summary>
+    <p>可直接查看下一到三点的天赋和技能等级收益。填入剩余点数后，合换时也会试算可用路线。缺少点数时只预览。</p>
+    <div class="sqGrid">
+     <label>剩余普通天赋点<input type="number" name="growthPoints" min="0" max="150" placeholder="未知留空" value="${esc(a.growth?.available??'')}"></label>
+     <label>旋风击额外有效等级<input type="number" name="growthStrike" min="0" max="5" placeholder="0" value="${esc(a.growth?.whirling??'')}"></label>
+     <label>风雷钟额外有效等级<input type="number" name="growthWave" min="0" max="5" placeholder="0" value="${esc(a.growth?.bell??'')}"></label>
+    </div>
+    <p>额外等级只填装备候选之外的变化。不要重复填杖上的技能等级。想计入敌人防御和回放，请在下方填现用节杖、手套及战斗条件。</p>
+    <button class="gold" type="button" id="growthRun">比较天赋与技能</button>
+    <div id="growthView" aria-live="polite"></div>
+   </details>
    <details><summary>校准异界抗性与侍从节杖${a.neutral?' · 已记录无旗面板':''}</summary>
    <p>同一武器组、无减抗词缀的异界，填未触发咒符时括号里的总抗。每行填三项或全部留空。有常驻实测时直接用，只有无旗总抗时按不灭传承与天赋试算。</p>
    <div class="sqGrid">${triple('neutral','未计旗帜 · 火冰电')+triple('map','常驻战旗 · 火冰电')+triple('caps','常驻抗性上限')}</div>
@@ -147,6 +158,7 @@ const squireUI=(()=>{
    a.mapFromShare=mapFromShare;
    a.freeSpirit=val('freeSpirit');a.freeWithoutFlags=val('freeWithoutFlags');
    a.combat=squireCombatUI.config(el,val);
+   a.growth={available:val('growthPoints'),whirling:val('growthStrike'),bell:val('growthWave')};
    a.staff=staffUI.config(el,val);
    if(el.sceptre.value.trim())a.sceptre=el.sceptre.value.trim();
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
@@ -200,23 +212,24 @@ const squireUI=(()=>{
     status.textContent='战斗回放完成。此次预览未保存，AI 仍使用原校准。'
    }catch(e){if(turn===current)bellView.textContent=e.message}
   };
-  async function run(submit,preview=false){
+  async function run(submit,preview=false,development=false){
    const current=++turn;
    const owner=$('#sqOwner');
    owner.textContent=preview?'正在试穿…':'';
    status.textContent='正在核对本体和侍从…';info.replaceChildren();
    try{
-    const squire=submit||preview?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].filter(k=>val(k)!=null).map(k=>[k,val(k)]));
+    const squire=submit||preview||development?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].filter(k=>val(k)!=null).map(k=>[k,val(k)]));
     if(preview&&!squire.sceptre)throw Error('请先粘贴候选权杖全文。');
     if(submit&&squire.combat?.replay?.log===squireCombatUI.example){
      throw Error('合成示例只供本机预览。请先点「清空记录和均伤」或换成自己的记录，再保存校准。')
     }
-    const trial=Array.from(form.querySelectorAll('#sqTrial textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
+    const trial=development?[]:Array.from(form.querySelectorAll('#sqTrial textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
     const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({hash,squire,trial,wallet:Object.keys(wallet).length?wallet:undefined,includeStaff:el.staff.checked,league:league(),strategy:saved.strategy,targets:{price:saved.price||10}})});
     const d=await response.json();
     if(current!==turn||!form.isConnected||stamp!==stateKey())return;
     if(d.error)throw Error(d.error);
     if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
+    $('#growthView').innerHTML=jointUI.growth(d.growth);
     owner.innerHTML=ownerView(d.sceptre);
     if(submit){
      if(squire.staff&&d.staff){
@@ -243,11 +256,12 @@ const squireUI=(()=>{
     staff.show(d.staff);
     info.innerHTML=s;
     status.textContent=submit?'校准仅用于当前装备快照与武器组。试穿词缀不发送给 AI。':preview?'预览完成，未保存。':''
-   }catch(e){if(turn===current){status.textContent=e.message;owner.textContent=preview?e.message:''}}
+   }catch(e){if(turn===current){status.textContent=e.message;owner.textContent=preview?e.message:'';if(development)$('#growthView').textContent=e.message}}
   }
   $('#sqPreview').onclick=()=>run(false,true);
+  $('#growthRun').onclick=()=>run(false,false,true);
   form.onsubmit=e=>{e.preventDefault();run(true)};
-  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();$('#sqOwner').replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
+  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();$('#sqOwner').replaceChildren();$('#growthView').textContent='输入已变更，请重新试算。';bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
   run(false)
  }
  return {input,kit,panel,init,detail}

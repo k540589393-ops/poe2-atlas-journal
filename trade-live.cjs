@@ -250,11 +250,12 @@ async function evaluate(ctx,queries,pool,fresh,examples){
 }
 // MCP uses explicit hypothetical gear only. There is no stock token,
 // no seller, and no route from these rows to the purchase UI.
-async function compareKits(p,input){
+async function compareKits(p,input,checkEvidence){
  const slots=new Set(input.items.map(i=>i.slot));
  const joint=input.joint===true;
  if(joint)check(slots.size>=1&&slots.size<=3,'联合试穿需一至三个本体部位。');
  const ctx=context(p,{...input,count:slots.size},joint);
+ const pobNote=require('./trade-pob.cjs').attachChecked(ctx,checkEvidence,input);
  if(joint)check(ctx.c?.staff?.current,'联合试穿需要当前旋风击侍从档案及现用节杖原文。');
  const pool=input.items.map((row,id)=>{
   const {slot,currency,price,ref,...data}=row;
@@ -266,8 +267,11 @@ async function compareKits(p,input){
   return {...item,id,listing:ref==null?'single'+id:'shared'+ref,price,currency,values:effective(ctx,item)}
  });
  check([...slots].every(s=>pool.filter(x=>x.slot===s).length<=24),'每个部位最多试算 24 件。');
- if(joint)return require('./squire-joint.cjs').evaluate(ctx,pool,verify,input.jointLife,effective);
- const {report}=await evaluate(ctx,pool,pool);
+ const report=joint?await require('./squire-joint.cjs').evaluate(ctx,pool,verify,input.jointLife,effective):
+  (await evaluate(ctx,pool,pool)).report;
+ ctx.checkEvidence?.();
+ if(pobNote)report.pobNote=pobNote;
+ if(joint)return report;
  return {...report,source:'手填假设，编号为原数组下标。未查价、未验证在售。',baseline:ctx.stats,targets:{...ctx.target,...ctx.desired},
   environment:ctx.facts.旋风击侍从?.环境试算||null}
 }
