@@ -43,6 +43,86 @@ const request=()=>({wallet:{divine:25,chaos:31,exalted:50},strategy:{weaponSet:'
 function search(input,currency,variant,data){
  return report(profile(),{...input,staffSearch:{currency,variant,...(data?{batch:data}:{})}})
 }
+function sceptreCase(){
+ const p=profile(),input=request();
+ p.str=90;p.int=80;p.dex=120;p.talents.allocated.push(52660,46213,14354,55625,34570);
+ p.gear[0].grants=['冰霜净化'];
+ p.skills.push(group('冰霜净化',[],[],'Weapon'));
+ input.squire.freeSpirit=10;
+ input.squire.sceptre=['物品类别: 权杖','稀有度: 稀有','独立样品','圣地权杖','--------','精魂: 150 (augmented)',
+  '--------','需求: 等级 72, 17 力量, 38 智慧','--------','插槽: S S','--------','物品等级: 82',
+  '--------','获得技能: 等级 18 冰霜净化','--------','该装备精魂提高 50%','在场的友军造成的伤害提高 119%'].join('\n');
+ return {p,input}
+}
+test('本体权杖更换只取成品精魂，独立节杖和站位影响攻击。MCP 与 AI 摘要不外发物品原文',()=>{
+ const {p,input}=sceptreCase(),snapshot=structuredClone({p,input});
+ const v=report(p,input),a=v.sceptre;
+ assert.deepEqual(a.spirit,{printed:120,free:10,minimum:110,searchMin:110,candidate:150,delta:30,ceiling:310,left:40});
+ assert.deepEqual(a.skills,[{name:'冰霜净化',from:18,to:18,status:'same'}]);
+ assert.deepEqual(a.blocked,[]);assert.deepEqual(a.order,['Weapon']);
+ assert.equal(v.resistance.confirmed,true);assert.deepEqual(v.resistance.total,input.squire.map);
+ assert.equal(a.attack.byTime,true);assert.ok(a.attack.low>0);
+ assert.deepEqual(v.queries.filter(q=>q.slot==='Weapon').map(q=>q.min),Array(6).fill(110));
+ const ai=callTool('build_context',{profile:p,squire:input.squire,strategy:input.strategy});
+ assert.deepEqual(ai.旋风击侍从?.仅试换本体权杖,a,ai.error);
+ assert.doesNotMatch(JSON.stringify(ai),/物品类别|独立样品|119%|--------/);
+ const m=callTool('squire_review',{profile:p,...input});
+ assert.deepEqual(m.sceptre,a,m.error);
+ assert.deepEqual({p,input},snapshot)
+});
+test('权杖净化丢失、等级变化、上限差额与开旗剩余 0 严格区分',()=>{
+ const {p,input}=sceptreCase();
+ const withChange=(from,to)=>report(p,{squire:{...input.squire,sceptre:input.squire.sceptre.replace(from,to)}});
+ const lost=withChange('冰霜净化','火焰净化');
+ assert.equal(lost.sceptre.state,'blocked');assert.equal(lost.sceptre.spirit.left,null);
+ assert.equal(lost.resistance.confirmed,false);assert.equal(lost.sceptre.skills[0].status,'lost');
+ const lower=withChange('18 冰霜','17 冰霜');
+ assert.equal(lower.sceptre.skills[0].status,'changed');assert.equal(lower.sceptre.spirit.left,null);
+ assert.equal(lower.resistance.confirmed,false);
+ input.squire.freeSpirit=0;
+ const insufficient=withChange('150','100').sceptre;
+ assert.equal(insufficient.spirit.left,-20);assert.equal(insufficient.state,'blocked');
+ assert.equal(withChange('150','120').sceptre.spirit.left,0);
+ delete input.squire.freeSpirit;
+ assert.equal(report(p,input).sceptre.spirit.left,null);
+ input.squire.freeSpirit=10;p.spirit++;
+ const gap=report(p,input).sceptre.spirit;
+ assert.equal(gap.left,null);assert.equal(gap.ceiling,null);assert.equal(gap.searchMin,120)
+});
+test('权杖合换校验穿戴顺序，不靠自身属性，禁止跨组重用及重复部位',()=>{
+ const {p,input}=sceptreCase();
+ input.squire.sceptre=input.squire.sceptre.replace('38 智慧','100 智慧')+'\n+20 智慧';
+ const alone=report(p,input);
+ assert.equal(alone.sceptre.state,'blocked');
+ assert.deepEqual(alone.unmet,[{item:'Weapon',key:'int',missing:20}]);
+ input.trial=[{slot:'Ring',req:'等级 65',mods:['+10 智慧']}];
+ const full=report(p,input);
+ assert.deepEqual(full.sceptre.order,['Ring','Weapon']);assert.equal(full.sceptre.spirit.left,40);
+ input.trial[0].mods.push('+12 精魂');
+ assert.equal(report(p,input).sceptre.spirit.left,null);
+ input.trial[0].slot='Weapon';assert.throws(()=>report(p,input),/重复/);
+ input.strategy.weaponSet='2';assert.throws(()=>report(p,input),/武器组/);
+ input.strategy={weaponSet:'1',locked:['Weapon']};assert.throws(()=>report(p,input),/锁定/)
+});
+test('授予来源、单旗开关、重复折射家族一致作用于精魂和抗性',()=>{
+ const {p,input}=sceptreCase();
+ const a=p.skills[1];
+ a.linked[1].enabled=false;
+ const v=report(p,input);
+ assert.equal(v.basis.spirit.flagBase,120);
+ assert.deepEqual(v.basis.spirit.details.map(g=>[g.rawRadiusM,g.efficiencyPct]),[[5.9,10],[5.9,10]]);
+ assert.equal(v.tree.banner.effects.maxEleRes,undefined);
+ assert.equal(v.basis.spirit.source,'verified');
+ delete input.squire.freeSpirit;
+ a.linked.push({name:'强控',support:true},{name:'折射 II',support:true});
+ assert.equal(report(p,input).resistance.permanent,false);
+ assert.equal(report(p,input).tree.banner.multiplier,null);
+ a.linked.splice(-2);
+ p.gear[1].grants=['其他技能'];
+ const bad=report(p,input);
+ assert.equal(bad.basis.spirit.source,'conflict');assert.equal(bad.tree.banner.multiplier,null);
+ assert.equal(bad.resistance.permanent,false)
+});
 
 test('节杖导入到整套报告 · 主副装备分开，实测不加第二遍旗帜，等级仅作假设',()=>{
  const p=profile(),input=request();

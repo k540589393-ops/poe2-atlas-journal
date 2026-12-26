@@ -9,8 +9,6 @@ const norm=s=>typeof s==='string'?s.trim().toLowerCase().replace(/\s+/g,''):'';
 const round=n=>Math.round(n*1e5)/1e5;
 const aliases=new Map([['伊泽洛骑士',9863],['尊崇导师',52006]]);
 const flags={4661:'inspiringLeader',8791:'sturdyAlly',46365:'giganticFollowing',32976:'gemEnthusiast',52006:'mentor'};
-const bannerNames=['战旗','抗争战旗','恐怖战旗'];
-const bannerEn=['War Banner','Defiance Banner','Dread Banner'];
 const options={
  36189:[['马拉克斯战旗领主','Bannerlord of the Maraketh'],['卡鲁战旗领主','Bannerlord of the Karui'],
   ['瓦尔战旗领主','Bannerlord of the Vaal'],['艾兹麦战旗领主','Bannerlord of the Ezomyte'],['卡古兰战旗领主','Bannerlord of the Kalguur']],
@@ -59,13 +57,10 @@ function equipped(gear,set){
 // the imported sheet. The game may round each individual aura separately.
 function bannerFacts(p,r,gearAura,treeAura,allies){
  const skills=list(p.skills).filter(g=>['不灭传承','Enduring Legacy'].includes(g?.name));
- const skill=skills.length===1?skills[0]:null;
+ const {skill,flags:linked,formed}=require('./banner-source.cjs').resolve(p);
  const n=String(skill?.level??'').trim().match(/^(\d{1,2})(?:\s*[(（](?:最高等级|Max Level)[)）])?$/i);
  const level=n&&+n[1]>=1&&+n[1]<=40?+n[1]:null;
- const gems=[...list(skill?.supports),...list(skill?.linked).map(x=>x?.name)];
- const linked=bannerNames.filter((name,i)=>gems.includes(name)||gems.includes(bannerEn[i]));
- const chest=list(p.gear).some(g=>g?.slot==='BodyArmour'&&['溃灭之阵','The Fallen Formation'].includes(g.name));
- const enabled=chest&&skill&&skill.enabled!==false&&(!skill.grantedBy||skill.grantedBy==='BodyArmour')&&linked.length>0;
+ const enabled=formed&&linked.length>0;
  const more=level===null?null:level-(level>31?60:70);
  const increased=treeAura+gearAura;
  const multiplier=!enabled||more===null||r.stale||increased<=-100?null:round((100+increased)*(100+more)/10000);

@@ -71,7 +71,7 @@ function sceptreQuery(q,backup,spirit){
   count([...choices('allyPhysical',1),...choices('allyLightning',1)]));
  return {key:'spirit',min:spirit,label:backup?'本体权杖 · 友军攻速':'本体权杖 · 在场范围与暴击',
   detail:'精魂 ≥ '+spirit+'，友军伤害提高 ≥ 85%，'+(backup?'友军攻速提高 ≥ 14%。':'在场范围提高 ≥ 55%，友军暴击率提高 ≥ 15%，带物理或闪电攻击点伤。')+
-   '核对殉道者之雕像的可用孔及在场范围损失。'}
+   '净化等授予技能及等级需用实物再核。核对殉道者之雕像的可用孔及在场范围损失。'}
 }
 function staffQuery(q,backup,squire){
  const pdps=backup?600:690;

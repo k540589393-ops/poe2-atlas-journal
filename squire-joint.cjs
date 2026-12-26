@@ -47,8 +47,7 @@ function distribution(result){
  return {outcome:low>0?'higher':high<0?'lower':low===0&&high===0?'equal':'mixed',
   coverage:{minPct,maxPct,weightedPct:byTime&&low===high?low:null},low,high,byTime:!!byTime,cases}
 }
-function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlone){
- const {p,c}=ctx,{after,missing,loss,sequence,squire:{resist,simulation},next}=proof;
+function linkedComparison(p,c,before,current,group,choice,next,after,loss,observedLife){
  const link=adjustLink(p,c,next,group,after,loss.life||0,observedLife);
  const changed={...next,combat:{...next.combat,holyflame:link.after}};
  const panel=c.staff.panel&&{...c.staff.panel};
@@ -63,6 +62,11 @@ function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlon
  const a={...c,combat:{...c.combat,holyflame:link.before}};
  const attack=knight.attackContext(p,changed,group);
  const estimate=staff.joint(a,changed,before,attack,current,b);
+ return {panel,link,attack,estimate,b,changed}
+}
+function sample(ctx,before,current,group,choice,paid,proof,observedLife,bodyAlone){
+ const {p,c}=ctx,{after,missing,loss,sequence,squire:{resist,simulation},next}=proof;
+ const {panel,link,attack,estimate,b,changed}=linkedComparison(p,c,before,current,group,choice,next,after,loss,observedLife);
  const notes=[];
  if(!resist.confirmed||!resist.capConfirmed)notes.push('异界常驻总抗或上限未实测');
  if(resist.permanent&&c.basis.spirit.measured.reserved==null)notes.push('战旗精魂保留未做开关实测');
@@ -174,4 +178,4 @@ async function fromWeb(p,input){
  gate(result?.model==='CN-1.0-joint/1','试穿失败',result?.error||'联合试穿数据不完整。');
  return result
 }
-module.exports={evaluate,digest,fromWeb};
+module.exports={evaluate,digest,fromWeb,linkedComparison,distribution};

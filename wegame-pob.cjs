@@ -55,7 +55,8 @@ function converterInput(source){
 }
 function validateOutput(data,source){
  check(data?.ok&&typeof data.xml==='string','转换器未返回有效的 PoB2 构筑。');
- const {xml,level}=decode(data.xml);
+ const raw=decode(data.xml),level=raw.level;
+ const {xml,notice}=require('./banner-source.cjs').bind(raw.xml,source);
  check(level===source.role.level&&/<Spec\b[^>]*\btreeVersion="1_0"/.test(xml),'转换后的等级或天赋版本与 WeGame 不一致，已停止。');
  const role=source.role.class_name?.trim()||'';
  const identity=xml.match(/<Build\s[^>]*>/)?.[0]||'';
@@ -84,6 +85,7 @@ function validateOutput(data,source){
  if(spectres.length)warnings.unshift('灵体的名称、宝石和辅助可核对，具体怪物变体、数量与出手频率不明，不给出召唤总伤。');
  if(counts.groups!==actual.groups||counts.gems!==actual.gems||counts.gear!==actual.gear||counts.tree+(counts.quest||0)!==actual.tree)
   warnings.unshift('转换前后数量不同，可能包含装备授予技能、未翻译条目或任务节点差异。请核对后再判断收益。');
+ if(notice)warnings.unshift(notice);
  const code=deflateSync(xml).toString('base64url');
  check(code.length<=600000,'转换结果过大。');
  return {code,converter,level,runeMenu:require('./pob-runes.cjs').inspect(source,xml),groups,counts,actual,warnings,rewards:require('./pob.cjs').rewardOptions(xml),swap:source.equipments.some(i=>['Weapon2','Offhand2'].includes(i.inventoryId))}
@@ -91,7 +93,7 @@ function validateOutput(data,source){
 const exe=dir=>path.join(dir,'pob2.exe');
 function ready(dir=root){return fs.existsSync(exe(dir))}
 let busy=false;
-async function convert(source,dir=root){
+async function convert(source,dir=root,inspect){
  check(ready(dir),'尚未安装 WeGame 转换器，请在手记目录运行 node tools/setup-converter.cjs。');
  check(!busy,'正在转换另一份构筑，请稍后重试。');
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'atlas-convert-'));
@@ -103,7 +105,9 @@ async function convert(source,dir=root){
   const stdout=await new Promise((resolve,reject)=>{
    execFile(exe(dir),['--offline','--json','import','--file',input,'--format','xml'],{cwd:tmp,env,timeout:30000,maxBuffer:3*1024*1024,windowsHide:true},(error,out)=>error?reject(error):resolve(out))
   });
-  return validateOutput(JSON.parse(stdout),source)
+  const data=JSON.parse(stdout),result=validateOutput(data,source);
+  if(typeof inspect==='function')inspect(data.xml);
+  return result
  }catch(e){
   if(e.publicMessage)throw e;
   check(false,'WeGame 离线转换未完成，请核对安装、职业与引擎数据版本。')

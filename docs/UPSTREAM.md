@@ -155,3 +155,11 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 复用上述固定版 PoB2、国服静态核验和 Exiled Exchange 2 适配层。对照 [召唤侍从](https://poe2db.tw/cn/Summon_Squire)、[旋风击](https://poe2db.tw/cn/Whirling_Assault) 和 [圣焰羁绊](https://poe2db.tw/us/Holyflame_Link) 的技能说明。手记对装备来源和技能开关另做校验。既有引擎无法从国服档案复现侍从行为，也不能根据人物生命词缀净值直接确定羁绊最终火伤。沿用 `trade-live.cjs` 的可替换部位、三币限制和抗性保护，将原逐件穿戴检查提取为 `squire-sequence.cjs`。复用 `kit-frontier.cjs` 选择样本，在共同基准下重算两侧输出。没有新增运行时依赖。
 
 [不灭传承兼容性记录](SQUIRE-SPIRIT.md)说明已安装的 [PoB2 0.26.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/3d6df1a6600976d50131baa5698e606f31e51db5) 在合成技能组中的精魂差异。使用 `node tools/probe-squire-spirit.cjs` 显式复测，`node --test` 仅使用模拟引擎验证探针本身。普通旗的剩余精魂不能直接作为传承内旗帜的启动证据，保留开关差值校准。原作者配置参考[旋风击骑士攻略第三部分](https://docs.qq.com/doc/DWlVoeVNLa09UcFln)已有整理。本轮未重新加载到腾讯文档正文。
+
+## 胸甲授予、精魂与本体权杖 · alpha.16
+
+继承上述 REA 静态包核对结果，国服 1.0 继续使用 `pathofexile-dat` 和固定表定义。[离线校验](../tools/verify-client/README.md)扩展到授予来源、基础半径、费用与保留倍率、辅助家族和普通品质，和 [不灭传承](https://poe2db.tw/cn/Enduring_Legacy)、[溃灭之阵](https://poe2db.tw/cn/The_Fallen_Formation)、[权杖底材](https://poe2db.tw/cn/Sceptres)交叉核对。REA 无法从这一批静态文件直接运行国服服务器环境。仅使用公开数据、合成输入和本机只读校验。
+
+- 生产适配仍固定 [pob4agents2 0.2.9](../wegame-pob.cjs) 和 PoB2 v0.26.0。对已知中文转换输出，校验唯一装备、技能组、授予行、等级、已知连接、品质及开关后，才将同一件胸甲分离的战旗放回授予组。遇到歧义保留原文并提示。解析本体权杖复用项目内的国服物品分段、需求、主动技能目录、官方词缀快照、逐件穿戴与站位算法。节杖解析器处理的是攻击武器，缺少精魂面板与净化授予信息，因此新增权杖适配。
+- 选取 [PoB2 v0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/e149e23ace8f0af29a50b385d0703c28b3b74701) 的 [CalcDefence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcDefence.lua#L249-L299) 与 [技能数据](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Data/Skills/other.lua#L26414-L26483) 作为第二组对照。遵循[上游许可与原始署名](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/LICENSE.md)，保留现有 POB-NOTICE.txt，不打包第二份上游源码、运行时或国服资源。使用已安装的本地驱动，跳过不兼容的旧版任务试探。该验证不等同于普通换装、任务、各职业或国服实战全面兼容。
+- [校验方法和精魂样本](SQUIRE-SPIRIT.md)包括同一中文输入修正前后、开关、移除词缀、不同品质和强控。仅对上述条件显示合成参考。无法从客户端确认的开关和实战覆盖保留未知。原攻略沿用已核对的[骑士侍从第三部分](https://docs.qq.com/doc/DWlVoeVNLa09UcFln)记录，未重新读取文档内容。

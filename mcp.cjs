@@ -14,8 +14,8 @@ const each=(keys,type)=>Object.fromEntries(keys.map(k=>[k,type]));
 const gear=obj({slot:text(32,1),...each(['kind','name','base'],text(120)),props:text(512),req:text(300),
  mods:list(text(300),40),runes:list(text(100),8),grants:list(text(100),12)},['slot','mods']);
 const optValue={anyOf:[num(9999),{type:'null'}]};
-const skill=obj({name:text(100,1),level:{anyOf:[num(100),text(30)]},count:num(12),supports:list(text(100,1),12),req:text(300),grantedBy:text(32),
- quality:optValue,reservation:optValue,linked:list(obj({name:text(100,1),level:optValue,quality:optValue,support:{type:'boolean'},reservation:optValue,req:text(300)},['name']),12)},['name','level','count','supports']);
+const skill=obj({enabled:{type:'boolean'},name:text(100,1),level:{anyOf:[num(100),text(30)]},count:num(12),supports:list(text(100,1),12),req:text(300),grantedBy:text(32),
+ quality:optValue,reservation:optValue,linked:list(obj({enabled:{type:'boolean'},name:text(100,1),level:optValue,quality:optValue,support:{type:'boolean'},reservation:optValue,req:text(300)},['name']),12)},['name','level','count','supports']);
 const nodeId=num(65535,1),nodeList=list(nodeId,512),weaponSet=choice('auto','1','2');
 const overrides={type:'object',maxProperties:512,propertyNames:{pattern:'^[1-9][0-9]{0,4}$'},
  additionalProperties:obj(each(['str','dex','int'],num(5,5)),[])};
@@ -52,7 +52,7 @@ const combat=obj({periodMs:num(6000,10),linkPct:num(100),elementalPct:num(100,0,
 const staff=obj({current:text(8192,1),panel:obj(each(['str','dex','int'],num(100000)),[]),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
  candidates:list(obj({text:text(8192,1),currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
-const squire=obj({neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
+const squire=obj({sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
@@ -66,7 +66,7 @@ const tools=[
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。trial 提供候选各部位完整词缀。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},

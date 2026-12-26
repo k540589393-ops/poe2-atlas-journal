@@ -302,3 +302,12 @@
 - `ids` 对应本体候选原数组下标。`staffId` 取 0 表示原杖，1 至 3 对应候选顺序。`sequence` 包括本体或 `SquireWeapon` 各步换后的属性。`summary.examples` 为每类首个拦截示例。`paid` 按三币独立累计。
 - `low/high` 是相对现装的旋风击指数区间，`byTime` 表示已用站位占比。`marginal` 以同一套新本体配旧杖为基准，无法建立此对照时为 null。`needsCheck`、`notes` 和 `linkMode` 提示未实测条件。`summary.passed` 包含待核或输出下降的样本，不能直接当作推荐数。
 - 本机网页通过 `POST /api/squire/<档案编号>` 传入 `hash`、`squire`、`kit: {items,wallet,jointLife?}` 及策略、属性点和目标。与 MCP 共用输入校验和试算逻辑。顾问接收重新计算的摘要，不信任前端传入的结论。此接口不上传档案、不请求挂单或提交订单。
+
+## 本体权杖与战旗精魂
+
+`squire_review` 可通过 `squire.sceptre` 提供一件国服权杖的完整 Ctrl+C 文本。请勿包含登录信息、分享码、卖家或私聊内容。与 `squire.staff.current` 的侍从节杖独立。另用 `trial` 填最多三个其他部位，各带 `slot`、`mods` 和 `req`。不能重复提交同一武器或试穿锁定部位。`compare_kits` 的自动联查仍保护本体权杖，手动试穿不修改该规则。
+
+- `basis.spirit.source` 为 `verified` 仅说明胸甲和技能来源相符。`details` 是每面旗的基础半径和单旗品质效能。`reference` 是可选的 [PoB2 合成对照](SQUIRE-SPIRIT.md)，`measured` 是玩家填入的开关读数。不得用前者补全后者。
+- `sceptre.spirit.minimum` 是武器组、授予技能和保留条件不变时维持开关所需的权杖精魂，`searchMin` 是含 100 底线的搜索值。`ceiling` 表示换后总上限，`left` 是假设开关不变时的余量。负数为缺口，0 为恰好用完，空值表示无证据。
+- `skills` 对照授予等级，`order` 只验证属性穿戴顺序。`attack` 需现用侍从节杖和手套等资料，只比较攻击指数。`blocked` 非空应保留现装。`unknown` 列出未核项。`conditional` 也不能证明挂单有效、价格合理或能在实战启动。
+- `build_context` 和内置 AI 使用 `旋风击侍从.仅试换本体权杖`，只含单换摘要。手动 `trial` 的搭配不会隐式带入。MCP 客户端自行决定向工具提供哪些物品原文。普通 `pob_compare` 检出不灭传承时，`freeSpirit` 会置空，`gaps` 和 `limits` 中保留核验提示。

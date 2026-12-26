@@ -2,6 +2,7 @@
 const path=require('node:path'),fs=require('node:fs'),{execFile}=require('node:child_process');
 const {inflateSync}=require('node:zlib');
 const steps=require('./pob-steps.cjs');
+const legacy=require('./banner-source.cjs');
 const root=path.join(require('./home.cjs'),'engines','pob26');
 const example='<PathOfBuilding2><Build level="81" targetVersion="0_1" mainSocketGroup="1"/><Skills><Skill enabled="true" mainActiveSkill="1"><Gem nameSpec="Spark" gemId="Metadata/Items/Gems/SkillGemSpark" variantId="Spark" level="17" quality="0" enabled="true"/></Skill></Skills></PathOfBuilding2>';
 const engine='Path of Building 2 v0.26.0 · 3d6df1a6 / MCP 3432c48c';
@@ -132,7 +133,8 @@ function report(response,request,changes,profile,groups){
  const source=groups?.find(g=>g.index===base?.group);
  const reserve=source?.reserve??null;
  const cost=Number.isFinite(r.singleCost)?r.singleCost:null;
- const conflict=!!groups&&(reserve===null||cost!==reserve);
+ const unverified=legacy.uncertain(request,profile);
+ const conflict=unverified||!!groups&&(reserve===null||cost!==reserve);
  if(m){
   requireInput(base?.skillId==='SummonSpectrePlayer'&&(!groups||source?.spectre),'当前主技能不是灵体。');
   r.reservation={wegame:reserve,engine:cost,conflict}
@@ -142,13 +144,14 @@ function report(response,request,changes,profile,groups){
   const a=r.before?.[scene],b=r.after?.[scene];
   for(const row of [a,...staged.slice(0,-1).map(s=>s[scene]),b]){
    requireInput(row?.enemy===enemy&&row.skillId&&row.skillId===base.skillId&&row.group===base.group&&row.weaponSet===base.weaponSet&&row.tree===base.tree&&Number.isFinite(row.pools?.Life),'试算结果不完整或主技能、武器组、天赋版本不一致。');
+   if(unverified)legacy.mask(row);
    if(row.skillId==='SummonSpectrePlayer')row.unsupported=true;
    if(m){
     const u=row.unit;
     const count=row===b?(request.nextCount??request.minion.count):request.minion.count;
     requireInput(u&&u.id===m.id&&u.action===m.action&&u.count===count,'引擎返回的灵体变体、动作或数量不符，请重新运行安装构筑计算组件。');
     if(!Number.isFinite(u.hitDps)||u.hitDps<=0||u.triggered!==false||u.quantity!==1)u.hitDps=null;
-    u.reason=conflict?'国服与引擎的精魂保留未对齐':!Number.isFinite(u.free)||!Number.isFinite(u.spiritCost)||cost===null?'精魂保留未知':
+    u.reason=unverified?legacy.warning:conflict?'国服与引擎的精魂保留未对齐':!Number.isFinite(u.free)||!Number.isFinite(u.spiritCost)||cost===null?'精魂保留未知':
      u.free<0?'引擎提示精魂不足':u.hitDps===null?'该动作暂不支持单只估算':m.count===undefined||m.uptime===undefined?'请补充数量和有效输出时间':null;
     u.scenario=u.reason?null:require('./dps.js').scenario({dps:u.hitDps,units:u.count,uptime:m.uptime});
     if(!u.scenario&&!u.reason)u.reason='数值超出估算范围'
@@ -162,7 +165,7 @@ function report(response,request,changes,profile,groups){
  const {trials,checkpoints,...computed}=r;
  computed.steps=steps.summarize(r.before,staged);
  return {engine,changes,delta,...computed,calibration:calibration(trials,request.probe,profile),baseline:request.baseline.map(x=>x.label),example:request.xml===example,
-  limits:(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
+  limits:(unverified?legacy.warning:'')+(m?'变体和动作由玩家指定。单只命中 DPS 取自 PoB2 TotalDPS，整组估算按该动作乘数量和有效输出时间，不含其他动作、持续伤害或额外命中。未校准国服伤害、实际保留和预算。':'仅计算导入的 PoB2 主技能 CombinedDPS 和该配置下的防御，保留原有增益和敌人参数。未校准国服伤害、实战覆盖率和多单位总伤。')+'等级、属性与精魂只核对引擎识别的要求，未识别的词缀及实际可用性仍需在游戏中确认。'}
 }
 let running=false;
 async function run(request,dir){

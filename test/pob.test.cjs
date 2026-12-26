@@ -3,6 +3,27 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {deflateSync}=require('node:zlib'),fs=require('node:fs'),path=require('node:path');
 const {decode,prepare,report,example,compare}=require('../pob.cjs');
 const code=deflateSync(example).toString('base64url');
+test('不灭传承从中文档案、装备分组或技能识别，屏蔽未校准保留和整组伤害，不隐藏上限',()=>{
+ for(const trigger of ['EnduringLegacyReservation','The Fallen Formation','Enduring Legacy','溃灭之阵','profile','War Banner']){
+  const {request,changes}=prepare({code,fire:1,minion:{id:'Sample',action:'Hit',count:3,uptime:100}});
+  const profile=trigger==='profile'?{gear:[{slot:'BodyArmour',name:'溃灭之阵'}]}:undefined;
+  if(!profile)request.xml=request.xml.replace('Spark',trigger);
+  const row=enemy=>({enemy,skillId:'SummonSpectrePlayer',group:1,weaponSet:1,tree:'1_0',
+   pools:{Life:500},sheet:{Spirit:400},freeSpirit:317,
+   unit:{id:'Sample',action:'Hit',count:3,hitDps:100,quantity:1,triggered:false,free:317,spiritCost:83}});
+  const side=()=>({map:row('None'),boss:row('Boss')});
+  const raw={id:1,ok:true,result:{level:81,before:side(),after:{...side(),kind:'mods'},singleCost:27}};
+  const r=report(raw,request,changes,profile),ordinary=trigger==='War Banner';
+  for(const state of [r.before.map,r.before.boss,r.after.map,r.after.boss]){
+   assert.equal(state.sheet.Spirit,400);
+   assert.equal(state.freeSpirit,ordinary?317:null);
+   assert.equal(state.unit.free,ordinary?317:null);
+   assert.equal(!!state.unit.scenario,ordinary)
+  }
+  assert.equal(JSON.stringify(r).includes('317'),ordinary);
+  assert.equal(r.steps[0].gaps.some(x=>x.includes('不灭传承')),!ordinary)
+ }
+});
 test('PoB2 只接受导出码与限定参数，不接受路径、外部声明、非法版本、超限解压或任意命令',()=>{
  assert.equal(decode(code).xml,example);
  assert.equal(decode('<?xml version="1.0"?>\n'+example).level,81);

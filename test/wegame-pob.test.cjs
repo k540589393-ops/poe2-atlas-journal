@@ -54,6 +54,32 @@ test('顾问仅接受当前角色最新一次试算的有效引用',()=>{
  card.archive.hash='new';assert.throws(()=>w.checkedEvidence(card,'a'),/失效/);
 });
 const installed=process.platform==='win32'&&w.ready()&&fs.existsSync(path.resolve(__dirname,'../engines/pob26/runtime/AtlasEngine.exe'));
+test('真实中文转换只合并同件胸甲下可核实的旗帜与辅助，保留主组、技能等级与品质', {skip:!installed,timeout:45000},async()=>{
+ const gem=(name,level,q=0,support=false)=>({baseType:name,typeLine:name,support,
+  properties:[{name:'等级',values:[[String(level),0]]},{name:'品质',values:[['+'+q+'%',1]]}]});
+ const source=w.bundle({level:82,class_name:'Knight'},[{inventoryId:'BodyArmour',baseType:'层叠锁甲',typeLine:'层叠锁甲',
+  name:'溃灭之阵',frameType:3,ilvl:82,grantedSkills:[{name:'技能',values:[['等级 18 不灭传承',0]]}]}],
+  [{...gem('召唤侍从',18),socketedItems:[gem('旋风击',18),gem('风雷钟',18)]},
+   {...gem('不灭传承',18),socketedItems:[gem('战旗',6,20),gem('抗争战旗',12,20),gem('开疆',1,0,true),
+    gem('恐怖战旗',17),gem('强控',1,0,true)]}],{hashes:[15395,52006]},'[]');
+ let initial;
+ const out=await w.convert(source,undefined,x=>{initial=x});
+ const xml=p.decode(out.code).xml,bind=require('../banner-source.cjs').bind;
+ assert.match(initial,/Enduring Legacy \(Supports\)/);
+ assert.doesNotMatch(xml,/Enduring Legacy \(Supports\)/);
+ assert.equal(out.groups.find(g=>g.name==='Enduring Legacy').gems,6);
+ assert.equal(out.counts.gems,out.actual.gems+1); // Disabled Tree:52006 placeholder
+ assert.deepEqual(xml.match(/<Gem\s[^>]*>/g),initial.match(/<Gem\s[^>]*>/g));
+ assert.equal(xml.match(/<Build\s[^>]+>/)[0],initial.match(/<Build\s[^>]+>/)[0]);
+ assert.equal(bind(xml,source).xml,xml);
+ for(const changed of [initial.replace('source="Item:1:', 'source="Item:7:'),initial.replace('WarBannerReservationPlayer','Bogus'),
+  initial.replace('mainSocketGroup="2"','mainSocketGroup="4"'),initial.replace('quality="20"','quality="0"'),
+  initial.replace('enabled="true" mainActiveSkill="nil"','enabled="false" mainActiveSkill="nil"')]){
+  assert.notEqual(changed,initial);assert.equal(bind(changed,source).xml,changed)
+ }
+ source.skills.push(source.skills[1]);
+ assert.equal(bind(initial,source).xml,initial)
+});
 test('真实离线转换器和 PoB2 验证合成的 WeGame 1.0 灵体与主动技能，顾问不接收导出码', {skip:!installed,timeout:70000},async()=>{
  const b=source();
  b.skills.push({...skill,baseType:'灵体：测试怪',typeLine:'灵体：测试怪',socketedItems:[{baseType:'穿透 III',typeLine:'穿透 III',support:true}]});

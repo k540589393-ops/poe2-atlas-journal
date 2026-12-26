@@ -24,7 +24,7 @@ function check(ok,label){if(!ok)throw Object.assign(Error(),{label})}
 function same(a,b,label){check(a!=null&&isDeepStrictEqual(a,b),label)}
 // The stat ID alone doesn't say that a single-attribute gem counts twice.
 // Check the matching localised stat entries as well as the numeric tables.
-async function descriptions(dir){
+async function resources(dir){
  const {FileLoader}=await import('pathofexile-dat/bundles.js');
  const root=await realpath(dir);
  const loader=await FileLoader.create({async fetchFile(name){
@@ -33,8 +33,9 @@ async function descriptions(dir){
   check(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'侍从说明目录');
   return readFile(file)
  }});
- return async name=>{
-  const scope=name==='stat_descriptions'?name:'specific_skill_stat_descriptions/'+name;
+ async function description(name){
+  const scope=['stat_descriptions','gem_stat_descriptions','active_skill_gem_stat_descriptions'].includes(name)
+   ?name:'specific_skill_stat_descriptions/'+name;
   const bytes=await loader.getFileContents('Data/StatDescriptions/'+scope+'.csd');
   const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
   return key=>{
@@ -44,6 +45,37 @@ async function descriptions(dir){
    return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
   }
  }
+ return {description,loader}
+}
+// The pinned SkillGems and BaseItemTypes schemas contain unnamed arrays.
+// Their fixed headers can be skipped with getHeaderLength without guessing
+// the element type. Only read named columns in the grant/name chain.
+async function gemItems(loader,file){
+ const {readDatFile,readColumn,getHeaderLength}=await import('pathofexile-dat/dat.js');
+ const {ValidFor}=await import('pathofexile-dat-schema');
+ const schema=JSON.parse(await readFile(file,'utf8')); // already pinned by reader()
+ async function read(name,keys,cn=false){
+  const schemaTable=schema.tables.find(t=>t.name===name&&(t.validFor&ValidFor.PoE2));
+  const bytes=await loader.getFileContents('Data/Balance/'+(cn?'Simplified Chinese/':'')+name+'.datc64');
+  const dat=readDatFile('.datc64',bytes),headers=[];
+  let offset=0;
+  for(const c of schemaTable.columns){
+   const type={array:c.array,interval:c.interval};
+   if(c.type==='row'||c.type==='foreignrow')type.key={foreign:c.type==='foreignrow'};
+   else if(c.type==='string')type.string={};
+   else if(c.type==='bool')type.boolean={};
+   else if(['i32','u32','enumrow'].includes(c.type))type.integer={size:4,unsigned:c.type==='u32'};
+   else check(c.array&&!c.name,name+' 未识别类型');
+   const header={name:c.name,offset,type};
+   if(keys.includes(c.name))headers.push(header);
+   offset+=getHeaderLength(header,dat)
+  }
+  check(offset===dat.rowLength&&headers.length===keys.length,name+' 行宽或字段');
+  return Object.fromEntries(headers.map(h=>[h.name,readColumn(h,dat)]))
+ }
+ const gems=await read('SkillGems',['BaseItemType','GemEffects','MinLevelReq']);
+ const items=await read('BaseItemTypes',['Name'],true);
+ return {...gems,names:gems.BaseItemType.map(k=>items.Name[k]?.replace(/\[[^\]]+\]$/,''))}
 }
 async function verifyWeapon({description,columns,effects,sets,stats,skills}){
  const gem=await columns('GemEffects','GrantedEffect GemTags');
@@ -264,6 +296,128 @@ function verifyRewards(nodes,stats){
  check(ids.length===34&&ids.every(k=>seen.has(k))&&seen.size===36,'剧情奖励数量');
  return passives
 }
+async function verifyBanners({columns,description,effects,quality,skills,sets,timing,stats},items){
+ const gems=await columns('GemEffects','Id GrantedEffect AdditionalGrantedEffects SupportText',true);
+ const gem=(id,name)=>{
+  const i=gems.Id.indexOf(id),rows=items.GemEffects.flatMap((a,j)=>a.includes(i)?[j]:[]);
+  check(i>=0&&rows.length===1&&items.names[rows[0]]===name,id+' 技能名称');
+  const e=gems.GrantedEffect[i],s=effects.StatSet[e];
+  const value=key=>sets.ConstantStatsValues[s][sets.ConstantStats[s].findIndex(j=>stats.Id[j]===key)];
+  return {row:rows[0],e,value,text:gems.SupportText[i],additional:gems.AdditionalGrantedEffects[i]}
+ };
+ const costs=(e,spirit,cost=100,count=1)=>{
+  const rows=timing.GrantedEffect.flatMap((a,j)=>a===e?[j]:[]);
+  same(rows.map(j=>timing.Level[j]),Array.from({length:count},(_,i)=>i+1),effects.Id[e]+' 等级范围');
+  for(const j of rows)same([timing.Reservation[j],timing.ReservationMultiplier[j],timing.CostMultiplier[j]],
+   [spirit,100,cost],effects.Id[e]+' 保留与费用倍率 '+timing.Level[j])
+ };
+ const normal=(e,banner)=>{
+  const q=quality.GrantedEffect.indexOf(e);
+  check(q>=0&&quality.GrantedEffect.lastIndexOf(e)===q,effects.Id[e]+' 品质行');
+  same(quality.Stats[q].map(k=>stats.Id[k]),['base_reservation_efficiency_+%'],'普通品质保留效能');
+  same(quality.StatsValuesPermille[q],[500],'每品质保留效能');
+  same(quality.AltStats[q].map(k=>stats.Id[k]),banner?['active_skill_area_of_effect_+%_final']:[],'独立的额外品质');
+  same(quality.AltStatValuesPermille[q],banner?[1500]:[],'额外品质范围');
+  same([quality.ApplyToStatSets[q],quality.AltApplyToStatSets[q]],[[],[]],'品质适用组')
+ };
+ const words=await columns('Words','Text Text2',true);
+ const layout=await columns('UniqueStashLayout','WordsKey');
+ check(layout.WordsKey.some(i=>words.Text[i]==='The Fallen Formation'&&words.Text2[i]==='溃灭之阵'),'胸甲简中名称');
+ const legacy=gem('EnduringLegacyReservation','不灭传承');
+ const mods=await columns('Mods','Id Level Stat1 Stat1Value Stat2 Stat2Value GrantedEffectsPerLevel');
+ const grant=await columns('ModGrantedSkills','Mod Skill');
+ const m=mods.Id.indexOf('UniqueEnduringLegacySkill1');
+ check(m>=0,'不灭传承授予词缀');
+ same(grant.Skill.filter((_,i)=>grant.Mod[i]===m),[legacy.row],'装备授予技能关联');
+ // Neither the mod level nor the minimum gem requirement fixes an
+ // individual item's granted skill level. There is no per-level key here.
+ same([mods.Level[m],items.MinLevelReq[legacy.row],stats.Id[mods.Stat1[m]],mods.GrantedEffectsPerLevel[m]],
+  [1,1,'dummy_stat_display_nothing',[]],'不灭传承授予记录未直接列出技能等级');
+ const sockets=await columns('GrantedSkillSocketNumbers','Level Sockets');
+ same([sockets.Level,sockets.Sockets],[[1,10,15,20],[2,3,4,5]],'授予技能插槽表');
+ const itemText=await description('stat_descriptions');
+ for(const [id,field,stat,range] of [
+  ['MainHandWeaponDamageAura',1,'aura_grant_%_base_main_hand_attack_damage_to_nearby_allies',[10,15]],
+  ['ArmourAndEvasionAura',1,'allies_in_your_presence_gain_armour_and_evasion_rating_equal_to_%_of_respective_stats_from_your_armour_items',[15,25]],
+  ['LifeAndManaRegenAura',1,'allies_in_your_presence_gain_x_mana_regen_per_second_equal_to_%_of_your_maximum_mana',[2,4]],
+  ['LifeAndManaRegenAura',2,'allies_in_your_presence_gain_x_life_regen_per_second_equal_to_%_of_your_maximum_life',[2,4]]
+ ]){
+  const index=mods.Id.indexOf('UniqueFallenFormation'+id+'1'),key='Stat'+field;
+  same([stats.Id[mods[key][index]],mods[key+'Value'][index]],[stat,range],'溃灭之阵在场词缀 '+id);
+  check(itemText(stat).includes('在场的友军'),'在场与旗帜分别核对 '+id)
+ }
+ const a=effects.ActiveSkill[legacy.e];
+ same(skills.Icon_DDSFile[a],'Art/2DArt/SkillIcons/FallenFormation.dds','溃灭之阵技能图标关联');
+ const internal=effects.Id.indexOf('SupportEnduringLegacyReservationPlayer');
+ same(legacy.additional,[internal],'不灭传承内部辅助');
+ const types=await columns('ActiveSkillType','Id');
+ const allowed=e=>effects.AllowedActiveSkillTypes[e].map(i=>types.Id[i]);
+ const excluded=e=>effects.ExcludedActiveSkillTypes[e].map(i=>types.Id[i]);
+ same(allowed(internal),['Banner'],'内部辅助只适用于旗帜');
+ same(excluded(internal),['UsedByProxy','Triggered'],'内部辅助排除代理与触发');
+ const desc=await description('active_skill_gem_stat_descriptions');
+ const key='enduring_legacy_base_spirit_reservation_per_socketed_banner';
+ check(desc(key).includes('每个镶嵌的旗帜技能保留{0}点精魂')&&legacy.value(key)===60,'每面镶嵌旗帜基础保留');
+ check(desc('base_reservation_efficiency_+%').includes('保留效能提高'),'品质词缀含义');
+ const info=await columns('KeywordPopups','Id Definition',true);
+ check(info.Definition[info.Id.indexOf('Efficiency')].includes('除以效能词缀'),'效能为除数');
+ costs(legacy.e,0,100,40);costs(internal,0,100,40);normal(legacy.e,false);
+ for(const [id,name] of [['WarBanner','战旗'],['DefianceBanner','抗争战旗'],['DreadBanner','恐怖战旗']]){
+  const {e,additional}=gem(id,name);
+  same(effects.Id[e],id+'ReservationPlayer',name+' 保留组');
+  same(additional.map(i=>effects.Id[i]),[id+'Player'],name+' 放置组');
+  check(skills.ActiveSkillTypes[effects.ActiveSkill[e]].includes(types.Id.indexOf('Banner')),name+' 旗帜类型');
+  const skillId=id.replace('Banner','_banner').toLowerCase();
+  same(skills.Id[effects.ActiveSkill[additional[0]]],skillId,name+' 技能编号');
+  const bannerText=await description(skillId);
+  check(bannerText('active_skill_base_area_of_effect_radius').includes('divide_by_ten_1dp_if_required'),name+' 半径单位');
+  costs(e,30,100,40);costs(additional[0],0,100,40);normal(e,true)
+ }
+ const gemText=await description('gem_stat_descriptions');
+ check(gemText('support_vitality_life_regeneration_rate_per_minute_%').includes('per_minute_to_per_second'),'活力的每秒回复单位');
+ const supports=await columns('SupportGems','SkillGem Family');
+ const families=await columns('SupportGemFamily','Id');
+ const strings=await columns('ClientStrings','Id Text',true);
+ check(strings.Text[strings.Id.indexOf('ItemDescriptionSupportSkillGem')].includes('无法在一个技能中镶嵌多个相同类别的辅助宝石'),'同类辅助限制');
+ const exposure='support_tempered_valour_banner_applies_%_elemental_exposure_per_1000_armour';
+ check(gemText(exposure).includes('玩家每有1000点护甲')&&gemText(exposure).includes('上限为50%'),'强控护甲条件与上限');
+ for(const [id,name,armour,deflect] of [['RefractionSupport','折射 I',20,15],
+  ['RefractionSupportTwo','折射 II',30,20],['RefractionSupportThree','强控']]){
+  const {e,text,value,row}=gem(id,name);
+  const family=supports.Family[supports.SkillGem.indexOf(row)];
+  same(family.map(k=>families.Id[k]),['Refraction'],name+' 辅助类别');
+  same(allowed(e),['Banner','Persistent','Buff','AND','AND'],name+' 旗帜辅助条件');
+  check(text.includes('你放置的'),name+' 放置条件');
+  costs(e,10);
+  if(name==='强控')same(value(exposure),2,'强控元素曝露');
+  else same([value('support_tempered_valour_%_armour_to_apply_to_elemental_damage'),
+   value('support_tempered_valour_deflection_rating_%_of_evasion_rating')],[armour,deflect],name+' 折射镀层')
+ }
+ const daresso=gem('DaressosPassionSupport','德瑞索的热情');
+ same(allowed(daresso.e),['Banner'],'德瑞索旗帜条件');
+ same(daresso.value('support_glory_required_+%_final'),-50,'所需荣耀总降');
+ costs(daresso.e,0);
+ for(const [suffix,n,k] of [['',' I',0],['Two',' II',1]]){
+  const area=gem('MagnifiedAreaSupport'+suffix,'范围扩大'+n);
+  costs(area.e,0,130);
+  same(area.value('base_skill_area_of_effect_+%'),[35,45][k],'范围扩大效果');
+  for(const [id,name,spirit,stat,values] of [
+   ['Precision','精准',10,'support_precision_accuracy_rating_+%',[30,50]],
+   ['Clarity','清晰',10,'support_clarity_mana_regeneration_rate_+%',[30,50]],
+   ['Vitality','活力',20,'support_vitality_life_regeneration_rate_per_minute_%',[60,120]]
+  ]){
+   const g=gem(id+'Support'+suffix,name+n);
+   costs(g.e,spirit*(k+1));
+   same(allowed(g.e),['Persistent','Buff','AND'],name+' 持续性增益条件');
+   same(g.value(stat),values[k],name+' 辅助效果');
+   check(g.text.includes('激活该技能时'),name+' 激活条件')
+  }
+ }
+ const atziri=gem('AtzirisCommunionSupport','阿兹里的圣礼');
+ same(allowed(atziri.e),['Persistent'],'阿兹里的圣礼持续性技能要求');
+ same(excluded(atziri.e),['CreatesMinion'],'阿兹里的圣礼排除召唤物');
+ check(atziri.text.includes('生命而非')&&atziri.value('skill_reserves_X_life_permyriad_per_spirit_instead_of_spirit')===66,'精魂改为保留生命');
+}
 const bonuses={
  WarBannerPlayer:{attackDamageMore:'attack_damage_+%_final',accuracy:'banner_accuracy_+%',attackSpeed:'banner_attack_speed_+%'},
  DefianceBannerPlayer:{armourEvasionMore:'armour_evasion_+%_final',movementSpeed:'movement_speed_+%'},
@@ -274,7 +428,7 @@ function simulate(level){
  const skill=(name,supports=[],grantedBy)=>({name,level:String(level),supports,grantedBy});
  return squire.setup({
   role:'Knight',talents:{allocated:[4661,9863]},res:[0,0,0,0],spirit:240,
-  gear:[{slot:'BodyArmour',name:'溃灭之阵',mods:[]},{slot:'Weapon',kind:'权杖',grants:names,mods:[]}],
+  gear:[{slot:'BodyArmour',name:'溃灭之阵',grants:['不灭传承'],mods:[]},{slot:'Weapon',kind:'权杖',grants:names,mods:[]}],
   skills:[skill('不灭传承',['战旗','抗争战旗','恐怖战旗'],'BodyArmour'),skill('召唤侍从',['旋风击']),...names.map(n=>skill(n,[],'Weapon'))]
  },{strategy:{weaponSet:'1'}})
 }
@@ -293,15 +447,16 @@ async function run(){
  const levels=await columns('GrantedEffectStatSetsPerLevel','StatSet GemLevel AdditionalStats AdditionalStatsValues BaseMultiplier FloatStats BaseResolvedValues');
  const whirling=sets.Id.indexOf('WhirlingAssaultPlayer');
  check(whirling>=0,'旋风击标识');
- const skills=await columns('ActiveSkills','Id DisplayedName Description ActiveSkillTypes WeaponRequirements',true);
- const description=await descriptions(dir);
+ const skills=await columns('ActiveSkills','Id DisplayedName Description ActiveSkillTypes WeaponRequirements Icon_DDSFile',true);
+ const {description,loader}=await resources(dir);
  const effects=await columns('GrantedEffects','Id StatSet AdditionalStatSets ActiveSkill IsSupport AllowedActiveSkillTypes ExcludedActiveSkillTypes');
  const quality=await columns('GrantedEffectQualityStats','GrantedEffect Stats StatsValuesPermille ApplyToStatSets AltStats AltStatValuesPermille AltApplyToStatSets');
- const timing=await columns('GrantedEffectsPerLevel','GrantedEffect Level Cooldown StoredUses AttackSpeedMultiplier AttackTime field23 CostMultiplier');
+ const timing=await columns('GrantedEffectsPerLevel','GrantedEffect Level Cooldown StoredUses AttackSpeedMultiplier AttackTime field23 CostMultiplier Reservation ReservationMultiplier');
  const tables={description,effects,quality,sets,stats,skills,nodes,levels,timing,columns};
  await verifyCompanion(tables);
  await verifyCombat(tables);
  await verifyWeapon(tables);
+ await verifyBanners(tables,await gemItems(loader,file));
  const i=skills.Id.indexOf('enduring_legacy_reservation');
  check(skills.DisplayedName[i]==='不灭传承'&&skills.Description[i].includes('无需放置旗帜'),'不灭传承说明');
  const table=new Map();
@@ -330,6 +485,7 @@ async function run(){
   for(const [id,keys] of Object.entries(bonuses))for(const [k,suffix] of Object.entries(keys)){
    same(scaled(read(id,'base_skill_buff_'+suffix+'_to_apply')),b.effects[k],label+k)
   }
+  for(const id of Object.keys(bonuses))same(read(id,'active_skill_base_area_of_effect_radius'),Math.max(45,41+n),label+id+' 旗帜半径');
   same(read('SquireCompanionPlayer','additional_all_attributes'),basis.ledger.squireBase,label+'侍从全属性');
   const sample=attrs.squireAttributes({skills:[{name:'召唤侍从',level:n}]});
   same(read('SquireCompanionPlayer','additional_all_attributes'),sample.base,label+'侍从技能属性计算');
@@ -341,6 +497,7 @@ async function run(){
  console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。另核对侍从等级、品质、镶嵌属性、力量继承和 8 秒条件。仅验证静态参数。')
  console.log('旋风击与风雷钟 · 已核对各级落地和震波倍率、连击失效、钟数与耐久、冷却、品质、三颗辅助及圣焰羁绊。未验证实际命中次数。')
  console.log('侍从节杖 · 已核对武器限制、攻击与近战标签和同组等级词缀。未验证侍从获得技能等级加成或等级压缩规则。')
+ console.log('溃灭之阵 · 已核对不灭传承的授予关联、每旗 60 精魂、普通旗每面 30、普通品质和辅助条件。未推断实物技能等级、实际保留或放置效果。')
 }
 run().catch(e=>{
  const hint=e.code==='ERR_MODULE_NOT_FOUND'?'缺少工具依赖':e.message?.startsWith('schema release')?'schema 摘要不符':e.label||'请核对路径、schema 版本与客户端表结构';

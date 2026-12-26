@@ -35,6 +35,22 @@ const staff={weapon:{dps:800,aps:2,crit:10},maligaro:true,gloveCrit:25};
 const ring={slot:'Ring',mods:['所有元素抗性 +18%','召唤生物的暴击率提高 32%','召唤生物的攻击和施法速度提高 10%']};
 const belt={slot:'Belt',mods:['冰霜抗性 +18%','+10 敏捷']};
 const neutral=[21,33,40],map=[77,79,90],caps=[77,79,77];
+test('三旗两辅助对照只覆盖经过引擎验证的配置，不挪用到实测、精魂预算或其他品质',()=>{
+ const p=knight(),g=p.skills[1];
+ g.linked.forEach((x,i)=>Object.assign(x,{level:[6,12,17,1][i],quality:[20,20,null,null][i]}));
+ g.linked.push(gem('开疆',{support:true,level:null,quality:null}));g.supports.push('开疆');
+ const a=report(p).basis.spirit;
+ assert.equal(a.reference.reserved,208);assert.deepEqual(a.reference.extra,[9,9,10]);
+ assert.deepEqual(a.reference.unknownQuality,['不灭传承','恐怖战旗']);
+ assert.equal(a.measured.on,null);assert.equal(a.sceptre.minimum,null);assert.equal(a.reference.delta,null);
+ assert.equal(report(p,{squire:{freeSpirit:0,freeWithoutFlags:201}}).basis.spirit.reference.delta,-7);
+ assert.equal(report(p,{squire:{disableFlags:true}}).basis.spirit.reference,null);
+ for(const [q,n] of [[[0,0,0],210],[[20,20,20],207],[[5,15,5],209]]){
+  q.forEach((v,i)=>g.linked[i].quality=v);
+  assert.equal(report(p).basis.spirit.reference.reserved,n)
+ }
+ g.quality=20;assert.equal(report(p).basis.spirit.reference,null)
+});
 
 test('侍从整套 · 未校准分享值不重复扣剧情或加旗，区分本体上限和侍从抗性',()=>{
  const p=knight(),snapshot=structuredClone(p),r=report(p);

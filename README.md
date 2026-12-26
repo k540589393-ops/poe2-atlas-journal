@@ -1,14 +1,16 @@
 # 矿泉水的《流放之路异界手记》
 
-**v1.6.0-alpha.15 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
+**v1.6.0-alpha.16 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
 **[下载 Windows 稳定版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest/download/poe2-atlas-journal-windows.zip)**　·　[发行说明](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest)　·　[反馈问题](https://github.com/k540589393-ops/poe2-atlas-journal/issues)
 
-**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.15/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
+**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.16/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
 
-[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.15) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
+[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.16) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
 
-**新增本体与侍从联合试穿**　在「技能搭配」填好现用杖、候选和卸杖后的侍从面板。展开[联合试穿](docs/SQUIRE-OUTPUT.md#本体与侍从联合试穿)，载入市集已复核的本体候选，或手填词缀和报价。对比只换戒指、只换节杖和合换各花多少，按什么顺序才穿得上，以及换到同一套本体装备后再换杖有多大收益。结果可保存供 AI 顾问复算。PoB2 对不灭传承的精魂保留存在已知差异，请按[实测说明](docs/SQUIRE-SPIRIT.md)核对。
+**本体权杖与常驻战旗**　在「技能搭配」展开「本体权杖」，粘贴国服复制文本即可预览。先看冰霜净化等技能是否保留、还缺多少精魂，再核对异界三抗、侍从输出和逐件穿戴顺序。新版修正了特定中文导入把三面战旗与胸甲分开的情况。[精魂对照实验](docs/SQUIRE-SPIRIT.md)区分游戏读数、国服基础值与 PoB2 合成样本。
+
+**本体与侍从联合试穿**　在「技能搭配」填好现用杖、候选和卸杖后的侍从面板。展开[联合试穿](docs/SQUIRE-OUTPUT.md#本体与侍从联合试穿)，载入市集已复核的本体候选，或手填词缀和报价。对比只换戒指、只换节杖和合换各花多少，按什么顺序才穿得上，以及换到同一套本体装备后再换杖有多大收益。结果可保存供 AI 顾问复算。PoB2 对不灭传承的精魂保留存在已知差异，请按[实测说明](docs/SQUIRE-SPIRIT.md)核对。
 
 **侍从换节杖**　在「技能搭配」打开「侍从节杖 · 换杖对照与国服报价」。在游戏里悬停侍从的节杖，按 Ctrl+C 粘贴物品，再贴候选或搜索国服市集。先看侍从能否拿起武器，再看四种站位的旋风击指数。新版 `trade-export` 1.5.0 可核对报价和物品变化。无扩展可直接打开搜索页。实际命中与完整 DPS 仍需校准。[查看试算示例](docs/SQUIRE-OUTPUT.md#侍从独立换杖)
 

@@ -32,6 +32,22 @@ const squireUI=(()=>{
    <details><summary>计算条件和未计入项</summary><p>${v.limits.map(cleanText).join(' ')}</p>
     <p>${[...new Set([...o.before.ignored,...o.after.ignored])].map(cleanText).join(' · ')}</p></details></div>`
  }
+ function ownerView(a){
+  if(!a)return '';
+  const h=a.spirit,esc=cleanText,number=x=>x??'待核';
+  const labels={blocked:'保留现装',pending:'有条件待核',conditional:'通过已核条件'};
+  const skills=a.skills.map(x=>esc(x.name)+' '+number(x.from)+' → '+number(x.to)+' 级 · '+
+   ({same:'保留',changed:'等级变化',unknown:'来源待核',lost:'失去',added:'新增'})[x.status]);
+  const attack=a.attack;
+  return `<section class="sqProof" id="sqOwnerResult"><h3>本体权杖 · ${labels[a.state]}</h3>
+   <p>权杖精魂 ${number(h.printed)} → ${h.candidate}　换后上限 ${number(h.ceiling)}　${h.left==null?'剩余精魂待测':h.left<0?'还缺 '+(-h.left)+' 精魂':'原开关不变时预计剩余 '+h.left+' 精魂'}</p>
+   <p>${skills.join('　')||'未确认授予技能'}　插槽 ${number(a.sockets)}　装备在场范围提高 ${a.presence.join('% → ')}%</p>
+   ${a.order?'<p>按属性需求可依次替换　'+a.order.map(k=>esc(slots[k]||k)).join(' → ')+'</p>':''}
+   ${attack&&attack.outcome!=='unknown'?'<p>同节杖旋风击指数变化　'+signed(attack.low)+'% 至 '+signed(attack.high)+'%　'+(attack.byTime?'已按站位时间加权':'比较四种站位')+'。未算风雷钟与敌人减伤。</p>':''}
+   ${a.blocked.map(x=>'<p><b>'+esc(x)+'</b></p>').join('')}
+   ${a.unknown.map(x=>'<p>'+esc(x)+'</p>').join('')}
+   <small>${a.warnings.map(esc).join(' ')} 试算未查库存、标价或购买。</small></section>`
+ }
  function foundationView(d){
   const {tree:t,basis:b,resistance:r}=d,flag=t.banner,sp=b.spirit,esc=cleanText;
   const ally=d.companion,stats=v=>v?[v.str,v.dex,v.int].join(' / '):'待核实';
@@ -42,7 +58,12 @@ const squireUI=(()=>{
   return '<div class="sqProof"><b>'+ (r.permanent?'溃灭之阵 · 不灭传承 '+(sp.legacyLevel||'未知')+' 级 · 按常驻试算':'未计常驻战旗')+'</b>'+
    (r.permanent?'<p>'+lines(sp.flags)+'。传承光环强度 '+pct(flag.more)+'，已识别增幅 '+pct(flag.increased)+'。'+(flag.perBanner!=null?'领袖英姿每旗 '+flag.perBanner+'%，逐旗向下取整合计 '+flag.floorPerBannerTotal+'%。':'')+'</p>'+
    '<p>战旗攻击伤害总增 '+pct(p.attackDamageMore)+'，攻速提高 '+pct(p.attackSpeed)+'。恐怖战旗元素抗性上限增量 '+pct(p.maxEleRes)+'，均为取整前估算。</p>':'')+
-   '<p>传承内旗帜基础保留 '+sp.flagBase+'，辅助标注 '+sp.extra+'。开旗剩余 '+(sp.measured?.on??'待测')+'，关旗剩余 '+(sp.measured?.off??'待测')+'，实测占用 '+(sp.measured?.reserved??'待测')+'。</p></div>'+
+   '<p>'+({verified:'胸甲与授予技能已对上',inferred:'授予来源待核',absent:'未见不灭传承',conflict:'授予关系冲突'})[sp.source]+'。传承内旗帜基础保留 '+sp.flagBase+'，辅助标注 '+sp.extra+'。开旗剩余 '+(sp.measured?.on??'待测')+'，关旗剩余 '+(sp.measured?.off??'待测')+'，实测占用 '+(sp.measured?.reserved??'待测')+'。</p>'+
+   (sp.sceptre?.printed!=null?'<p>本体权杖精魂 '+sp.sceptre.printed+'　'+(sp.sceptre.minimum==null?'缺可靠的开旗余量，搜索先保留现有精魂。':'原开关与授予技能不变时至少需 '+sp.sceptre.minimum+'，市集从 '+sp.sceptre.searchMin+' 精魂起搜。')+'</p>':'')+'</div>'+
+   (sp.reference?'<details><summary>PoB2 0.28.0 合成对照 · 传承组 '+sp.reference.reserved+' 精魂'+(sp.reference.delta==null?' · 现装待测':' · 实测差值 '+signed(sp.reference.delta))+'</summary>'+
+    '<p>三旗基础 '+sp.flagBase+'，强控按旗额外保留 '+sp.reference.extra.join(' + ')+'。'+(sp.reference.unknownQuality.length?lines(sp.reference.unknownQuality)+'品质未回传，样本按 0。':'')+'</p><small>'+esc(sp.reference.scope)+'</small></details>':'')+
+   (sp.details.length?'<details><summary>每面旗的保留效能与基础半径</summary>'+sp.details.map(g=>'<p>'+esc(g.name)+'　'+(g.level??'待核')+' 级　普通品质保留效能 '+pct(g.efficiencyPct)+'　基础半径 '+(g.rawRadiusM==null?'待核':g.rawRadiusM+' 米')+'</p>').join('')+
+    '<small>半径尚未计入传承和范围修正。各旗的品质不直接相加，侍从能否吃到战旗还要看站位。</small></details>':'')+
    (d.calibration?.prediction?'<p>现装常驻总抗估算 '+fmt(d.calibration.prediction)+(d.calibration.delta?'　实测 '+fmt(d.calibration.observed)+'　实测减估算 '+d.calibration.delta.map(signed).join(' / ')+' 个百分点。':'　等待实测对照。')+'</p>':'')+
    (ally?'<details><summary>侍从 '+(ally.level??'未知')+' 级 · '+(d.trial.length?'试穿后':'当前')+'已知力敏智 '+stats(ally.known)+'</summary>'+
     '<p>每项基础 '+(ally.base??'待核实')+'　品质每项 '+(ally.qualityBonus??'待核实')+'（'+esc(ally.qualitySource)+'）　继承力量 '+(ally.inheritedStr??'待核实')+'</p>'+
@@ -95,6 +116,13 @@ const squireUI=(()=>{
    <div class="sqGrid">${[['penalty','额外降低三抗',100,0],['maxPenalty','降低三抗上限',30,0],['hit','单次元素伤害',10000000,1000],['recent','过去 8 秒侍从用过几种技能',2,0],['whirling','试算旋风击等级',40,'']].map(([key,label,max,def])=>'<label>'+label+'<input type="number" name="'+key+'" min="0" max="'+max+'" value="'+esc(a.environment?.[key]??def)+'"></label>').join('')}</div>
    <p>侍从在各种位置的输出时间占比，合计 100%。没有实测可以全部留空。填写后，市集联查将排除加权攻击指数降低的组合。</p>
    <div class="sqGrid">${['在场且有战旗','仅在场','仅有战旗','两者都没有'].map((label,i)=>'<label>'+label+' %<input type="number" name="weight'+i+'" min="0" max="100" value="'+esc(a.environment?.weights?.[i]??'')+'"></label>').join('')}</div></details>
+   <details><summary>本体权杖 · 精魂、净化与侍从输出${a.sceptre?' · 已有候选':''}</summary>
+    <p>在游戏中对本体候选权杖按 Ctrl+C，粘贴完整物品。侍从的节杖填在下一栏。可再加三个部位的词缀，权杖只填一次。</p>
+    <label>候选权杖全文<textarea name="sceptre" rows="6" maxlength="8192" placeholder="物品类别: 权杖" spellcheck="false">${esc(a.sceptre||'')}</textarea></label>
+    <button type="button" class="more" id="sqPreview">试穿并检查启动条件</button>
+    <p>预览不保存。点下方「保存校准并试算」后，本机保存权杖原文。AI 只接收单换权杖的核算摘要，其他试穿部位和市集联查另算。</p>
+    <div id="sqOwner" aria-live="polite"></div>
+   </details>
    ${staffUI.panel(a.staff)}
    ${jointUI.panel(kit())}
    ${squireCombatUI.panel(a.combat)}
@@ -119,6 +147,7 @@ const squireUI=(()=>{
    a.freeSpirit=val('freeSpirit');a.freeWithoutFlags=val('freeWithoutFlags');
    a.combat=squireCombatUI.config(el,val);
    a.staff=staffUI.config(el,val);
+   if(el.sceptre.value.trim())a.sceptre=el.sceptre.value.trim();
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
    const weights=[0,1,2,3].map(i=>val('weight'+i));
    if(weights.some(x=>x!==undefined)){
@@ -170,20 +199,24 @@ const squireUI=(()=>{
     status.textContent='战斗回放完成。此次预览未保存，AI 仍使用原校准。'
    }catch(e){if(turn===current)bellView.textContent=e.message}
   };
-  async function run(submit){
+  async function run(submit,preview=false){
    const current=++turn;
+   const owner=$('#sqOwner');
+   owner.textContent=preview?'正在试穿…':'';
    status.textContent='正在核对本体和侍从…';info.replaceChildren();
    try{
-    const squire=submit?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].filter(k=>val(k)!=null).map(k=>[k,val(k)]));
+    const squire=submit||preview?config():input(),wallet=Object.fromEntries(['divine','chaos','exalted'].filter(k=>val(k)!=null).map(k=>[k,val(k)]));
+    if(preview&&!squire.sceptre)throw Error('请先粘贴候选权杖全文。');
     if(submit&&squire.combat?.replay?.log===squireCombatUI.example){
      throw Error('合成示例只供本机预览。请先点「清空记录和均伤」或换成自己的记录，再保存校准。')
     }
     const trial=Array.from(form.querySelectorAll('#sqTrial textarea')).filter(t=>t.value.trim()).map(t=>({slot:t.name,req:el['req'+t.name].value.trim(),mods:t.value.trim().split(/\r?\n/).map(m=>m.trim()).filter(Boolean)}));
     const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},body:JSON.stringify({hash,squire,trial,wallet:Object.keys(wallet).length?wallet:undefined,includeStaff:el.staff.checked,league:league(),strategy:saved.strategy,targets:{price:saved.price||10}})});
-    if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
     const d=await response.json();
     if(current!==turn||!form.isConnected||stamp!==stateKey())return;
     if(d.error)throw Error(d.error);
+    if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
+    owner.innerHTML=ownerView(d.sceptre);
     if(submit){
      if(squire.staff&&d.staff){
       squire.staff.budget=d.staff.budget;
@@ -208,11 +241,12 @@ const squireUI=(()=>{
     bellView.innerHTML=squireCombatUI.view(d.combat);
     staff.show(d.staff);
     info.innerHTML=s;
-    status.textContent=submit?'校准仅用于当前装备快照与武器组。试穿词缀不发送给 AI。':''
-   }catch(e){if(turn===current)status.textContent=e.message}
+    status.textContent=submit?'校准仅用于当前装备快照与武器组。试穿词缀不发送给 AI。':preview?'预览完成，未保存。':''
+   }catch(e){if(turn===current){status.textContent=e.message;owner.textContent=preview?e.message:''}}
   }
+  $('#sqPreview').onclick=()=>run(false,true);
   form.onsubmit=e=>{e.preventDefault();run(true)};
-  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
+  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();$('#sqOwner').replaceChildren();bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
   run(false)
  }
  return {input,kit,panel,init,detail}

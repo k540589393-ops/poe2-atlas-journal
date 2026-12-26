@@ -47,14 +47,12 @@ function foundation(p,set){
  }
  const worn=p.gear.filter(g=>g.slot!=='Flask'&&(!/^(Offhand|Weapon)/.test(g.slot)||set===(g.slot.endsWith('2')?'2':'1')));
  const sources=worn.map(g=>({slot:g.slot,name:g.name,grants:g.grants||[],runes:g.runes||[]}));
- const banner=groups.find(g=>g.name==='不灭传承');
- const body=worn.find(g=>g.slot==='BodyArmour');
- const formed=body?.name==='溃灭之阵'&&groups.filter(g=>g.name==='不灭传承').length===1&&p.skills.find(g=>g.name==='不灭传承').enabled!==false&&
-  (!banner.source||banner.source==='BodyArmour')&&(!body.grants?.length||body.grants.includes('不灭传承'));
- const flags=[...new Set(banner?.linked.filter(t=>['战旗','抗争战旗','恐怖战旗'].includes(t.name)).map(t=>t.name)||[])];
- const extra=banner?.linked.filter(a=>a.support&&a.reservation).reduce((n,a)=>n+a.reservation,0)||0;
+ const legacy=require('./banner-source.cjs');
+ const {source,skill,formed,flags,conflict}=legacy.resolve(p);
+ const banner=groups[p.skills.indexOf(skill)];
+ const extra=banner?.linked.filter(a=>a.enabled!==false&&a.support&&a.reservation).reduce((n,a)=>n+a.reservation,0)||0;
  const other=groups.filter(g=>g.reservation&&g!==banner).map(g=>({name:g.name,base:g.reservation}));
- const spirit={ceiling:p.spirit,flags,formed,legacyLevel:parseInt(banner?.level,10)||null,
+ const spirit={ceiling:p.spirit,flags,formed,source,conflict,details:legacy.evidence(skill,flags),legacyLevel:parseInt(banner?.level,10)||null,
   flagBase:formed?60*flags.length:0,other,extra:formed?extra:0};
  const jewels=jewelFacts(p,set);
  return {sources,groups,counts,spirit,jewels}

@@ -55,7 +55,8 @@ function deficits(state){
   const deficit=state.requirements?.[k]-state.sheet?.[k];
   if(deficit>0)gaps.push(label+'还缺 '+deficit)
  }
- if(state.freeSpirit<0)gaps.push('精魂还缺 '+(-state.freeSpirit));
+ if(state.spiritWarning)gaps.push(state.spiritWarning);
+ else if(state.freeSpirit<0)gaps.push('精魂还缺 '+(-state.freeSpirit));
  return gaps
 }
 function stages(request,r){
