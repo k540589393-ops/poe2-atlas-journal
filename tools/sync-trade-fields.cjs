@@ -7,7 +7,10 @@ const statsText={spell:'法术伤害提高 #%',cast:'施法速度提高 #%',atta
 function generate(source,filters,stats){
  const props=source.match(/enum TradePropType\s*\{([^}]+)\}/)?.[1].split(',').map(x=>x.trim());
  const metrics=source.match(/interface FetchResultExtended\s*\{([^}]+)\}/)?.[1]||'';
- const expected={9:'WeaponPhysicalDamage',10:'WeaponElementalDamage',11:'WeaponChaosDamage',13:'WeaponSpeed'};
+ const expected={9:'WeaponPhysicalDamage',10:'WeaponElementalDamage',11:'WeaponChaosDamage',12:'WeaponCriticalChance',13:'WeaponSpeed'};
+ const colours=source.match(/enum TradeNumberColors\s*\{([^}]+)\}/)?.[1]||'';
+ if(!/\bFire\s*=\s*4\b/.test(colours)||!/\bCold\s*=\s*5\b/.test(colours)||!/\bLightning\s*=\s*6\b/.test(colours))
+  throw Error('上游元素伤害颜色映射变更，请核对市集面板分项。');
  if(!Object.entries(expected).every(([n,key])=>props?.[n]===key)||!['dps','pdps','edps'].every(key=>metrics.includes(key+'?: number;')))
   throw Error('上游武器面板字段变更，请核对扩展的秒伤读取。');
  const types=filters.result.flatMap(x=>x.filters).find(x=>x.id==='category').option.options;

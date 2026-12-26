@@ -3,6 +3,7 @@ const crypto=require('node:crypto'),rules=require('./rules.js'),market=require('
 const {payload}=require('./ai.cjs');
 const {requirements}=require('./transition-core.js');
 const knight=require('./squire.cjs');
+const staffLab=require('./staff-lab.cjs');
 const lab=require('./kit-lab.cjs');
 async function runStructured(prompt,schema,revision){
  const {getSettings,runAPI}=require('./ai-settings.cjs');
@@ -137,6 +138,8 @@ function candidates(ctx,queries,batches){
  return pool
 }
 function checkRequirements(requirementsInUse,used,items,facts,after,ctx,flat){
+ const retained=staffLab.retained(ctx.c,ctx.p,after);
+ if(retained)check(false,retained.message,'保留侍从节杖');
  const kept=requirementsInUse.filter(x=>!used.has(x.slot));
  const incoming=items.map(it=>({name:it.name||it.base,req:requirements(it.req),values:it.values}));
  for(const {name,req,values,slot} of [...kept,...incoming]){

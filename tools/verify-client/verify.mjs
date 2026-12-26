@@ -8,6 +8,7 @@ import squire from '../../squire.cjs';
 import attrs from '../../squire-attributes.cjs';
 import simulation from '../../simulation.cjs';
 import combat from '../../bell-data.cjs';
+import weapons from '../../squire-weapon-rules.cjs';
 const rewardKeys={
  'ailment_threshold_+%':'ailment',base_spirit:'spirit','maximum_mana_+%':'manaPct',
  base_maximum_life:'life','mana_regeneration_rate_+%':'manaRegen','base_lightning_damage_resistance_%':'light',
@@ -33,7 +34,8 @@ async function descriptions(dir){
   return readFile(file)
  }});
  return async name=>{
-  const bytes=await loader.getFileContents('Data/StatDescriptions/specific_skill_stat_descriptions/'+name+'.csd');
+  const scope=name==='stat_descriptions'?name:'specific_skill_stat_descriptions/'+name;
+  const bytes=await loader.getFileContents('Data/StatDescriptions/'+scope+'.csd');
   const entries=new TextDecoder('utf-16le',{fatal:true}).decode(bytes).split(/(?:^|\n)description\r?\n/);
   return key=>{
    const blocks=entries.filter(s=>s.split(/\r?\n/)[0].trim()==='1 '+key);
@@ -42,6 +44,52 @@ async function descriptions(dir){
    return text.replace(/\[[^\]|]+\|([^\]]+)\]/g,'$1').replace(/\s+/g,'')
   }
  }
+}
+async function verifyWeapon({description,columns,effects,sets,stats,skills}){
+ const gem=await columns('GemEffects','GrantedEffect GemTags');
+ const tags=await columns('GemTags','Id');
+ const weapon=await columns('ActiveSkillWeaponRequirement','Id WieldableClasses Stat');
+ const classes=await columns('WieldableClasses','TwoWeaponSlots');
+ const companion=effects.Id.indexOf('SquireCompanionPlayer');
+ const implicit=sets.ImplicitStats[effects.StatSet[companion]].map(i=>stats.Id[i]);
+ check(implicit.includes('mercenary_companion_equipment_and_skill_restriction')&&
+  implicit.includes('squish_dynamic_minion_effects_levels_if_level_insufficient'),'侍从武器和等级限制标记');
+ const petText=await description('squire_companion');
+ const restriction=petText('mercenary_companion_equipment_and_skill_restriction');
+ check(restriction.includes('近战战斗武器')&&restriction.includes('无法使用装备赋予的技能'),'侍从技能限制说明');
+ for(const id of ['WhirlingAssaultPlayer','TempestBellPlayer','SquireCompanionPlayer']){
+  const e=effects.Id.indexOf(id),row=gem.GrantedEffect.indexOf(e);
+  check(row>=0,'技能石关联 '+id);
+  const group=gem.GemTags[row].map(i=>tags.Id[i]);
+  if(e===companion){
+   check(group.includes('companion')&&group.includes('meta')&&!group.includes('melee')&&!group.includes('attack'),'召唤侍从自身标签');
+   continue
+  }
+  check(['attack','melee','dexterity','intelligence'].every(k=>group.includes(k)),id+' 技能标签');
+  const w=skills.WeaponRequirements[effects.ActiveSkill[e]],allowed=weapon.WieldableClasses[w];
+  check(weapon.Id[w]==='Quarterstaff'&&stats.Id[weapon.Stat[w]]==='skill_is_quarterstaff_skill'&&
+   allowed.length===1&&classes.TwoWeaponSlots[allowed[0]]===true,id+' 双手节杖要求')
+ }
+ const mods=await columns('Mods','Id Stat1 Stat1Value Families');
+ const text=await description('stat_descriptions');
+ const examples=[
+  ['EssenceAttackSkillLevel2H1','attack_skill_gem_level_+','攻击',3],
+  ['GlobalMeleeSkillGemLevelTwoHandWeapon5','melee_skill_gem_level_+','近战',5]
+ ];
+ const families=[];
+ for(const [id,key,name,n] of examples){
+  const m=mods.Id.indexOf(id),stat=mods.Stat1[m];
+  same(stats.Id[stat],key,'技能等级词缀 '+id);
+  same(mods.Stat1Value[m],[n,n],'技能等级数值 '+id);
+  check(!stats.IsLocal[stat]&&!stats.IsWeaponLocal[stat]&&!stats.CannotGrantToMinion[stat],'技能等级标记 '+id);
+  const label='所有'+name+'技能等级';
+  check(text(key).includes(label+'{0:+d}'),'国服词缀名称 '+id);
+  const sample=weapons.weaponRules({mods:[label+' +'+n],skills:[{name:'旋风击',level:18},{name:'风雷钟',level:18}]});
+  same(sample.bonus,n,'技能词缀提取 '+id);
+  check(sample.verified===false&&sample.skills.every(s=>s.projected===18+n),'等级变化仅作假设 '+id);
+  families.push(mods.Families[m])
+ }
+ check(families[0].length>0&&families[0].some(k=>families[1].includes(k)),'精华攻击和双手近战等级词缀组')
 }
 async function verifyCompanion({description,effects,quality,sets,stats,skills,nodes}){
  const text=await description('squire_companion');
@@ -238,14 +286,14 @@ async function run(){
  }
  const {reader}=await import('./tables.mjs');
  const columns=await reader(dir,file);
- const stats=await columns('Stats','Id');
+ const stats=await columns('Stats','Id IsLocal IsWeaponLocal CannotGrantToMinion');
  const nodes=await columns('PassiveSkills','Id Name PassiveSkillGraphId Stats Stat1Value Stat2Value Stat3Value Stat4Value Stat5Value Stat6Value Stat7Value',true);
  const passives=verifyRewards(nodes,stats);
  const sets=await columns('GrantedEffectStatSets','Id ImplicitStats ConstantStats ConstantStatsValues');
  const levels=await columns('GrantedEffectStatSetsPerLevel','StatSet GemLevel AdditionalStats AdditionalStatsValues BaseMultiplier FloatStats BaseResolvedValues');
  const whirling=sets.Id.indexOf('WhirlingAssaultPlayer');
  check(whirling>=0,'旋风击标识');
- const skills=await columns('ActiveSkills','Id DisplayedName Description ActiveSkillTypes',true);
+ const skills=await columns('ActiveSkills','Id DisplayedName Description ActiveSkillTypes WeaponRequirements',true);
  const description=await descriptions(dir);
  const effects=await columns('GrantedEffects','Id StatSet AdditionalStatSets ActiveSkill IsSupport AllowedActiveSkillTypes ExcludedActiveSkillTypes');
  const quality=await columns('GrantedEffectQualityStats','GrantedEffect Stats StatsValuesPermille ApplyToStatSets AltStats AltStatValuesPermille AltApplyToStatSets');
@@ -253,6 +301,7 @@ async function run(){
  const tables={description,effects,quality,sets,stats,skills,nodes,levels,timing,columns};
  await verifyCompanion(tables);
  await verifyCombat(tables);
+ await verifyWeapon(tables);
  const i=skills.Id.indexOf('enduring_legacy_reservation');
  check(skills.DisplayedName[i]==='不灭传承'&&skills.Description[i].includes('无需放置旗帜'),'不灭传承说明');
  const table=new Map();
@@ -291,6 +340,7 @@ async function run(){
  }
  console.log('离线核对通过 · 剧情奖励及选项 34 个，1–40 级不灭传承、三面战旗、三种净化、旋风击倍率和侍从基础属性。另核对侍从等级、品质、镶嵌属性、力量继承和 8 秒条件。仅验证静态参数。')
  console.log('旋风击与风雷钟 · 已核对各级落地和震波倍率、连击失效、钟数与耐久、冷却、品质、三颗辅助及圣焰羁绊。未验证实际命中次数。')
+ console.log('侍从节杖 · 已核对武器限制、攻击与近战标签和同组等级词缀。未验证侍从获得技能等级加成或等级压缩规则。')
 }
 run().catch(e=>{
  const hint=e.code==='ERR_MODULE_NOT_FOUND'?'缺少工具依赖':e.message?.startsWith('schema release')?'schema 摘要不符':e.label||'请核对路径、schema 版本与客户端表结构';

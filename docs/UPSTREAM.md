@@ -143,3 +143,9 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 使用既有 [国服离线校验](../tools/verify-client/README.md) 对照客户端 1.0 静态表，复核 [普通品质与额外品质](https://poe2db.tw/us/Version_1.0.0)、[奇术深造](https://poe2db.tw/cn/Advanced_Thaumaturgy)、[风雷钟](https://poe2db.tw/cn/Tempest_Bell)、[连击](https://poe2db.tw/us/Combo)、[圣焰羁绊](https://poe2db.tw/us/Holyflame_Link) 和 [侍从属性变更](https://poe2db.tw/us/Version_1.0.1)。网页用于交叉核对，插件与客户端文件不随手记发布。未获得服务器结算代码。
 
 `bell-replay.cjs` 只补足按事件顺序处理连击、冷却、并存与命中判定，沿用 `dps.js` 汇总已有最终均伤。`squire-combat.cjs` 将技能和条件比较提供给网页及 MCP。未知的耐久扣除方式保留两个分支。运行 `node --test test/bell-data.test.cjs test/bell-replay.test.cjs test/pob-levels.test.cjs` 可复核静态值、合成事件、模型输入裁剪与实际引擎的等级要求。未模拟寻路和服务器帧，不将实验记录当作自动采集数据。
+
+## 侍从换杖与交易快照 · alpha.14
+
+复用 [PoB2 0.26.0 的 CalcOffence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/CalcOffence.lua) 和 [CalcSetup](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/3d6df1a6600976d50131baa5698e606f31e51db5/src/Modules/CalcSetup.lua) 的分类与额外伤害处理思路。通过[本机静态核验](../tools/verify-client/README.md)补充国服 1.0 侍从等级、武器限制和技能词缀分组。固定版引擎未能从 WeGame 档案还原侍从的独立装备和攻击行为。手记沿用原有攻击指数、等级表与战斗回放，补充节杖面板与已知点伤对照。未复制客户端资源或服务器代码。
+
+沿用 [Exiled Exchange 2 dc2a099b](https://github.com/Kvan7/Exiled-Exchange-2/tree/dc2a099b925dd3812540d1cf4188a3da0a8f68ea) 的查询适配与 [国服词缀目录](https://poe.game.qq.com/api/trade2/data/stats)，复用本项目的武器面板解析、国服扩展和挂单指纹校验。新增节杖类别、国服词缀来源与孔位核对，保留已鉴定物品的分项和武器暴击率。旧扩展缺字段时保留未知。`node tools/sync-trade-fields.cjs --check` 检查映射，`node --test` 覆盖剪贴文本、合成挂单、预算和试穿。国服实查与模拟测试分列在[验收记录](../ROADMAP.md#v15-验收清单)。许可与上游署名沿用上述固定版本的记录。

@@ -9,17 +9,23 @@
  const fmt=values=>(Array.isArray(values)?values:[]).map(x=>[x.name,(x.values||[]).map(v=>v[0]).join(', ')].join(' ')).join(' · ');
  // EE2 TradePropType and FetchResultExtended. Do not copy extended.mods,
  // hashes or the raw item into a message to the journal.
- const fields={9:'physical',10:'elemental',11:'chaos',13:'speed'};
+ const fields={9:'physical',10:'elemental',11:'chaos',12:'crit',13:'speed'};
+ const colours={4:'fire',5:'cold',6:'lightning'};
  function metrics(item){
-  const lines={};
+  const lines={},elementTypes=[];
   for(const p of item.properties||[]){
    if(!Object.hasOwn(fields,p.type))continue;
    const key=fields[p.type];
    (lines[key]??=[]).push(...(p.values||[]).map(x=>String(x?.[0]??'').slice(0,80)))
+   if(key==='elemental')for(const x of p.values||[])elementTypes.push(Object.hasOwn(colours,x?.[1])?colours[x[1]]:null)
   }
   const listed={};
   for(const k of ['dps','pdps','edps'])if(Number.isFinite(item.extended?.[k]))listed[k]=item.extended[k];
-  return Object.keys(lines).length||Object.keys(listed).length?{lines,listed}:undefined
+  if(!Object.keys(lines).length&&!Object.keys(listed).length)return;
+  const weapon={lines,listed};
+  if(elementTypes.length)weapon.elementTypes=elementTypes;
+  if(Array.isArray(item.sockets))weapon.sockets=item.sockets.length;
+  return weapon
  }
  async function project(item){
   const parts=['enchantMods','runeMods','implicitMods','fracturedMods','explicitMods','craftedMods','desecratedMods','mutatedMods'].map(key=>Array.isArray(item[key])?item[key]:[]);
@@ -28,6 +34,17 @@
   const quality=(item.properties||[]).find(p=>p.type===6);
   const q=quality?String(quality.values?.[0]?.[0]).match(/^\+?(\d+)%$/)?.[1]:'0';
   const rarity=item.frameType??({Normal:0,Magic:1,Rare:2,Unique:3,普通:0,魔法:1,稀有:2,传奇:3})[item.rarity];
+  // Some weapons are not eligible for PoB translation. Keep their modifier
+  // sources separate without making them eligible or exporting the raw item.
+  if(data.weapon){
+   data.weapon.counts=parts.map(a=>a.length);
+   if(Number.isInteger(rarity))data.weapon.rarity=rarity;
+   if(Number.isInteger(item.ilvl))data.weapon.ilvl=item.ilvl;
+   if(item.identified===false)data.weapon.unidentified=true;
+   if(item.corrupted||item.doubleCorrupted)data.weapon.corrupted=true;
+   if(item.mirrored||item.duplicated)data.weapon.mirrored=true;
+   if(item.sanctified)data.weapon.sanctified=true
+  }
   if(q&&Number.isInteger(rarity)&&Number.isInteger(item.ilvl)&&item.identified!==false&&!item.grantedSkills?.length&&!item.doubleCorrupted&&!item.sanctified)
    data.material={counts:parts.map(a=>a.length),quality:Number(q),ilvl:item.ilvl,rarity,corrupted:!!item.corrupted};
   const bytes=new TextEncoder().encode(JSON.stringify([data,item.corrupted,item.doubleCorrupted,item.identified,item.ilvl,item.sockets,item.socketedItems?.map(x=>x.baseType)]));

@@ -1,6 +1,6 @@
 'use strict';
 
-// Same-weapon contrasts only. Summon Squire is not a supported PoB2 DPS source.
+// All contrasts share one reference. Summon Squire is not a supported PoB2 DPS source.
 const damage=require('./dps.js');
 const modKeys=['minionDamage','minionSpeed','minionCrit','minionCritDamage',
  'allyDamage','allySpeed','allyCrit','allyCritDamage','allyFlat'];
@@ -19,7 +19,7 @@ const forms=new Map([
 ]);
 // A line must match in full. In particular, neither player attack rolls nor
 // modifiers conditional on hitting recently qualify as always-on minion damage.
-function modsFromLines(lines){
+function modsFromLines(lines,typed){
  const mods=Object.fromEntries(modKeys.map(k=>[k,0]));
  mods.ignored=[];
  if(!Array.isArray(lines))return {...mods,ignored:['请按行提供国服装备词缀。']};
@@ -31,7 +31,12 @@ function modsFromLines(lines){
    const key=m&&forms.get(m[1]);
    if(key){mods[key]+=Number(m[3])*(m[2]==='提高'?1:-1);continue}
    const flat=/^在场的友军附加(\d{1,5})(?:-|–|至)(\d{1,5})攻击(?:物理|闪电|冰霜|火焰|混沌)伤害$/.exec(t);
-   if(flat&&+flat[2]>=+flat[1]){mods.allyFlat+=(+flat[1]+ +flat[2])/2;continue}
+   if(flat&&+flat[2]>=+flat[1]){
+    const value=(+flat[1]+ +flat[2])/2;
+    mods.allyFlat+=value;
+    if(typed&&/攻击(?:火焰|冰霜|闪电)伤害$/.test(t))typed.elemental=(typed.elemental||0)+value;
+    continue
+   }
    if(/召唤生物|友军|光环|在场范围|伙伴/.test(t)&&/攻击|伤害|速度|暴击|等级|命中|范围|幅度/.test(t)){
     mods.ignored.push(raw.trim().slice(0,160))
    }
@@ -56,10 +61,10 @@ function terms(raw,keys){
 }
 const unavailable=reason=>({ok:false,dps:null,inside:null,outside:null,presenceOnly:null,bannerOnly:null,limits:[reason]});
 
-function compareSquireOutput(request){
+function compareSquireOutput(request,replacement){
  if(!record(request))return unavailable('需要同一把侍从节杖及换装前后词缀。');
  const {weapon:w,maligaro,before,after,recentSkills=0,gloveCrit=20}=request;
- if(!record(w)||!valid(w.dps,0.01,1e6)||!valid(w.aps,0.01,100)||!valid(w.crit,0,100))
+ if([w,replacement===undefined?w:replacement].some(x=>!record(x)||!valid(x.dps,0.01,1e6)||!valid(x.aps,0.01,100)||!valid(x.crit,0,100)))
   return unavailable('请先确认侍从节杖当前镶嵌下的武器面板总秒伤、每秒攻击次数和暴击率。');
  if(maligaro!==true)return unavailable('尚未确认侍从使用固定 250% 暴击伤害加成的马雷格罗的玫红手套。仅展示词缀。');
  if(!valid(gloveCrit,20,30))return unavailable('手套暴击率提高值超出普通版 20% 至 30% 的范围，需单独核对。');
@@ -69,7 +74,7 @@ function compareSquireOutput(request){
  const base=terms(request.base===undefined?{}:request.base,['damage','speed','crit','flat']);
  if(!a||!b||!base)return unavailable('请核对换装前后词缀和共用增幅。数值需为有限数字。');
  const limits=[
-  '同一侍从节杖、同等级旋风击和相同辅助下的攻击指数。只对比已识别词缀，未计算总 DPS。',
+  replacement?'仅替换侍从节杖，固定旋风击等级与辅助。':'同一侍从节杖、同等级旋风击和相同辅助下的攻击指数。只对比已识别词缀，未计算总 DPS。',
   '假设命中率 100%，各类点伤同权。未计敌人减伤、属性转伤、技能等级变化、风雷钟额外命中及实战覆盖率。',
   '手套固定暴击伤害加成 250%，暴击总倍率 3.5，额外暴击伤害加成不叠加。'
  ];
@@ -78,10 +83,8 @@ function compareSquireOutput(request){
   limits.push('未提供的共用天赋、属性和其他装备加成按零隔离，实际增幅和排名可能变化。');
  if(request.recentSkills===undefined)limits.push('未确认过去 8 秒侍从实际使用的不同技能数，暂不计该项总增。');
  if(before.ignored?.length||after.ignored?.length)limits.push('部分条件或未支持词缀已排除，请查看 ignored 清单。');
- const weaponHit=w.dps/w.aps;
  // PoB2 v0.26.0 WhirlingAssaultPlayer has +1.50s attack time. This gives
  // uses per second in isolation, never hits per second for this multi-hit skill.
- const attackTime=1/w.aps+1.5;
  if(request.flags){
   if(!Array.isArray(request.flags)||request.flags.length!==2||![0,1].every(i=>{
    const f=request.flags[i];
@@ -89,14 +92,15 @@ function compareSquireOutput(request){
   }))return unavailable('请核对换装前后的战旗攻击加成。无战旗时使用空词缀。');
   limits.push('在场档同时计入权杖和已配置的常驻战旗，离场档两者都不计。两个范围可能不同，另列只受在场加成和只受战旗加成的情况。')
  }
- function value(mods,presence,recent,flag={}){
+ function value(mods,presence,recent,flag={},staff=w){
+  const weaponHit=staff.dps/staff.aps,attackTime=1/staff.aps+1.5;
   const extra=k=>presence?mods[k]:0;
   const flat=base.flat+extra('allyFlat');
   const inc=base.damage+mods.minionDamage+extra('allyDamage');
   const speed=base.speed+5+mods.minionSpeed+extra('allySpeed')+(flag.attackSpeed||0);
   const crit=base.crit+gloveCrit+mods.minionCrit+extra('allyCrit');
   if(speed<=-100||inc<=-100)return null;
-  const critChance=Math.max(0,Math.min(100,Math.round(w.crit*(100+crit))/100));
+  const critChance=Math.max(0,Math.min(100,Math.round(staff.crit*(100+crit))/100));
   const aps=(1+speed/100)/attackTime;
   const expected=(weaponHit+flat)*(1+inc/100)*(1+2.5*critChance/100)*(1+0.2*recent)*(1+(flag.attackDamageMore||0)/100);
   return {raw:expected*aps,critChance,aps:round(aps),flat,damageInc:inc,speedInc:speed,critInc:crit}
@@ -105,7 +109,7 @@ function compareSquireOutput(request){
  if(!reference)return unavailable('请核对基础攻速和伤害提高值。');
  function scene(presence,banner){
   const flags=banner?request.flags:undefined;
-  const old=value(a,presence,recentSkills,flags?.[0]),next=value(b,presence,recentSkills,flags?.[1]);
+  const old=value(a,presence,recentSkills,flags?.[0]),next=value(b,presence,recentSkills,flags?.[1],replacement);
   if(!old||!next)return null;
   const show=({raw,...stats})=>({...stats,index:round(100*raw/reference.raw)});
   const change=damage.compare({total:old.raw,peak:old.raw},{total:next.raw,peak:next.raw});

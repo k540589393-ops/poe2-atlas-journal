@@ -4,11 +4,11 @@ const {interval,replay}=require('./bell-replay.cjs');
 const round=v=>Math.round(v*1e6)/1e6;
 function check(ok,msg){if(!ok)throw Object.assign(Error(msg),{publicMessage:msg})}
 function link(p,params){
- const choices=p.skills.filter(g=>g.name==='圣焰羁绊'&&g.enabled!==false);
+ const choices=p.skills.filter(g=>g.name==='圣焰羁绊'&&g.enabled!==false&&
+  (!g.grantedBy||p.gear.some(it=>it.slot===g.grantedBy&&it.grants?.includes(g.name))));
  const g=choices.length===1?choices[0]:null;
  const grant=g?.grantedBy;
- const worn=!grant||p.gear.some(it=>it.slot===grant&&it.grants?.includes(g.name));
- if(!worn||!g||!Number.isSafeInteger(p.life)||p.life<=0)return null;
+ if(!g||!Number.isSafeInteger(p.life)||p.life<=0)return null;
  const lv=String(g.level).match(/^(\d+)(?:\s*[(（](?:最高等级|Max Level)[)）])?$/);
  const rule=lv&&data.holyflameData(+lv[1],g.quality??0);
  if(!rule)return null;

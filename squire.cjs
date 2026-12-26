@@ -9,6 +9,7 @@ const {requirements}=require('./transition-core.js');
 const sim=require('./simulation.cjs');
 const {squireAttributes}=require('./squire-attributes.cjs');
 const combat=require('./squire-combat.cjs');
+const staffLab=require('./staff-lab.cjs');
 const guide='https://docs.qq.com/doc/DWlVoeVNLa09UcFln';
 const elements=['fire','ice','light'],rings=['Ring','Ring2'];
 const expected=['旋风击','风雷钟','元素军械 II','沃拉娜的围城','狂噬 II'];
@@ -61,6 +62,8 @@ function staticCaps(p,set,jewels){
 }
 function setup(p,input={}){
  const s=strategy(p,input.strategy),x=input.squire||{},environment=sim.options(x.environment);
+ const staff=staffLab.prepare(input,s);
+ check(!staff?.current||x.weapon==null,'已有节杖原文，请清空旧的三项手填面板，避免重复。');
  check(x.quality==null||Number.isInteger(x.quality)&&x.quality>=0&&x.quality<=100,'请核对召唤侍从本身的普通品质。');
  const staffs=p.gear.filter(g=>/^Weapon2?$/.test(g.slot)&&/权杖|短杖/.test(g.kind||g.base));
  const set=['1','2'].includes(s.weaponSet)?s.weaponSet:staffs.length===1?(staffs[0].slot==='Weapon'?'1':'2'):'auto';
@@ -125,18 +128,20 @@ function setup(p,input={}){
  const grants=p.skills.filter(g=>g.grantedBy&&p.gear.some(it=>it.slot===g.grantedBy&&it.grants?.includes(g.name))).map(g=>g.name);
  if(grants.length)notes.push('装备自带技能另列 '+grants.join('、')+'。未据宝石需求判定已开启，换装备前复核来源。');
  return {set,owner,copy:copy||null,locked:[...locked],s:{...s,weaponSet:set},rates,weaponFound:!!chosen,skills,flags,grants,notes,leader,gemFan:tree.gemEnthusiast,basis,tree,baseMax,
-  companion:squireAttributes(p,tree,p,x.quality),combat:combat.combat(p,skills,environment,x.combat),
+  companion:squireAttributes(p,tree,p,x.quality),combat:combat.combat({...p,gear:basis.sources},skills,environment,x.combat),
   calibration,
   resist:{raw,map:x.disableFlags?null:map,neutral,projected,baseline,caps,source,permanent,extraMax,confirmed:baseline===map&&!fromShare,capConfirmed:!!explicitCaps&&!x.disableFlags,chaos:p.res[3]},
-  environment,parameters:{weapon:x.weapon,maligaro:x.maligaro,gloveCrit:x.gloveCrit,recentSkills:environment.recent}}
+  staff,environment,parameters:{weapon:staff?.current?staffLab.panel(staff.current):x.weapon,maligaro:x.maligaro,gloveCrit:x.gloveCrit,recentSkills:environment.recent}}
 }
-function totals(p,c,items=[],cache){
+function totals(p,c,items=[],cache,typed){
  const total=modsFromLines([]);
  for(const slot of ['Helm','BodyArmour','Boots','Gloves','Amulet','Belt',...rings,c.owner,c.set==='2'?'Offhand2':c.set==='1'?'Offhand':'']){
   if(!slot||slot===c.copy)continue;
   const g=items.find(i=>i.slot===slot)||p.gear.find(i=>i.slot===slot);
   if(!g)continue;
-  const part=cache?.get(g.mods)||modsFromLines(g.mods);
+  const split={};
+  const part=cache?.get(g.mods)||modsFromLines(g.mods,split);
+  if(typed)typed.elemental+=(split.elemental||0)*copies(p,slot);
   cache?.set(g.mods,part);
   for(let n=0;n<copies(p,slot);n++)for(const key in total){
    if(key==='ignored')total.ignored.push(...part.ignored);
@@ -146,11 +151,15 @@ function totals(p,c,items=[],cache){
  return total
 }
 const offenseKeys=['minionDamage','minionSpeed','minionCrit','allyDamage','allySpeed','allyCrit','allyFlat'];
+const combine=(terms,tree)=>Object.fromEntries(Object.entries(terms).map(([k,v])=>[k,k==='ignored'?[...v,...(tree.mods?.ignored||[])]:v+(tree.mods?.[k]||0)]));
+const banner=x=>x.resist.permanent&&x.tree.banner?.allies?x.tree.banner.effects:{};
+function staffReview(p,c,feed){
+ const typed={elemental:0},mods=combine(totals(p,c,[],null,typed),c.tree);
+ return staffLab.study(c,{mods,elementalFlat:typed.elemental,banner:banner(c)},feed)
+}
 function compare(p,c,items,next=c,cache){
  const before=cache?.before||totals(p,c),after=totals(p,c,items,cache?.lines);
  const delta=Object.fromEntries(offenseKeys.map(k=>[k,after[k]-before[k]]));
- const combine=(terms,tree)=>Object.fromEntries(Object.entries(terms).map(([k,v])=>[k,k==='ignored'?v:v+(tree.mods?.[k]||0)]));
- const banner=x=>x.resist.permanent&&x.tree.banner?.allies?x.tree.banner.effects:{};
  const estimate=compareSquireOutput({...c.parameters,before:combine(before,c.tree),after:combine(after,next.tree),flags:[banner(c),banner(next)]});
  const mixed=Object.values(delta).some(v=>v<0)&&Object.values(delta).some(v=>v>0);
  const weaker=Object.values(delta).some(v=>v<0)&&!mixed;
@@ -212,7 +221,8 @@ function facts(p,c){
   武器组:c.set,权杖已见:c.weaponFound,映射戒槽:c.copy,异界抗性:balance(c.resist),领袖英姿:c.leader,宝石爱好者:c.gemFan,
   侍从连接:c.skills,不灭传承:c.flags,装备提供:c.grants,装备输出词缀合计:terms,核对:c.notes,
   天赋与涂油:c.tree,珠宝:c.basis.jewels,精魂基础值:c.basis.spirit,来源核对:c.basis.ledger,已识别辅助颜色:c.basis.counts,固定属性净变化增幅百分比:c.rates,
-  限制:'已计映射。召唤暴击率提高不是最终暴击率。友军抗性不算本体。未读到侍从独立装备，禁止用本体或节杖面板冒充实战总 DPS。'}
+  ...(c.staff?{节杖对照:staffLab.summary(staffReview(p,c))}:{}),
+  限制:'已计映射。召唤暴击率提高不是最终暴击率。友军抗性不算本体。侍从独立装备只以另行提供的资料为准，禁止用本体或节杖面板冒充实战总 DPS。'}
 }
 function searches(p,c,limits,options={}){
  const r=rules(p,()=>({strategy:c.s})),locked=new Set(c.locked);
@@ -222,16 +232,25 @@ function searches(p,c,limits,options={}){
   .filter(g=>slots.includes(g.slot)&&!locked.has(g.slot))
   .reduce((n,g)=>n+r.itemValues(g)[k]*copies(p,g.slot),0)));
  const spiritMin=Number(p.gear.find(g=>g.slot===c.owner)?.props?.match(/精魂\s*[:：]?\s*(\d+)/)?.[1]||100);
- return squireMarket({league:options.league||p.league,level:p.level,weaponSet:c.set,locked:[...locked],copySlot:c.copy||'',gaps,limits,spiritMin})
+ const query=budget=>squireMarket({league:options.league||p.league,level:p.level,weaponSet:c.set,locked:[...locked],copySlot:c.copy||'',gaps,limits:budget,spiritMin,squire:c.staff?.panel});
+ const result=query(limits);
+ if(!c.staff||locked.has('SquireWeapon'))return result;
+ const separate=Object.fromEntries(Object.entries(limits).map(([k,n])=>[k,Math.min(n,c.staff.budget[k]||0)]));
+ return [...result.filter(r=>r.slot!=='SquireWeapon'),...query(separate).filter(r=>r.slot==='SquireWeapon')]
 }
 function report(p,input={}){
  check(has(p),'当前角色的召唤侍从未连接旋风击。');
- const c=setup(p,input),limits={};
- for(const key of ['divine','chaos','exalted']){
-  const n=input.wallet?.[key]??0;
-  check(Number.isInteger(n)&&n>=0&&n<=99999,'每个币种填 0 到 99999 的整数。');
-  const cap=input.targets?.price;
-  if(c.s.budget!==0&&n)limits[key]=key==='exalted'?Math.min(n,c.s.budget??999,Number.isInteger(cap)&&cap>0?cap:10):n
+ const c=setup(p,input),limits=staffLab.limits(input,c.s,input.wallet);
+ if(input.staffSearch!=null){
+  const {currency,variant,batch}=input.staffSearch;
+  check(Object.hasOwn(limits,currency)&&['primary','fallback'].includes(variant),'请先确认查询币种和非零预算。');
+  const league=input.league||p.league;
+  const spec=searches(p,c,{[currency]:limits[currency]},{slots:['SquireWeapon'],league}).find(x=>x.variant===variant);
+  check(spec&&spec.slot==='SquireWeapon','未能为当前侍从生成节杖查询。');
+  if(batch===undefined)return {spec,league};
+  const feed=require('./staff-offers.cjs').staffOffers(batch,spec);
+  const staff=staffReview(p,c,{...feed,budget:{[currency]:spec.price}});
+  return {spec,league,feed,staff,canRelax:variant==='primary'&&!feed.total}
  }
  const trial=input.trial||[];
  check(Array.isArray(trial)&&trial.length<=4,'最多试穿四个部位。');
@@ -250,6 +269,11 @@ function report(p,input={}){
  const resistance=balance(next.resist,elements.map(k=>net[k]));
  const attrs=attributes(p,net,c);
  const unmet=r.activeRequirements().filter(o=>!used.has(o.slot)).flatMap(o=>Object.keys(attrs).filter(k=>o.req[k]>attrs[k]).map(k=>({item:o.name,key:k,missing:o.req[k]-attrs[k]})));
+ const retained=staffLab.retained(c,p,attrs);
+ if(retained){
+  c.notes.push(retained.message);
+  if(retained.missing)unmet.push({item:'侍从节杖',key:'str',missing:retained.missing})
+ }
  for(const item of trial){
   if(item.slot===c.owner)c.notes.push('试穿权杖只比较所贴词缀，原权杖授予技能与精魂上限未沿用到候选。请另核候选的精魂和技能。');
   if(!item.req)continue;
@@ -266,6 +290,7 @@ function report(p,input={}){
  if(next.tree.sturdyAlly&&trial.length)next.tree={...next.tree,companionStrength:attrs.str};
  const queries=searches(p,c,limits,{includeStaff:input.includeStaff===true,league:input.league}).map(({query,...v})=>v);
  return {guide,set:c.set,copy:c.copy,locked:c.locked,skills:c.skills,flags:c.flags,leader:c.leader,notes:c.notes,gemFan:c.gemFan,queries,basis:c.basis,tree:next.tree,rates:c.rates,
+  ...(c.staff?{staff:staffReview(p,c)}:{}),
   trial:[...used],resistance,risk,calibration:c.calibration,net,attrs,companion,combat:c.combat,unmet,output,simulation,chaosAfter:p.res[3]+net.chaos,spirit:p.spirit}
 }
 module.exports={has,copySlot,copies,setup,totals,compare,balance,report,facts,searches,trialState,attributes,resistanceRisk};

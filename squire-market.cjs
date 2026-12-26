@@ -7,7 +7,7 @@ const {tradeQuery}=require('./market-core.js');
 const ids={
  minionCrit:491450213,minionSpeed:3091578504,minionDamage:1589917703,allyDamage:1798257884,
  presence:101878827,allyCrit:1250712710,allySpeed:1998951374,
- allyPhysical:1574590649,allyLightning:2854751904,attackLevel:3035140377
+ allyPhysical:1574590649,allyLightning:2854751904,attackLevel:3035140377,meleeLevel:9187492
 };
 const coins=['exalted','chaos','divine'];
 const realms=['瓦尔克拉斯征服者','瓦尔克拉斯征服者（专家）','永久','永久（专家）'];
@@ -15,7 +15,7 @@ const elements=['fire','ice','light'];
 const rings=['Ring','Ring2'];
 const count=(filters,min=1)=>({type:'count',value:{min},filters});
 function choices(key,min){
- const types=key==='attackLevel'?['explicit','fractured','crafted']:['explicit','fractured','desecrated'];
+ const types=key==='attackLevel'?['explicit','fractured','crafted']:key==='meleeLevel'?['explicit','fractured','desecrated','enchant']:['explicit','fractured','desecrated'];
  return types.map(type=>({id:type+'.stat_'+ids[key],value:{min}}))
 }
 function equipment(q,values){
@@ -76,12 +76,13 @@ function sceptreQuery(q,backup,spirit){
 function staffQuery(q,backup,squire){
  const pdps=backup?600:690;
  equipment(q,{pdps,aps:backup?1.5:1.6,crit:backup?8:9,rune_sockets:2,...(backup?{}:{edps:110})});
- q.stats=[count(choices('attackLevel',3))];
+ // Ordinary rolls in the same mod family cannot be required together.
+ q.stats=[count([...choices('attackLevel',3),...(backup?choices('meleeLevel',3):[])])];
  for(const k of ['str','dex','int']){
   if(Number.isInteger(squire?.[k])&&squire[k]>=0)q.filters.req_filters.filters[k]={max:squire[k]}
  }
  return {key:'pdps',min:pdps,label:backup?'侍从节杖 · 放宽元素伤':'侍从节杖 · 物理与元素',
-  detail:'所有攻击技能等级 +3，两个非绑定孔，市集物理秒伤 ≥ '+pdps+'。核对侍从自身属性与换符文后的面板，优先闪电点伤。'}
+  detail:(backup?'所有攻击或近战':'所有攻击')+'技能等级 ≥ +3，两个非绑定孔，市集物理秒伤 ≥ '+pdps+'。核对侍从自身属性与换符文后的面板，优先闪电点伤。'}
 }
 
 // 本函数仅生成国服查询。limits 是各币种独立上限，不能将每件均达标解释为整套买得起。

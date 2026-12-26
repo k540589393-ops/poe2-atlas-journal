@@ -29,3 +29,13 @@
 .bellLab h3{margin-top:1.4em}
 .bellLab .bellTrace{max-height:360px}
 .bellLab .bellTrace th{position:sticky;top:0;background:#211c16}
+.staffLab .staffTools,.staffLab .staffHeading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.staffLab .staffHeading{justify-content:space-between;color:#ebd4a6}
+.staffLab .staffTools label{flex:1 1 90px;max-width:200px}
+.staffLab .staffCard{padding:10px 14px;margin:12px 0;border:1px solid #99826350;border-radius:4px;background:#15120f80;min-width:0}
+.staffLab .staffGain{border-left:3px solid #a08560;padding:9px 12px;background:#987d561a;margin:6px 0;color:#e7c996}
+.staffLab .staffCaution{color:#f1b388}
+.staffLab button:disabled{opacity:.55;cursor:default}
+.staffLab textarea{margin-top:6px}
+.staffLab .sqScroll{margin:10px 0}
+.staffLab a{color:#e2bd82}

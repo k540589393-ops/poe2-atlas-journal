@@ -1,0 +1,267 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {report,setup,facts}=require('../squire.cjs');
+const {callTool}=require('../mcp.cjs');
+const {gunzipSync}=require('node:zlib');
+
+// Synthetic knight, clipboard and extension-shaped responses. No profile,
+// credentials, live queries or vendor data are needed for these tests.
+const gear=(slot,name,mods=[],extra={})=>({slot,name,base:name,kind:'',req:'',props:'',mods,runes:[],...extra});
+function group(name,active,supports=[],grantedBy){
+ const linked=[...active,...supports].map(n=>({name:n,level:18,quality:20,support:supports.includes(n),
+  req:active.includes(n)?'等级 70 · 敏捷 65 · 智慧 65':''}));
+ return {name,level:'18',quality:20,count:linked.length,req:'',supports:linked.map(g=>g.name),linked,
+  ...(grantedBy?{grantedBy}:{})}
+}
+function profile(){
+ return {...require('../demo.js')(),role:'Knight',hero:'private-character',share:'private-snapshot',
+  league:'瓦尔克拉斯征服者',level:80,life:1800,spirit:280,str:40,dex:20,int:35,res:[25,40,35,10],
+  talents:{allocated:[4661,9863,52006]},jewels:[],
+  gear:[gear('Weapon','测试权杖',['在场的友军附加 2 - 8 攻击火焰伤害'],{kind:'权杖',props:'精魂 120'}),
+   gear('BodyArmour','溃灭之阵',['+60 精魂'],{grants:['不灭传承']}),
+   gear('Ring','样品戒指',['召唤生物的暴击率提高 20%']),gear('Ring2','卡兰德之触',['映射另一枚戒指'])],
+  skills:[group('召唤侍从',['旋风击','风雷钟'],['沃拉娜的围城','元素军械 II','狂噬 II']),
+   group('不灭传承',['战旗','恐怖战旗','抗争战旗'],[],'BodyArmour')]}
+}
+function clip(roll='所有攻击技能等级 +3',name='本地样本'){
+ return ['物品类别: 节杖','稀有度: 稀有',name,'月光节杖','--------',
+  '物理伤害: 297-506','闪电伤害: 10-262','暴击率: 10.00%','每秒攻击次数: 1.75',
+  '--------','需求: 等级 72, 115 敏捷, 46 智慧','--------','插槽: S S','--------','物品等级: 82',
+  '--------','物理伤害提高 177%','攻击速度提高 25%',roll].join('\n')
+}
+const offer=(changes={})=>({id:'listing0001',fingerprint:'b'.repeat(64),currency:'divine',price:11.875,
+ name:'市集样本',base:'月光节杖',req:'等级 72 · 敏捷 115 · 智慧 46',
+ mods:['物理伤害提高 177%','攻击速度提高 25%','所有[Attack|攻击]技能等级 +3 (explicit)'],
+ weapon:{rarity:2,ilvl:82,sockets:2,counts:[0,0,0,0,3,0,0,0],elementTypes:['lightning'],
+  lines:{physical:['297-506'],elemental:['10-262'],crit:['10.00%'],speed:['1.75']},
+  listed:{dps:940.63,pdps:702.63,edps:238}},...changes});
+const batch=(...items)=>({queryId:'syntheticQuery',total:items.length,inspected:items.length,items});
+const request=()=>({wallet:{divine:25,chaos:31,exalted:50},strategy:{weaponSet:'1',budget:7},targets:{price:9},
+ squire:{neutral:[40,43,37],map:[78,82,77],caps:[77,77,77],maligaro:true,gloveCrit:25,
+  environment:{recent:1,weights:[60,20,10,10]},staff:{current:clip(),panel:{str:30,dex:120,int:70},
+   budget:{divine:12,chaos:45,exalted:30}}}});
+function search(input,currency,variant,data){
+ return report(profile(),{...input,staffSearch:{currency,variant,...(data?{batch:data}:{})}})
+}
+
+test('节杖导入到整套报告 · 主副装备分开，实测不加第二遍旗帜，等级仅作假设',()=>{
+ const p=profile(),input=request();
+ input.squire.staff.candidates=[{text:clip('所有近战技能等级 +5','手动候选'),currency:'divine',price:12}];
+ const save=structuredClone({p,input});
+ const r=report(p,input),a=r.staff.current,b=r.staff.rows[0];
+ assert.deepEqual(r.resistance.total,[78,82,77]);
+ assert.deepEqual(r.calibration,{prediction:[79,82,76],observed:[78,82,77],delta:[-1,0,1]});
+ assert.equal(r.companion.level,79);
+ assert.equal(a.requirements.available.dex,120);assert.equal(a.requirements.wearable,true);
+ assert.equal(a.dps,940.625);assert.equal(a.elemental,136);assert.equal(a.physical,401.5);
+ assert.equal(a.levels.verified,false);
+ assert.deepEqual(a.levels.possibilities,[{skill:'旋风击',base:18,assumed:21,attack:176},
+  {skill:'风雷钟',base:18,assumed:21,impact:440,wave:123}]);
+ assert.equal(b.staff.levels.melee,5);assert.equal(b.needsCheck,true);
+ assert.equal(b.outcome,'equal');assert.equal(b.result.cases[0].weightedPct,0);
+ assert.equal(r.staff.context.allyElemental,5);
+ assert.equal(r.output.before.minionCrit,40);
+ assert.equal(r.output.estimate.dps,null);assert.equal(r.output.estimate.inputs.weapon.dps,940.625);
+ assert.deepEqual({p,input},save)
+});
+
+test('人工报价逐币独立取上限，真实面板、缺失面板和侍从硬等级门槛分开',()=>{
+ const input=request(),p=profile(),s=input.squire.staff;
+ s.candidates=[['divine',12.001],['chaos',31],['exalted',8]].map(([currency,price])=>({currency,price,text:clip()}));
+ const a=report(p,input).staff;
+ assert.deepEqual(a.budget,{divine:12,chaos:31,exalted:7});
+ assert.deepEqual(a.rows.map(x=>x.affordable),[false,true,false]);
+ assert.deepEqual(a.rows.map(x=>x.outcome),['blocked','equal','blocked']);
+ s.panel.dex=114;
+ const b=report(p,input).staff.rows[1];
+ assert.equal(b.outcome,'blocked');assert.equal(b.staff.requirements.short.dex,1);
+ delete s.panel;
+ const c=report(p,input).staff.rows[1];
+ assert.equal(c.staff.requirements.source,'subtotal');assert.equal(c.staff.requirements.wearable,null);
+ assert.equal(c.needsCheck,true);
+ p.level=72;
+ const d=report(p,input).staff.rows[1];
+ assert.equal(d.staff.requirements.short.level,1);assert.equal(d.outcome,'blocked')
+});
+
+test('国服市集形状的合成响应回填后，与同一把节杖的手动面板和 +3 假设一致',()=>{
+ const input=request(),data=batch(offer()),saved=structuredClone(data);
+ const r=search(input,'divine','primary',data);
+ assert.deepEqual(data,saved);assert.equal(r.league,'瓦尔克拉斯征服者');
+ assert.deepEqual(r.feed.rejected,[]);assert.equal(r.canRelax,false);
+ const row=r.staff.rows[0];
+ assert.equal(r.staff.source,'market');assert.equal(row.price,11.875);assert.equal(row.currency,'divine');
+ assert.equal(row.affordable,true);assert.equal(row.staff.requirements.wearable,true);
+ assert.equal(row.staff.dps,r.staff.current.dps);
+ assert.deepEqual(row.staff.levels,r.staff.current.levels);assert.equal(row.outcome,'equal');
+ assert.equal(row.result.cases[0].scenes.length,4);
+ assert.doesNotMatch(JSON.stringify(r.staff),/listing0001|syntheticQuery|b{64}/)
+});
+
+test('放宽查询只放宽指定伤害和等级词缀，仍执行角色、属性、孔位及每币预算',()=>{
+ const input=request();
+ for(const [currency,cap] of [['divine',12],['chaos',31],['exalted',7]]){
+  for(const variant of ['primary','fallback']){
+   const {spec}=search(input,currency,variant);
+   assert.equal(spec.slot,'SquireWeapon');assert.equal(spec.price,cap);
+   const filters=spec.query.filters,req=filters.req_filters.filters;
+   assert.equal(filters.trade_filters.filters.price.option,currency);
+   assert.equal(filters.trade_filters.filters.price.max,cap);
+   assert.equal(filters.equipment_filters.filters.rune_sockets.min,2);
+   assert.deepEqual([req.lvl.max,req.str.max,req.dex.max,req.int.max],[79,30,120,70]);
+   assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(spec.url.split('/').pop(),'base64url'))),spec.query);
+   const ok=offer({currency,price:cap}),different=currency==='chaos'?'divine':'chaos';
+   const samples=[ok,{...ok,price:cap+.001},{...ok,currency:different},{...ok,req:'等级 80'},
+    {...ok,req:'等级 72 · 敏捷 121'},{...ok,weapon:{...ok.weapon,sockets:1}}];
+   const data=batch(...samples.map((v,i)=>({...v,id:'entry00'+i})));
+   const r=search(input,currency,variant,data);
+   assert.equal(r.feed.rejected.length,5);assert.equal(r.staff.rows.length,1);
+   assert.equal(r.staff.rows[0].price,cap);assert.equal(r.staff.budget[currency],cap)
+  }
+ }
+ input.wallet.divine=0;
+ assert.throws(()=>search(input,'divine','fallback'),e=>!!e.publicMessage)
+});
+
+test('空主搜允许再查，已有结果但复核失败不误报空市集，备用允许单条近战等级',()=>{
+ const input=request(),data=batch(offer({mods:['所有近战技能等级 +4'],weapon:{...offer().weapon,counts:[0,0,0,0,1,0,0,0]}}));
+ assert.equal(search(input,'divine','primary',batch()).canRelax,true);
+ assert.equal(search(input,'divine','fallback',batch()).canRelax,false);
+ const primary=search(input,'divine','primary',data);
+ assert.equal(primary.feed.rejected.length,1);assert.equal(primary.canRelax,false);
+ const alt=search(input,'divine','fallback',data);
+ assert.equal(alt.feed.rejected.length,0);assert.equal(alt.staff.rows[0].staff.levels.bonus,4)
+});
+
+test('单独节杖预算不削减本体权杖预算，零预算或锁定不会被备用查询绕过',()=>{
+ const input=request();
+ input.includeStaff=true;
+ input.squire.staff.budget={divine:12,exalted:0,chaos:0};
+ const {queries}=report(profile(),input);
+ const staff=queries.filter(q=>q.slot==='SquireWeapon');
+ assert.equal(staff.length,2);
+ assert.ok(staff.every(q=>q.currency==='divine'&&q.price===12));
+ assert.ok(queries.some(q=>q.slot==='Weapon'&&q.currency==='divine'&&q.price===25));
+ for(const currency of ['chaos','exalted']){
+  assert.throws(()=>search(input,currency,'fallback'),e=>!!e.publicMessage)
+ }
+ input.strategy.locked=['SquireWeapon'];
+ assert.throws(()=>search(input,'divine','fallback'),e=>!!e.publicMessage);
+ assert.equal(report(profile(),input).queries.some(q=>q.slot==='SquireWeapon'),false)
+});
+
+test('放宽查询不接受低于 +3 的两条词缀相加，不以子预算绕过崇高石单件限价',()=>{
+ const input=request();
+ input.strategy.budget=20;
+ input.targets.price=5;
+ const candidate=offer({currency:'exalted',price:5,mods:['所有攻击技能等级 +2','所有近战技能等级 +1'],
+  weapon:{...offer().weapon,counts:[0,0,0,0,2,0,0,0]}});
+ const r=search(input,'exalted','fallback',batch(candidate));
+ assert.equal(r.spec.price,5);assert.equal(r.feed.rejected.length,1);assert.equal(r.staff.rows.length,0);
+ delete input.squire.staff.budget;
+ const fallback=search(input,'divine','fallback');
+ assert.equal(fallback.spec.price,25)
+});
+
+test('AI 摘要只含数值与约束，MCP 合成档案重放结果与本地整套报告相符',()=>{
+ const p=profile(),input=request();
+ input.squire.staff.candidates=[{text:clip('所有攻击技能等级 +3','手动候选'),currency:'divine',price:10}];
+ const a=facts(p,setup(p,input)).节杖对照;
+ assert.equal(a.current.dps,940.625);
+ assert.equal(a.rows[0].staff.levels.bonus,3);
+ assert.equal(a.rows[0].result.cases[0].scenes,undefined);
+ assert.doesNotMatch(JSON.stringify(a),/private-|本地样本|手动候选|月光节杖|物理伤害提高|物品类别|--------|fingerprint|queryId|listing/);
+ const result=callTool('squire_review',{profile:p,...input});
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.staff,report(p,input).staff);
+ assert.doesNotMatch(JSON.stringify(result),/private-|物品类别|--------/);
+ const dual=structuredClone(input);
+ dual.squire.weapon={dps:500,aps:1.6,crit:10};
+ assert.throws(()=>report(p,dual),e=>!!e.publicMessage);
+ assert.ok(callTool('squire_review',{profile:p,...dual}).error)
+});
+
+test('合成反例 · 面板秒伤上升但单击变弱，旋风击增速不足以补回，按两档羁绊和四种站位验算',()=>{
+ const p=profile(),input=request();
+ p.talents.allocated.push(3665,28414);
+ p.skills.push(group('圣焰羁绊',[]));
+ input.squire.staff.candidates=[{text:clip().replace('297-506','266-456').replace('1.75','1.96')}];
+ const {context,rows:[row]}=report(p,input).staff;
+ assert.deepEqual([context.extraCold,context.extraChaos,context.elementalMore,context.allyElemental],[2,4,25,5]);
+ assert.deepEqual(context.link,[79,96]);
+ assert.equal(row.staff.dps,974.12);assert.equal(row.panelGainPct,3.5609);
+ assert.equal(row.outcome,'lower');assert.deepEqual(row.result.cases.map(x=>x.linkPct),[0,100]);
+ for(const branch of row.result.cases){
+  for(const scene of branch.scenes){
+   const flat=(scene.key==='inside'||scene.key==='presenceOnly'?5:0)+87.5*branch.linkPct/100;
+   const mean=phys=>phys*1.065+(136+flat)*1.315;
+   const ratio=mean(361)/mean(401.5)*(1/1.75+1.5)/(1/1.96+1.5);
+   assert.ok(Math.abs(scene.gainPct-100*(ratio-1))<.00006);
+   assert.ok(scene.uses[1]>scene.uses[0]&&scene.gainPct<0)
+  }
+ }
+ input.squire.combat={linkPct:40};
+ const measured=report(p,input).staff.rows[0].result.cases;
+ assert.deepEqual(measured.map(x=>x.linkPct),[40])
+});
+
+test('圣焰羁绊只读取当前穿戴的授予来源，切组可重放，另一组同名技能不冲突',()=>{
+ const p=profile(),input=request();
+ p.gear.push(gear('Weapon2','备用权杖',[],{kind:'权杖',grants:['圣焰羁绊']}));
+ p.skills.push(group('圣焰羁绊',[],[],'Weapon2'));
+ input.squire.combat={linkPct:100};
+ assert.equal(report(p,input).staff.context.link,null);
+ input.strategy.weaponSet='2';assert.deepEqual(report(p,input).staff.context.link,[79,96]);
+ p.gear[0].grants=['圣焰羁绊'];p.skills.push(group('圣焰羁绊',[],[],'Weapon'));
+ assert.equal(report(p,input).combat.holyflame.source,'Weapon2');
+ input.strategy.weaponSet='1';assert.equal(report(p,input).combat.holyflame.source,'Weapon')
+});
+
+test('本体逐件试穿时，顽强的战友只传力量差额，不能令保留的节杖失效',async()=>{
+ const p=profile(),input=request(),s=input.squire.staff;
+ p.talents.allocated.push(8791);p.dex=120;p.int=100;p.str=70;
+ p.gear.push(gear('Belt','腰带',['+20 力量']));
+ s.current=clip().replace('115 敏捷','100 力量, 115 敏捷');s.panel.str=115;
+ const trial=[{slot:'Belt',mods:['+10 生命上限'],currency:'chaos',price:1},
+  {slot:'Ring',mods:[...p.gear[2].mods],currency:'chaos',price:1}];
+ const kits=()=>callTool('compare_kits',{profile:p,...input,items:trial});
+ const run=()=>report(p,{...input,trial});
+ assert.deepEqual(run().unmet,[{item:'侍从节杖',key:'str',missing:5}]);
+ assert.deepEqual((await kits()).summary.rejected,{'保留侍从节杖':1});
+ trial[1].mods.push('+5 力量');
+ assert.deepEqual(run().unmet,[]);assert.equal((await kits()).summary.passed,1);
+ delete s.panel;
+ assert.deepEqual((await kits()).summary.rejected,{'保留侍从节杖':1});
+ s.current=clip();
+ assert.equal((await kits()).summary.passed,1)
+});
+
+test('节杖预览应用总钱包的币种和上限，保存后不放大预算，空行保留候选编号',()=>{
+ const vm=require('node:vm'),fs=require('node:fs');
+ const ui=vm.runInNewContext(fs.readFileSync(require.resolve('../staff-ui.js'),'utf8')+'\nstaffUI',
+  {coinNames:{exalted:'E',divine:'D',chaos:'C'},cleanText:String});
+ const values={staffCap_divine:12,staffCap_chaos:9,divine:5,staffPrice1:10};
+ const el={staffCurrent:{value:clip()},staffCoin1:{value:'divine'}};
+ for(let i=0;i<3;i++){
+  el['staffItem'+i]={value:i===1?clip():''};el['staffCoin'+i]={value:'divine'}
+ }
+ const config=()=>JSON.parse(JSON.stringify(ui.config(el,k=>values[k])));
+ const input=request();delete input.wallet;
+ input.squire.staff=config();
+ assert.deepEqual(input.squire.staff.budget,{divine:5,chaos:0});
+ const d=report(profile(),input).staff;
+ assert.match(ui.view(d,[2]),/候选 2/);assert.equal(d.rows[0].outcome,'blocked');
+ assert.equal(facts(profile(),setup(profile(),input)).节杖对照.rows[0].affordable,false);
+ delete values.divine;assert.deepEqual(config().budget,{divine:12,chaos:9})
+});
+
+test('市集旧快照缺孔和稀有度、特殊物品状态在 AI 摘要仍需人工确认',()=>{
+ const p=profile(),input=request(),o=offer();
+ delete o.weapon.sockets;delete o.weapon.rarity;o.weapon.corrupted=true;
+ const d=search(input,'divine','primary',batch(o));
+ assert.equal(d.staff.rows[0].needsCheck,true);
+ input.squire.staff.candidates=[{text:d.feed.offers[0].text,price:10,currency:'divine'}];
+ const row=facts(p,setup(p,input)).节杖对照.rows[0];
+ assert.equal(row.needsCheck,true);
+ assert.deepEqual(row.staff.risks.slice().sort(),['corrupted','unknownRarity','unknownSockets'])
+});

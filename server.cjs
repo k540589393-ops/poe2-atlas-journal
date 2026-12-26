@@ -80,6 +80,7 @@ const aiConfig=require('./ai-settings.cjs');
 const files=new Set(['/witch-ui.js','/pob-ui.js','/trade-live.js','/passive-tree.js','/passive-core.js','/transition-core.js','/build-kit.js','/build-ui.js','/talents-ui.js','/build.css','/trade-export/weapon-panel.js','/market-core.js','/market-ui.js','/dps.js','/guide-import.js','/market-ui.css','/dps.css','/guide-import.css','/poe2db.js','/db-ui.js','/db-ui.css','/api-url.js','/ai-settings.js','/ai-settings.css','/','/index.html','/live.js','/rules.js','/demo.js','/assets/atlas.svg','/app.js','/site.css']);
 files.add('/squire-ui.js');
 files.add('/squire-combat-ui.js');
+files.add('/staff-ui.js');
 files.add('/squire.css');
 files.add('/campaign.js');
 const mime={'.svg':'image/svg+xml','.css':'text/css','.js':'text/javascript','.html':'text/html','.jpg':'image/jpeg','.png':'image/png'};
@@ -218,7 +219,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-journal']!=='1'||req.headers['content-type']?.split(';')[0]!=='application/json')return reject(403);
   const card=profiles.get(knight[1]);if(!card)return reject(404);
   try{
-   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>32000)return reject(413)}
+   let body='';req.setEncoding('utf8');for await(const chunk of req){body+=chunk;if(body.length>192000)return reject(413)}
    const input=JSON.parse(body);
    if(card.failed||!card.archive.profile||input.hash!==card.archive.hash)return json({error:'角色已变化或尚未同步，请先更新。'});
    return json(require('./squire.cjs').report(card.archive.profile,input))
