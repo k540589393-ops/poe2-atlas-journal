@@ -171,7 +171,8 @@ function audit(request,response,read,profile,quests){
  const disabled=readSwitches(request,read.list);
  const tree=quests?validateTree(request.xml,read.xml,request.equipment):null;
  grants(request,result,tree);
- const audit={inputGroup,engineGroup:scene.group,quests,tree,disabled,verifiedGrants:null,scenario:null};
+ const attributes=require('./pob-actors.cjs').attributeAudit(result,read.list,quests?profile:null);
+ const audit={inputGroup,engineGroup:scene.group,quests,tree,attributes,disabled,verifiedGrants:null,scenario:null};
  if(uncertain(request,profile)){
   audit.verifiedGrants=bannerProof(request.xml,read);
   const both=[result.before,result.after];
@@ -194,7 +195,7 @@ function bannerRequest(request,base){
 function compareBanner(base,trial){
  const a=base.audit28,b=trial.audit28,keys=['FireResist','ColdResist','LightningResist'];
  check(a?.scenario&&b?.verifiedGrants&&a.inputGroup===b.inputGroup&&a.engineGroup===b.engineGroup&&
-   isDeepStrictEqual(a.scenario,b.scenario)&&isDeepStrictEqual(a.disabled,b.disabled)&&isDeepStrictEqual(a.quests,b.quests)&&isDeepStrictEqual(a.tree,b.tree),
+   isDeepStrictEqual(a.scenario,b.scenario)&&isDeepStrictEqual(a.disabled,b.disabled)&&isDeepStrictEqual(a.quests,b.quests)&&isDeepStrictEqual(a.tree,b.tree)&&isDeepStrictEqual(a.attributes,b.attributes),
    '两个战旗情景的装备、技能或保留不同，已停止比较。');
  function resist(x){
   const total=keys.map(k=>x.pools[k]),effective=keys.map(k=>x.sheet[k]);
@@ -216,6 +217,7 @@ function compareBanner(base,trial){
 }
 function annotate(result,audit){
  const notes=['新版按 1.0 任务天赋结算。'];
+ if(audit.attributes?.hasPair)notes.push(audit.attributes.scope);
  if(audit.disabled.length)notes.push('两种配置都假设关闭了'+audit.disabled.join('、')+'。');
  if(audit.tree?.oilLines)notes.push(audit.tree.unconfirmed?'部分涂油只回读到文本，未能确认授予节点。':'引擎已分配对应涂油节点，具体收益仍受机制覆盖限制。');
  if(audit.quests)notes.push(audit.quests.summary);
@@ -232,7 +234,7 @@ function annotate(result,audit){
 function summary(result){
  const a=result.audit28;
  if(!a)return;
- return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
+ return {引擎组:a.engineGroup,任务:a.quests?.summary,天赋回读:a.tree,本体属性:a.attributes,模拟关闭:a.disabled,胸甲与战旗连接已核对:a.verifiedGrants,
   开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
 }
 module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};

@@ -3,7 +3,8 @@ const coinNames={exalted:'崇高石',chaos:'混沌石',divine:'神圣石'};
 const coinUnits={exalted:'E',chaos:'C',divine:'D'};
 const coinText=obj=>Object.entries(obj).filter(([,n])=>n>0).map(([k,n])=>n+' '+coinNames[k]).join(' ＋ ');
 let liveState={busy:false,status:'',wallet:null,count:2,request:'',relax:true,evidence:true,result:'',key:''};
-const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,typeof squireUI!=='undefined'?squireUI.input():null,pointCounts(),saved.interview,saved.dialog,guideInput(),dpsAdvice()]);
+const livePobKey=()=>liveState.evidence&&typeof currentPobKey==='function'?currentPobKey():undefined;
+const liveKey=()=>JSON.stringify([identity,hash,league(),aiSettingsRevision(),saved.strategy,saved.price,typeof squireUI!=='undefined'?squireUI.input():null,pointCounts(),saved.interview,saved.dialog,guideInput(),dpsAdvice(),livePobKey()]);
 function livePanel(){
  const f=liveState,valid=f.key===liveKey(),policy=marketPolicy();
  const {kept,allowed,group}=marketCore.liveGear(P,{vocation,marketGear,protect,itemValues},saved.strategy?.locked||[]);
@@ -19,9 +20,9 @@ function livePanel(){
  <label>同时更换<select name="quantity"><option value="2">两件</option><option value="3" ${f.count===3?'selected':''}>三件</option></select></label>
  ${Object.keys(coinNames).map(k=>`<label>${coinNames[k]} · ${coinUnits[k]}<input name="${k}" type="number" step="1" min="0" max="99999" placeholder="不查" value="${f.wallet?.[k]??(k==='exalted'?policy.budget??saved.price??10:'')}"></label>`).join('')}</div>
  <label>换装目标<input name="request" maxlength="120" placeholder="例如 保留两枚输出戒指，优先补电抗和智慧，鞋子至少 25 移速" value="${cleanText(f.request)}"></label>
- <label class="liveOption"><input type="checkbox" name="relax" ${f.relax?'checked':''}>允许自动重查一次。零匹配时降低起搜值。市集物理秒伤达标但当前面板整批不足时，提高市集筛选值再找，保留面板下限。预算、类别和等级不变。</label>
+ <label class="liveOption"><input type="checkbox" name="relax" ${f.relax?'checked':''}>允许自动补查一次。没有合格单件或整套都不达标时调整筛选，保留锁定件、分币种预算、类别、等级和穿戴要求。市集物理秒伤虚高时按当前面板复核。</label>
  <label class="liveOption"><input type="checkbox" name="recover" ${f.recover?'checked':''}>首次复核时若每套都有挂单失效，自动补查受影响部位并让 AI 重新组装一次，最多增加 1 次 API 调用。手动刷新库存仍只查价。</label>
- <label class="liveOption"><input type="checkbox" name="evidence" ${f.evidence?'checked':''}>向所选模型提供已导入的攻略正文、近期问答与有效 DPS 试算（如有）。</label>
+ <label class="liveOption"><input type="checkbox" name="evidence" ${f.evidence?'checked':''}>向所选模型提供攻略、近期问答、DPS 试算和已附加的 PoB2 改前属性需求摘要。联查会保留同武器组的本体主动和辅助宝石需求，自动选组时仅核对试算组。</label>
  <small>${weaponHint}崇高石另受单件 ${saved.price||10} E${policy.budget!=null?'、总额 '+policy.budget+' E':''} 限制。${kept.length?'本轮保护 '+kept.map(g=>slots[g.slot]).join('、')+'。':''}</small>
  <div class="liveFooter"><button class="gold" ${!online||policy.budget===0?'disabled':''}>${f.busy?'正在联查…':'查询在售并让 AI 组装'}</button><small>常规联查最多调用两次所选 AI API，发送脱敏构筑、目标与候选属性和原价。只读查询，不购买。</small></div>
  </fieldset></form>
@@ -171,7 +172,6 @@ function initLivePanel(){
   f.wallet=Object.fromEntries(Object.keys(coinNames).map(k=>[k,data[k]||'']))
  }
  function clearQuotes(){
-  if(linkedPob?.quoted)linkedPob=null;
   f.verified=null;f.confirmed=[];f.stock=null;f.result=''
  }
  form.oninput=()=>{read();clearQuotes();f.key='';f.status='';$('#liveStatus').textContent='';$('#liveOutput').innerHTML=''};
@@ -284,13 +284,21 @@ function initLivePanel(){
    await officialQuery({id:crypto.randomUUID(),queries:[],league:league()});verify();
    status('1 / 3　AI 正在按角色和预算拆分条件…');
    const info=coachInput();
-   const evidence=f.evidence?{guide:info.guide,dialog:info.dialog,dps:info.dps}:{};
+   const evidence=f.evidence?{guide:info.guide,dialog:info.dialog,dps:info.dps,pobKey:livePobKey()}:{};
    const plan=await livePost({phase:'plan',hash,settingsRevision:aiSettingsRevision(),strategy:info.strategy,squire:info.squire,answers:{...info.answers,备注:[f.request,info.answers?.备注].filter(Boolean).join('。')},points:info.points,targets:info.targets,count:f.count,wallet,league:league(),relax:f.relax,...evidence});
-   verify();status('2 / 3　'+plan.why+'　正在查国服官方市集，共 '+plan.queries.length+' 组筛选。');
+   verify();
+   if(plan.pobNote)f.result='<p>'+cleanText(plan.pobNote)+'</p>';
+   status('2 / 3　'+plan.why+'　正在查国服官方市集，共 '+plan.queries.length+' 组筛选。');
    let result=await chooseBatch(plan,'官方搜索记录',status,verify);
    if(result.retry){
-    status('部分部位未找到合格样本，保留预算与类别，正在补查…');
+    status((result.retry.reason||'部分部位未找到合格样本。')+' 正在补查，原预算和硬性条件不变…');
     result=await chooseBatch(result.retry,'补查记录',status,verify)
+   }
+   // The server replaces the previous quote tickets when it returns items.
+   // The attached baseline was checked before the model and the final choice.
+   if(result.items&&linkedPob?.quoted){
+    if(evidence.pobKey)f.result+='<p>原市集对比的报价凭据已随新结果失效。如需补查，请附加现装试算重新联查。</p>';
+    linkedPob=null;f.key=liveKey()
    }
    if(result.items?.length){
     f.stock={result,realm:plan.league,records:f.result};

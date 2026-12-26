@@ -456,6 +456,31 @@ async function importPobProfile(button){
  }catch{status.textContent='转换请求未完成，请检查本机服务和可选转换器。'}
  finally{button.disabled=false;code.readOnly=false;form.querySelector('.gold').disabled=false}
 }
+function attributeText(a,base,after){
+ if(!a)return [];
+ const keys=['Str','Dex','Int'],labels=['力量','敏捷','智慧'],slots={'Weapon 1':'主手','Weapon 2':'副手','Weapon 1 Swap':'第二组主手','Weapon 2 Swap':'第二组副手','Helmet':'头部','Body Armour':'胸甲','Belt':'腰带','Boots':'鞋子','Gloves':'手套','Ring 1':'左戒','Ring 2':'右戒','Amulet':'项链'};
+ const text=x=>keys.map(k=>x?.[k]??'待核').join(' / ');
+ const src=x=>x?.kind==='item'?slots[x.slot]||x.slot:x?.kind==='supports'?'辅助宝石合计':x?.kind==='gem'?x.name+'（引擎组 '+x.group+'）':'';
+ const result=['本体穿戴与技能需求 · 力量 / 敏捷 / 智慧'];
+ if(a.split){
+  const c=a.companion;
+  result.push('原始合并门槛 '+text(a.before.raw)+'　分开核算 '+text(a.before.owner),
+   '侍从已知敏捷 '+c.known.Dex+'、智慧 '+c.known.Int+'　'+c.linked.map(x=>x.name+' Lv.'+x.level+' 需 '+x.needs.Dex+' 敏 / '+x.needs.Int+' 智').join('，'))
+ }
+ const show=(label,scene,x)=>{
+  const current=scene.sheet;
+  result.push(label+'本体　'+keys.map((k,i)=>{
+   const spare=current[k]-x.owner[k],from=src(x.sources[k]);
+   return labels[i]+' '+current[k]+' / '+x.owner[k]+(from?' · '+from:'')+(spare<0?'（缺 '+(-spare)+'）':'（余 '+spare+'）')
+  }).join('　'));
+  if(x.gems)result.push(label+'本体宝石需求 '+text(x.gems)+'，已排除装备自身的穿戴要求。');
+  if(x.supports)result.push(label+'辅助宝石合计门槛 '+text(x.supports)+'，与其他门槛逐项取高。')
+ };
+ show('改前',base,a.before);
+ if(JSON.stringify(a.before)!==JSON.stringify(a.after)||keys.some(k=>base.sheet[k]!==after.sheet[k]))show('改后',after,a.after);
+ if(a.hasPair)result.push(a.scope);
+ return result
+}
 function levelText(scene){
  const req=scene?.levelRequirements;
  return req?'角色 '+req.character+' 级　宝石需求 '+(req.gem??'待核')+'　装备需求 '+(req.item??'待核'):'等级需求待核'
@@ -549,6 +574,7 @@ async function runPobTrial(event){
    if(a.tree)rows.push('保留原节点 '+a.tree.retained+'　选项 '+a.tree.variants+'　珠宝孔 '+a.tree.sockets+(a.tree.oilLines?'　涂油文本 '+a.tree.oilLines+' 条':''));
    if(a.tree?.granted?.length)rows.push('引擎确认已分配的涂油　'+a.tree.granted.map(x=>(passiveCore.lookup(x.id,P.role)?.name||x.name)+' #'+x.id).join('、'));
    if(a.tree?.unconfirmed)rows.push('还有 '+a.tree.unconfirmed+' 条涂油未确认生效，暂不据此判断收益。');
+   rows.push(...attributeText(a.attributes,base,r.after.map));
    if(a.banner){
     rows.push('战旗条件对照 · 火 / 冰 / 电。常驻效果用放置条件单独模拟，只看抗性。');
     const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');
@@ -600,7 +626,7 @@ async function runPobTrial(event){
      (r.panelDifferences[k]?'（国服原面板 '+fmt(base.sheet[k]-r.panelDifferences[k])+(i>=3?'%':'')+'）':'')),
     '剩余精魂　'+fmt(base.freeSpirit)+' → '+fmt(next.freeSpirit));
    if(r.beforeGaps?.length)rows.push('引擎基准已有缺口　'+r.beforeGaps.join('，')+'。请先核对战役奖励和装备转换。');
-   if(r.gaps?.length)rows.push('改动后不满足需求　'+r.gaps.join('，')+'。以下结果仅为理论试算，先解决缺口再考虑购买。')
+   if(r.gaps?.length)rows.push('改后缺口或待核项　'+r.gaps.join('，')+'。以下结果仅为理论试算，核对后再考虑购买。')
   }
   if(r.calibration){
    const {tested,matched,hints}=r.calibration;
@@ -642,7 +668,8 @@ async function runPobTrial(event){
   }
   rows.push('生命 '+fmt(base.pools.Life)+' → '+fmt(r.after.map.pools.Life)+'　能量护盾 '+fmt(base.pools.EnergyShield)+' → '+fmt(r.after.map.pools.EnergyShield));
   if(r.hasCustomMods)rows.push('原构筑含自定义修正，已保留。');
-  if(base.unsupported&&!base.unit)rows.push('未指定灵体动作的召唤、触发等特殊输出只比较防御。');
+  if(base.squireGroup)rows.push('侍从独立武器未进入此处的伤害计算。请到侍从节杖对照及战斗回放查看。');
+  else if(base.unsupported&&!base.unit)rows.push('未指定灵体动作的召唤、触发等特殊输出只比较防御。');
   rows.push(r.limits,r.engine);out.textContent=rows.join('\n')
   if(r.tiers)out.prepend(renderPobTiers(form,r.tiers,fmt,pct));
   if(snapshot&&r.evidenceKey){

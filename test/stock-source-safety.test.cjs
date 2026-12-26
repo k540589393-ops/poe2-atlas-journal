@@ -6,6 +6,26 @@ const input={count:2,wallet:{divine:5},league:'瓦尔克拉斯征服者',strateg
 const search=slot=>({slot,key:'life',min:40});
 const stock=(id,mods)=>({id,price:1,currency:'divine',mods:['+50 生命上限',...mods]});
 
+test('未安装计算组件也保留触发组主动宝石，辅助与侍从子技能另算',()=>{
+ const p=demo();
+ const linked=[{name:'彗星',support:false,req:'智慧 90'},{name:'辅助',support:true,req:'智慧 98'}];
+ p.skills=[{name:'暴击时施放',req:'智慧 40',linked},
+  {name:'召唤侍从',req:'',linked:[{name:'旋风击',support:false,req:'智慧 120'}]}];
+ const known=rules(p,()=>({})).activeRequirements().filter(g=>g.slot===null);
+ assert.deepEqual(known.map(g=>g.req.int),[40,0,90])
+});
+
+test('不能用现装的全局宝石豁免证明移除豁免后的装备可用',()=>{
+ const profile=demo(),r=rules(profile,()=>({}));
+ for(const mod of ['技能宝石对属性无需求','技能宝石对属性需求降低 12% (rune)','装备和技能宝石的属性需求降低 5%',
+  '技能宝石属性需求降低 10%','Skill Gems have no Attribute Requirements']){
+  const item={slot:'Helm',mods:[mod]};
+  assert.match(r.protect(item),/属性倍率或需求/);
+  assert.match(market.unsafeReplacement(item),/属性倍率或需求/)
+ }
+ assert.equal(market.unsafeReplacement({mods:['穿戴对人物属性无需求']}),'')
+});
+
 test('技能只有装备来源时保护该槽，同名的普通技能仍有独立需求',()=>{
  const p=demo(),glove=p.gear.find(g=>g.slot==='Gloves');
  glove.grants=['示例技能'];

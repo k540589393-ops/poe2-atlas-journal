@@ -151,6 +151,7 @@ function report(response,request,changes,profile,groups,audit){
   for(const row of [a,...staged.slice(0,-1).map(s=>s[scene]),b]){
    requireInput(row?.enemy===enemy&&row.skillId&&row.skillId===base.skillId&&row.group===base.group&&row.weaponSet===base.weaponSet&&row.tree===base.tree&&Number.isFinite(row.pools?.Life),'试算结果不完整或主技能、武器组、天赋版本不一致。');
    if(unverified)legacy.mask(row);
+   require('./pob-actors.cjs').protect(row,selected,!audit&&request.xml);
    if(row.skillId==='SummonSpectrePlayer')row.unsupported=true;
    if(m){
     const u=row.unit;
@@ -228,6 +229,7 @@ async function compareCore(data,dir,profile,groups,gear,use28){
  if(other)modern.compareBanner(result,await simulate(other));
  // A baseline-only WeGame comparison also needs all resource warnings.
  const row=result.after.map;
+ if(row.squireGroup)result.limits+=' 侍从组的子技能可能按本体武器结算。已关掉该组的玩家伤害输出，不能用来给侍从换杖排名。';
  for(const x of changes.equipment||[]){
   const set={Weapon:1,Offhand:1,Weapon2:2,Offhand2:2}[x.slot];
   requireInput(!set||set===row.weaponSet,'试算的武器组与换装方案不符，请核对武器组。')

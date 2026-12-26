@@ -20,7 +20,7 @@ const staffUI=(()=>{
    <div class="sqGrid">${Object.entries(coinNames).map(([k,v])=>'<label>'+v+'上限<input name="staffCap_'+k+'" type="number" min="0" max="99999" placeholder="不查" value="'+esc(saved.budget?.[k]??'')+'"></label>').join('')}</div>
    <div class="staffTools"><label>查价币种<select name="staffCoin">${currency(Object.keys(saved.budget||{}).find(k=>saved.budget[k]))}</select></label>
     <button type="button" class="more" id="staffFind">查国服报价</button><button type="button" class="more" id="staffWide">放宽条件查价</button></div>
-   <small>有扩展时抽查当前区服挂单，确认零结果后放宽一次。没有扩展时提供官方搜索链接。不会联系卖家或下单。</small>
+   <small>有扩展时抽查当前区服挂单，确认零结果后放宽一次。复核发现下架、变价或属性改变，每轮按原筛选补查一次。替代品须重新复核并手动加入。不会联系卖家或下单。</small>
    <div id="staffMarket" aria-live="polite"></div>
    <details id="staffManual" ${candidates.length?'open':''}><summary>粘贴候选 · 最多三把</summary>
     <div class="sqGrid">${ids.map(i=>`<div><label>候选 ${i+1}<textarea name="staffItem${i}" maxlength="8192" rows="4" placeholder="一件节杖的 Ctrl+C 文本" spellcheck="false">${esc(candidates[i]?.text)}</textarea></label>
@@ -28,7 +28,8 @@ const staffUI=(()=>{
      <label>币种<select name="staffCoin${i}">${currency(candidates[i]?.currency)}</select></label></div></div>`).join('')}</div>
    </details>
    <button type="button" id="staffRun" class="gold">本机比较节杖</button>
-   <p>预览不保存。用表单底部「保存校准并试算」记录当前输入，让 <a href="#coach">AI 顾问</a> 读取对照摘要。不会发送剪贴原文。报价仅代表取样时的快照。</p>
+   <div id="staffSources" aria-live="polite"></div>
+   <p>预览不保存。用表单底部「保存校准并试算」记录当前输入，让 <a href="#coach">AI 顾问</a> 读取对照摘要。不会发送剪贴原文。已保存或手填的报价仅供试算。仅本页加入的候选可复核原挂单。</p>
    <div id="staffResult" aria-live="polite"></div>
   </details>`
  }
@@ -84,11 +85,37 @@ const staffUI=(()=>{
   const el=form.elements,box=$('#staffMarket'),result=$('#staffResult');
   const renderManual=d=>view(d,ids.filter(i=>el['staffItem'+i].value.trim()).map(i=>i+1));
   let serial=0,busy=false;
+  // Keep source identities only in this form, never in saved staff config,
+  // joint comparisons or model input. Hand-edited rows lose their origin.
+  const tracked=new Map(),sources=$('#staffSources');
+  const reason={price:'价格或币种变化',item:'物品发生变化',gone:'挂单已失效'};
+  const scope=()=>JSON.stringify([stateKey(),identity,hash,league(),saved.strategy,saved.price,
+   ...['staffCurrent','staffCoin',...fields.map(k=>'staff_'+k),
+    ...Object.keys(coinNames).flatMap(k=>[k,'staffCap_'+k])].map(k=>el[k].value)]);
+  const matches=(i,x)=>el['staffItem'+i].value.trim()===x.offer.text&&
+   el['staffCoin'+i].value===x.offer.currency&&
+   (x.lost?el['staffPrice'+i].value==='':Number(el['staffPrice'+i].value)===x.offer.price);
+  function showSources(){
+   sources.replaceChildren();
+   for(const [i,x] of tracked){
+    if(!matches(i,x)){tracked.delete(i);continue}
+    const p=document.createElement('p');
+    p.textContent='候选 '+(i+1)+' · '+(x.lost?'原报价已失效，已清空单价。原文只供试算。':
+     x.plan.stamp!==scope()?'查询条件已变化，原价仅供试算。':'本页报价快照。');
+    if(!x.lost&&x.plan.stamp===scope()){
+     const b=document.createElement('button');
+     b.type='button';b.className='more';b.textContent='复核原挂单';
+     b.onclick=()=>recheckTracked(i,x);
+     p.append(b)
+    }
+    sources.append(p)
+   }
+  }
   const current=()=>{for(const k of ['dps','aps','crit'])el[k].disabled=!!el.staffCurrent.value.trim()};
   current();
   const start=()=>{
-   const stamp=stateKey(),realm=league(),id=++serial;
-   const fresh=()=>form.isConnected&&stamp===stateKey()&&realm===league()&&id===serial;
+   const stamp=scope(),realm=league(),id=++serial;
+   const fresh=()=>form.isConnected&&stamp===scope()&&id===serial;
    const verify=()=>{if(!fresh())throw Error('角色或输入发生变化，请重新比较。')};
    const call=async(data)=>{
     const response=await fetch('/api/squire/'+identity,{method:'POST',headers:{...linkHeaders,'Content-Type':'application/json'},
@@ -96,9 +123,10 @@ const staffUI=(()=>{
     if(!response.ok)throw Error('试算请求失败，请检查手记版本或缩短物品文字。');
     const d=await response.json();verify();if(d.error)throw Error(d.error);return d
    };
-   return {realm,call,verify,fresh}
+   return {realm,call,verify,fresh,stamp}
   };
   $('#staffRun').onclick=async()=>{
+   if(busy)return;
    box.replaceChildren();box.onclick=null;
    const {call,fresh}=start();result.textContent='正在对照侍从节杖…';
    try{
@@ -107,73 +135,149 @@ const staffUI=(()=>{
     result.innerHTML=renderManual(d.staff)
    }catch(e){if(fresh())result.textContent=e.message}
   };
-  function wire(d,session){
-   const {fresh,verify,realm}=session;
+  // Only a definitive response to this exact listing can trigger recovery.
+  async function checkOffer(offer,session){
+   let loss=null;
+   await marketCore.confirmStock({items:[{...offer,slot:'SquireWeapon'}]},async queries=>{
+    const list=await officialQuery({id:crypto.randomUUID(),league:session.realm,queries});
+    session.verify();
+    const r=list?.[0];
+    if(!Array.isArray(list)||list.length!==1||r?.listing!==offer.listing||r.queryId!==offer.queryId||
+      r.checked!==true||!(r.available===true&&r.reason===null||
+        r.available===false&&typeof r.reason==='string'&&Object.hasOwn(reason,r.reason)))
+     throw Error('库存未确认，请重新复核原挂单。');
+    loss=r.reason;
+    return list
+   });
+   session.verify();
+   return loss
+  }
+  async function recover(loss,offer,plan,session,msg){
+   const text=reason[loss]+'。';
+   plan.lost.add(offer.listing);
+   for(const [i,x] of tracked){
+    if(x.lost||x.plan.realm!==plan.realm||x.offer.listing!==offer.listing||!matches(i,x))continue;
+    if(loss!=='gone'&&['price','currency','fingerprint'].some(k=>x.offer[k]!==offer[k]))continue;
+    x.lost=true;x.plan.lost.add(offer.listing);
+    el['staffPrice'+i].value='';
+    form.dispatchEvent(new Event('staffCandidateChanged'));
+    result.textContent='已移除失效报价，候选原文保留。请重新试算。'
+   }
+   showSources();
+   if(plan.spent){msg.textContent=text+'本轮已补查过，请重新搜索。';return}
+   plan.spent=true;
+   msg.textContent=text+'正在按原条件补查…';
+   try{await lookup(plan,session,text+'已按原条件补查一次，失效挂单已排除。',true)}
+   catch(e){if(session.fresh())msg.textContent=text+'补查未完成。'+e.message}
+  }
+  async function recheckTracked(i,x){
+   if(busy||!form.isConnected||tracked.get(i)!==x||x.lost||!matches(i,x)||x.plan.stamp!==scope())return;
+   const session=start();
+   box.onclick=null;box.textContent='正在复核候选 '+(i+1)+'…';busy=true;
+   try{
+    const loss=await checkOffer(x.offer,session);
+    if(tracked.get(i)!==x||!matches(i,x))return;
+    if(loss)await recover(loss,x.offer,x.plan,session,box);
+    else box.textContent='候选 '+(i+1)+' 的原价和物品在本次复核时一致。'
+   }catch(e){if(session.fresh())box.textContent='未能复核原挂单。'+e.message}
+   finally{busy=false}
+  }
+  function wire(offers,session,plan){
+   const {fresh}=session;
    const verified=new Map();
    box.onclick=async e=>{
     const button=e.target.closest('button');if(!button||button.disabled||busy||!fresh())return;
-    const id=Number(button.dataset.check||button.dataset.take),offer=d.feed.offers[id-1];
-    if(!offer)return;
+    const id=Number(button.dataset.check||button.dataset.take),offer=offers[id-1];
+    if(!offer||plan.lost.has(offer.listing))return;
     const zone=button.closest('.staffTools'),msg=zone.querySelector('span'),take=zone.querySelector('[data-take]');
     if(button.dataset.take){
      if(!verified.has(id)||Date.now()-verified.get(id)>60000){take.disabled=true;msg.textContent='请重新复核库存。';return}
-     if(ids.some(i=>el['staffItem'+i].value.trim()===offer.text)){msg.textContent='这件已在候选中。';return}
-     const slot=ids.find(i=>!el['staffItem'+i].value.trim()&&!el['staffPrice'+i].value);
+     const same=ids.find(i=>el['staffItem'+i].value.trim()===offer.text);
+     if(same!=null&&(!tracked.get(same)?.lost||!matches(same,tracked.get(same)))){msg.textContent='这件已在候选中。';return}
+     const slot=same??ids.find(i=>!el['staffItem'+i].value.trim()&&!el['staffPrice'+i].value);
      if(slot==null){msg.textContent='已填满三把，请先留出一个空位。';return}
      el['staffItem'+slot].value=offer.text;el['staffPrice'+slot].value=offer.price;el['staffCoin'+slot].value=offer.currency;
+     tracked.set(slot,{offer,plan});showSources();
      $('#staffManual').open=true;
      form.dispatchEvent(new Event('staffCandidateChanged'));
      take.disabled=true;msg.textContent='已加入候选 '+(slot+1)+'，未保存。';verified.delete(id);
      result.textContent='已添加候选，请点「本机比较节杖」或保存校准。';return
     }
-    const {listing,queryId,price,currency,fingerprint}=offer;
     button.disabled=true;take.disabled=true;verified.delete(id);busy=true;msg.textContent='正在复核…';
     try{
-     const list=await officialQuery({id:crypto.randomUUID(),league:realm,queries:[{recheck:true,listing,queryId,price,currency,fingerprint}]});
-     verify();const r=list[0];
-     if(list.length!==1||r?.listing!==listing||r.queryId!==queryId||!r.checked||r.available!==true||r.reason!==null){
-      msg.textContent=({price:'价格或币种变化',item:'物品发生变化',gone:'挂单已失效'})[r?.reason]||'库存未确认';return
-     }
+     const loss=await checkOffer(offer,session);
+     if(loss)return await recover(loss,offer,plan,session,msg);
      verified.set(id,Date.now());take.disabled=false;msg.textContent='原价和物品已复核，可在一分钟内加入。'
     }catch(e){if(fresh())msg.textContent=e.message}
-    finally{busy=false;button.disabled=false}
+    finally{busy=false;button.disabled=plan.lost.has(offer.listing)}
+   }
+  }
+  // Rebuild the search with the same server-side rules, including the
+  // selected staff panel and sub-budget. Recovery must not relax it again.
+  async function lookup(plan,session,note='',recovery=false){
+   const {squire,wallet,currency,realm}=plan;
+   const run=batch=>session.call({squire,wallet,staffSearch:{variant:plan.variant,currency,batch}});
+   const key=spec=>JSON.stringify([spec.slot,spec.variant,spec.currency,spec.price,spec.query]);
+   for(let i=0;i<2;i++){
+    session.verify();
+    const {spec}=await run();
+    if(spec.slot!=='SquireWeapon'||spec.currency!==currency||spec.variant!==plan.variant||
+      spec.price>wallet[currency]||recovery&&key(spec)!==plan.key)
+     throw Error('节杖筛选条件已变化，请重新查价。');
+    const link=document.createElement('a');link.href=spec.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=spec.label+' · 打开国服市集 ↗';
+    const message=document.createElement('p'),rows=document.createElement('div');
+    if(!recovery)box.replaceChildren(link,message,rows);
+    if(document.documentElement.dataset.atlasCn!=='1'){
+     if(recovery)throw Error('未连接市集扩展，请重新查价。');
+     message.textContent=spec.detail+' 当前浏览器未连接扩展。可用上方链接查价，复制物品到下方候选栏。';return
+    }
+    message.textContent=note+'正在读取国服挂单…';
+    const batches=await officialQuery({id:crypto.randomUUID(),league:realm,queries:[{query:spec.query,currency,price:spec.price}]});
+    session.verify();if(batches.length!==1||!batches[0])throw Error('未取得完整报价，请重新搜索。');
+    const d=await run(batches[0]);
+    if(key(d.spec)!==key(spec))throw Error('本轮筛选已过期，请重新查询。');
+    if(!recovery&&d.canRelax&&plan.variant==='primary'){
+     note='首轮零匹配，已按原预算放宽一次。';plan.variant='fallback';continue
+    }
+    plan.key=key(spec);
+    const f=d.feed;
+    // Suppress a stale listing even if the second result changed its
+    // price, query ID or fingerprint. Keep each row paired with its offer.
+    const offers=[],visible=[];
+    for(const row of d.staff.rows){
+     const offer=f.offers[row.id-1];
+     if(!offer||plan.lost.has(offer.listing))continue;
+     offers.push(offer);visible.push({...row,id:offers.length})
+    }
+    message.textContent=note+'匹配 '+f.total+'，抽查 '+f.inspected+'，可复核 '+offers.length+'。'+
+     (f.total&&!offers.length?'样本中没有可用报价，不代表全市集无货。':'')+f.rejected.join(' ');
+    if(recovery)box.replaceChildren(link,message,rows);
+    box.onclick=null;
+    if(offers.length){
+     rows.innerHTML=view({...d.staff,rows:visible});
+     wire(offers,session,plan)
+    }
+    return
    }
   }
   async function search(variant){
    if(busy)return;
-   const session=start(),{call,fresh,verify,realm}=session;
+   const session=start(),{realm,stamp}=session;
    box.onclick=null;box.textContent='正在核对预算与侍从需求…';
    const currency=el.staffCoin.value;
    busy=true;
    try{
-    const squire=config(),wallet=squire.staff?.budget;
+    const data=config(),wallet=data.staff?.budget;
     if(!wallet?.[currency])throw Error('请填写所选币种的节杖上限，并确认「按原攻略查国服市集」的总预算允许该币种。');
-    const run=async(variant,batch)=>call({squire,wallet,staffSearch:{variant,currency,batch}});
-    let note='';
-    for(let i=0;i<2;i++){
-     const {spec}=await run(variant);
-     const link=document.createElement('a');link.href=spec.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=spec.label+' · 打开国服市集 ↗';
-     const message=document.createElement('p'),rows=document.createElement('div');
-     box.replaceChildren(link,message,rows);
-     if(document.documentElement.dataset.atlasCn!=='1'){
-      message.textContent=spec.detail+' 当前浏览器未连接扩展。可用上方链接查价，复制物品到下方候选栏。';return
-     }
-     message.textContent=note+'正在读取国服挂单…';
-     const batches=await officialQuery({id:crypto.randomUUID(),league:realm,queries:[{query:spec.query,currency,price:spec.price}]});
-     verify();if(batches.length!==1||!batches[0])throw Error('未取得完整报价，请重新搜索。');
-     const d=await run(variant,batches[0]);
-     if(d.canRelax){note='首轮零匹配，已按原预算放宽一次。';variant='fallback';continue}
-     const f=d.feed;
-     message.textContent=note+'匹配 '+f.total+'，抽查 '+f.inspected+'，当前面板与要求通过 '+f.offers.length+'。'+
-      (f.total&&!f.offers.length?'样本均未通过，不代表全市集无货。':'')+f.rejected.join(' ');
-     if(f.offers.length){rows.innerHTML=view(d.staff);wire(d,session)}
-     return
-    }
-   }catch(e){if(fresh())box.append(document.createTextNode(' '+e.message))}
+    // Price lookups only need the current staff. Manual rows and previously
+    // sampled prices must not enter a new offer or replacement request.
+    const squire={...data,staff:{...data.staff,candidates:[]}};
+    await lookup({squire,wallet,currency,realm,stamp,variant,lost:new Set(),spent:false},session)
+   }catch(e){if(session.fresh())box.append(document.createTextNode(' '+e.message))}
    finally{busy=false}
   }
   $('#staffFind').onclick=()=>search('primary');$('#staffWide').onclick=()=>search('fallback');
-  return {reset(){serial++;current();box.replaceChildren();box.onclick=null;result.textContent='输入已变化，请重新比较。'},
+  return {reset(){serial++;current();showSources();box.replaceChildren();box.onclick=null;result.textContent='输入已变化，请重新比较。'},
    show(data){result.innerHTML=renderManual(data)}}
  }
  return {panel,config,init,view}

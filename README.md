@@ -1,14 +1,14 @@
 # 矿泉水的《流放之路异界手记》
 
-**v1.6.0-alpha.17 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
+**v1.6.0-alpha.18 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
-**新版计算环境**　[PoB2 0.28.0 安装与校验](docs/POB.md)支持从任务记录恢复节点，核对技能组、天赋、珠宝和涂油。骑士可分别看旗帜抗性与精魂占用，切换独立技能复算。已有 0.26.0 的 Windows 用户可双击「安装新版计算组件.cmd」。
+**新版计算环境**　[PoB2 0.28.0 安装与校验](docs/POB.md)支持从任务记录恢复节点，核对技能组、天赋、珠宝和涂油。骑士可对照战旗抗性和精魂用量，查看本体与侍从各自需要多少属性。已核对的本体主动和辅助宝石需求可用于市集联查。请先安装 0.26.0，再双击「安装新版计算组件.cmd」。已安装旧版 0.28.0 适配器的用户也请重新运行一次。
 
 **[下载 Windows 稳定版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest/download/poe2-atlas-journal-windows.zip)**　·　[发行说明](https://github.com/k540589393-ops/poe2-atlas-journal/releases/latest)　·　[反馈问题](https://github.com/k540589393-ops/poe2-atlas-journal/issues)
 
-**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.17/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
+**[下载 Windows x64 便携体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/v1.6.0-alpha.18/poe2-atlas-journal-portable-x64.zip)**　解压后双击「启动异界手记.cmd」。已带 Node.js，PoB2 需选装。在「技能搭配」或「市集」打开[旋风击骑士模拟环境](docs/SQUIRE-OUTPUT.md)，对照无旗估算与常驻实测，检查装备、剧情奖励、天赋涂油和侍从属性。四种站位可选填时间比例。通过 [MCP 的 compare_kits](docs/MCP.md) 重放多套候选。也可使用[女巫研究室](docs/WITCH.md)，支持 CoA、CoC、死亡触发转型及双辅助实验。
 
-[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.17) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
+[下载构筑试算体验版](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/v1.6.0-alpha.18) · AI 可选普通天赋路线、防具符文、主技能升级与辅助替换，再用 PoB2 比较保留现装和三档组合。解压后双击 `安装构筑计算组件.cmd`，首次从 GitHub 下载约 484 MB。
 
 **本体权杖与常驻战旗**　在「技能搭配」展开「本体权杖」，粘贴国服复制文本即可预览。先看冰霜净化等技能是否保留、还缺多少精魂，再核对异界三抗、侍从输出和逐件穿戴顺序。新版修正了特定中文导入把三面战旗与胸甲分开的情况。[精魂对照实验](docs/SQUIRE-SPIRIT.md)区分游戏读数、国服基础值与 PoB2 合成样本。
 

@@ -1,8 +1,8 @@
 'use strict';
 const squireCombatUI=(()=>{
- const example='0 击\n250 击\n500 击\n750 击\n1000 钟 1 中\n1300 敲 1 中\n1450 敲 1 中\n1600 敲 1 空\n1900 敲 1 中';
+ const example='0 挥 #1\n120 击 #1\n370 击 #1\n620 击 #1\n870 击 #1\n1100 钟 1 中\n1300 挥 #2 空\n1300 敲 1 中\n1450 敲 1 中\n1600 敲 1 空\n1900 敲 1 中';
  const modes=['每次敲击都扣次数','仅触发时扣次数'];
- const reasons={strike:'打击获得连击',swap:'换组清零',combo:'连击不足',duplicate:'编号重复',dropCooldown:'放钟冷却',limit:'超过并存上限',
+ const reasons={use:'旋风击出手',strike:'打击获得连击',swap:'换组清零',combo:'连击不足',duplicate:'编号重复',dropCooldown:'放钟冷却',limit:'超过并存上限',
   noBell:'没有这口钟',expired:'已到期',broken:'次数耗尽',impact:'落钟',wave:'产生震波',cooldown:'震波冷却中'};
  const join=arr=>arr.map(cleanText).join(' ');
  function panel(saved){
@@ -15,8 +15,10 @@ const squireCombatUI=(()=>{
     <label>元素军械生效前元素伤害占比 %<input name="elementalPct" type="number" min="0" max="100" step="any" placeholder="未知留空" value="${text(c.elementalPct??'')}"></label>
     <label>圣焰羁绊覆盖侍从攻击比例 %<input name="linkPct" type="number" min="0" max="100" placeholder="未知留空" value="${text(c.linkPct??'')}"></label>
    </div>
-   <details><summary>按时间记录打击、落钟和敲钟</summary>
-    <p>从零连击开始，按先后顺序每行填一项，时间从 0 毫秒起算。用「击」记旋风击对同一敌人的一次有效打击。「钟 1」为第一口钟落地，「敲 1」为命中这口钟。新钟换新编号。后缀「中」或「空」记录落钟或震波是否打到敌人，留空表示未知。侍从换武器记「换组」。同一挥既打到敌人又敲到钟，分别记录两行。</p>
+   <details><summary>按时间记录出手、命中、落钟和敲钟</summary>
+    <p>从零连击开始，按先后顺序每行填一项，时间从 0 毫秒起算。「120 击」记第 120 毫秒旋风击对目标的一次有效命中。侍从换武器记「换组」。</p>
+    <p>要看一次出手打中几次，可用「0 挥 #1」标记出手，再把每段命中分行记为「120 击 #1」「370 击 #1」。确认第二次没有打到敌人就写「1300 挥 #2 空」。每次出手换新编号（1 至 999）。只标出手、没写命中或空挥，会保留为待核。</p>
+    <p>「钟 1」为第一口钟落地，「敲 1」为命中这口钟。新钟换新编号。后缀「中」或「空」记录落钟或震波是否打到敌人，留空表示未知。同一挥既打到敌人又敲到钟，分别记录两行。</p>
     <label>事件记录<textarea name="bellEvents" maxlength="8000" rows="7" spellcheck="false" placeholder="${text(example)}">${text(r.log||'')}</textarea></label>
     <div class="sqGrid"><label>窗口时长（毫秒，含停手）<input name="durationMs" type="number" min="500" max="60000" value="${text(r.durationMs??8000)}"></label>
      ${[['strike','旋风击'],['impact','落钟'],['wave','震波']].map(([key,label])=>'<label>'+label+'平均最终命中伤害<input type="number" min="0" max="1000000000" step="any" name="avg'+key+'" placeholder="未知请留空" value="'+text(d[key]??'')+'"></label>').join('')}</div>
@@ -37,13 +39,27 @@ const squireCombatUI=(()=>{
   if(log)c.replay={durationMs:val('durationMs'),log,...(any?{damage:avg}:{})};
   return c
  }
+ function actionView(a){
+  if(!a)return '';
+  const format=n=>n??'待核';
+  const stats=[['标记出手 / 确认空挥',format(a.marked)+' / '+format(a.confirmedMisses)],
+   ['平均每次出手命中',format(a.hitsPerUse)],['每秒有效命中',format(a.hitsPerSecond)]];
+  return '<div class="sqStats">'+stats.map(([label,n])=>'<div><small>'+label+'</small><strong>'+cleanText(n)+'</strong></div>').join('')+'</div>'+
+   '<p>旋风击已记录 '+a.recordedHits+' 次有效命中。'+(a.marked==null?'未标记出手，无法区分多段命中与空挥。':
+    (a.unresolved?'另有 '+a.unresolved+' 次出手结果待核。':'')+(a.unassignedHits?'有 '+a.unassignedHits+' 次命中未编号。':''))+'</p>'
+ }
+ function eventText(t){
+  const landed=t.reason==='use'?(t.actionHits==null?'命中待核':t.actionHits===0?'空挥':t.actionHits+' 次有效命中'):
+   t.landed===false?'空':t.landed===true?'中':'';
+  return '<td>'+cleanText(reasons[t.reason])+(landed?' · '+landed:'')+' · '+t.combo+' 连击</td>'
+ }
  function trace(r){
   if(!r)return '';
   const rows=r.cases.map(({mode,totals:t,hit:h,unknown:u,windowDps},i)=>`<tr><td>${modes[i]}</td><td>${t.strike} / ${t.drop}</td><td>${t.touch} / ${t.wave}</td><td>${t.cooldown}</td><td>${h.impact} / ${h.wave}${u.impact+u.wave?'（部分待核）':''}</td><td>${windowDps??'未折算'}</td></tr>`);
-  return `<h3>回放 · ${r.durationMs/1000} 秒，${r.rows} 条记录</h3>
+  return `<h3>回放 · ${r.durationMs/1000} 秒，${r.rows} 条记录</h3>${actionView(r.actions)}
   <div class="sqScroll"><table><thead><tr><th>耐久假设</th><th>打击 / 落钟</th><th>敲钟 / 震波</th><th>冷却内</th><th>命中目标的落钟 / 震波</th><th>窗口每秒伤害</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
   <p>${join(r.notes)}</p><small>${cleanText(r.scope)}</small>
-  <details><summary>逐次核对触发结果</summary><div class="sqScroll bellTrace"><table><thead><tr><th>毫秒 / 编号</th><th>${modes[0]}</th><th>${modes[1]}</th></tr></thead><tbody>${r.cases[0].timeline.map((x,i)=>'<tr><td>'+x.ms+(x.id?' · 钟 '+x.id:'')+'</td>'+r.cases.map(c=>{const t=c.timeline[i];return '<td>'+cleanText(reasons[t.reason])+(t.landed===false?' · 空':t.landed===true?' · 中':'')+' · '+t.combo+' 连击</td>'}).join('')+'</tr>').join('')}</tbody></table></div></details>`
+  <details><summary>逐次核对触发结果</summary><div class="sqScroll bellTrace"><table><thead><tr><th>毫秒 / 编号</th><th>${modes[0]}</th><th>${modes[1]}</th></tr></thead><tbody>${r.cases[0].timeline.map((x,i)=>'<tr><td>'+x.ms+(x.actionId?' · 挥 #'+x.actionId:x.id?' · 钟 '+x.id:'')+'</td>'+r.cases.map(c=>eventText(c.timeline[i])).join('')+'</tr>').join('')}</tbody></table></div></details>`
  }
  function conditions(s){
   if(!s?.scenarios?.length)return '';

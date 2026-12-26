@@ -47,8 +47,8 @@ function budget(input){
 function context(p,input,joint=false){
  const data=payload(p,input),s=data.构筑任务,limits=budget(input);
  const r=rules(p,()=>({strategy:s}));
- const {allowed,group}=market.liveGear(p,r,s.locked);
  const c=data.旋风击侍从&&s.mode==='improve'?knight.setup(p,input):null;
+ const {allowed,group}=market.liveGear(p,r,c?.locked||s.locked);
  if(c)for(const g of r.marketGear()){
   if(g.empty&&['Ring','Ring2','Belt'].includes(g.slot)&&!c.locked.includes(g.slot))allowed.push(g)
  }
@@ -114,6 +114,8 @@ function candidates(ctx,queries,batches){
  const pool=[],seen=new Set();
  for(const [i,batch] of batches.entries()){
   const q=queries[i];
+  check(batch?.status!==429&&!batch?.rateLimited&&!batch?.retryAfter,'市集限流，已停止查询，请按市集提示稍后重试。');
+  check(!batch?.error&&!batch?.failed&&batch?.ok!==false&&(batch?.status==null||batch.status===200),'市集查询失败，未把失败记录视为缺货。');
   check(typeof batch?.queryId==='string'&&/^[\w-]{1,128}$/.test(batch.queryId)&&Array.isArray(batch.items)&&batch.items.length<=8,'市集返回数据格式有误。');
   for(const it of batch.items){
    if(!plain(it)||!Number.isFinite(it.price)||it.price<0.001||it.price>q.price||it.currency!==q.currency||typeof it.id!=='string'||!/^[\w-]{6,160}$/.test(it.id))continue;
@@ -189,10 +191,17 @@ function verify(ctx,queries,pool,answer,cache,joint){
  }
  return result
 }
-async function evaluate(ctx,queries,pool,fresh){
+async function evaluate(ctx,queries,pool,fresh,examples){
  const cache={old:new Map(ctx.allowed.map(g=>[g.slot,effective(ctx,g)])),requirements:ctx.r.activeRequirements(),
   lines:new WeakMap(),before:ctx.c?knight.totals(ctx.p,ctx.c):null};
- return lab.evaluate(queries,pool,a=>verify(ctx,queries,pool,a,cache),fresh)
+ return lab.evaluate(queries,pool,a=>{
+  try{return verify(ctx,queries,pool,a,cache)}
+  catch(e){
+   // Keep one local example per cause, never the underlying quote in the prompt.
+   if(examples&&e.category&&!examples.has(e.category))examples.set(e.category,a.choices.map(x=>pool[x.id]));
+   throw e
+  }
+ },fresh)
 }
 // MCP uses explicit hypothetical gear only. There is no stock token,
 // no seller, and no route from these rows to the purchase UI.
@@ -257,6 +266,95 @@ function checkedOptions(ctx,queries,pool,reply,exam){
  return {...result,alternatives}
 }
 const plans=new Map(),planTTL=5*60*1000;
+function broader(ctx,q){
+ if(q.backup)return q.backup;
+ const g=ctx.allowed.find(g=>g.slot===q.slot);
+ const min=Math.max(1,Math.floor(q.min*0.7));
+ return {...q,min,query:market.tradeQuery({slot:q.slot,values:{[q.key]:min},currency:q.currency,price:q.price,lvl:ctx.facts.等级,kind:g.kind})}
+}
+// Pick a search direction from a rejected basket. Nothing calculated here
+// authorises a purchase; the unmodified verifier must pass every new basket.
+function direction(ctx,items,cause){
+ const old=items.map(x=>effective(ctx,ctx.allowed.find(g=>g.slot===x.slot)));
+ const delta=k=>items.reduce((v,it,i)=>v+(it.values[k]||0)-(old[i][k]||0),0);
+ const largest=gap=>Object.entries(gap).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1])[0];
+ if(cause==='元素抗性'){
+  const next=knight.trialState(ctx.p,ctx.c,items),keys=['fire','ice','light'];
+  const {gap}=knight.balance(next.resist,keys.map(delta));
+  return largest(Object.fromEntries(keys.map((k,i)=>[k,gap[i]])))
+ }
+ if(cause==='混沌抗性')return ['chaos',Math.min(ctx.target.chaos,ctx.stats.chaos)-ctx.stats.chaos-delta('chaos')];
+ if(cause==='保留侍从节杖'){
+  const staff=ctx.c?.staff;
+  if(Number.isInteger(staff?.panel?.str)&&Number.isInteger(staff.current?.strReq))return ['str',Math.max(1,-delta('str'))];
+  return
+ }
+ if(!['保留装备需求','保留技能需求','候选装备需求','逐件替换'].includes(cause))return;
+ const {requirements}=require('./transition-core.js');
+ const reqs=[...ctx.r.activeRequirements().filter(g=>!items.some(it=>it.slot===g.slot)),
+  ...items.map(x=>({slot:x.slot,req:requirements(x.req),values:x.values}))];
+ const deficit={};
+ for(const k of ['str','dex','int']){
+  for(const g of reqs){
+   if(!g.req[k])continue;
+   const v=delta(k)-Math.max(0,g.values?.[k]||0);
+   const available=ctx.c?knight.attributes(ctx.p,{[k]:v+ctx.flat[k]},ctx.c)[k]:ctx.stats[k]+v;
+   const n=g.req[k]-available;
+   if(n>0&&n>(deficit[k]||0))deficit[k]=n
+  }
+  if(cause==='逐件替换')deficit[k]=Math.max(0,...old.map((o,i)=>(o[k]||0)-(items[i].values[k]||0)))
+ }
+ return largest(deficit)
+}
+function retryKit(ctx,queries,summary,examples){
+ const retry=[];
+ // Prefer a basket that already fitted the wallet. Never infer an affix
+ // from seller text, from an unknown flag surplus or an unconfirmed cap.
+ const causes=Object.keys(summary.rejected).sort((a,b)=>summary.rejected[b]-summary.rejected[a]);
+ for(const cause of causes){
+  const items=examples.get(cause);
+  if(!items)continue;
+  const target=direction(ctx,items,cause);
+  if(!target)continue;
+  const [key,gap]=target;
+  const slots=items.filter(x=>!/^Weapon/.test(x.slot));
+  const copies=slots.reduce((n,it)=>n+knight.copies(ctx.p,it.slot),0);
+  for(const q of queries){
+   const it=slots.find(x=>x.slot===q.slot);
+   if(!it)continue;
+   const base=q.backup||q;
+   const min=Math.min(({chaos:18,str:20,dex:20,int:20})[key]||35,
+    Math.ceil((it.values[key]||0)/knight.copies(ctx.p,it.slot)+gap/copies));
+   if(min<1)continue;
+   const targeted=market.tradeQuery({...q,kind:ctx.allowed.find(g=>g.slot===q.slot).kind,lvl:ctx.facts.等级,values:{[key]:min}});
+   if(!targeted.stats[0].filters.length)continue;
+   // Keep the companion-specific fallback, including both offensive
+   // groups on rings. Ordinary gear changes its single starting stat.
+   const spec=q.backup?structuredClone(base.query):targeted;
+   if(q.backup){
+    // Don't require the same resistance twice via a split count group.
+    const stat=targeted.stats[0].filters[0].id;
+    spec.stats=spec.stats.filter(group=>group.type!=='count'||!group.filters.some(f=>f.id===stat));
+    spec.stats.push(targeted.stats[0])
+   }
+   if(JSON.stringify(spec)!==JSON.stringify(q.query))retry.push({...base,key,min,query:spec,label:ctx.r.tradeNames[key]})
+  }
+  if(retry.length)return {queries:retry,reason:cause+'未通过，按'+ctx.r.tradeNames[key]+'缺口分摊补查，整套仍按原门槛核验。'}
+ }
+ for(const q of queries){
+  const cause=names[q.currency]+'预算';
+  if(!summary.rejected[cause]||/^Weapon/.test(q.slot))continue;
+  const base=broader(ctx,q);
+  const n=examples.get(cause).filter(x=>x.currency===q.currency).length;
+  // Official searches take whole price ceilings. Thousandth-precision
+  // accounting still applies to the combined cost, including retained rows.
+  const price=Math.min(q.price,Math.ceil(ctx.limits[q.currency]/n));
+  const query=structuredClone(base.query);
+  query.filters.trade_filters.filters.price.max=price;
+  if(JSON.stringify(query)!==JSON.stringify(q.query))retry.push({...base,price,query})
+ }
+ if(retry.length)return {queries:retry,reason:'样本组合超出分币预算，按超支币种分摊限价补查，仍核对原总预算。'}
+}
 // Use the same stock check in the browser and here. Only the original server
 // plan can supply a slot, a price cap or a filter for the replacement search.
 async function recover(state, batches) {
@@ -300,19 +398,35 @@ async function live(card,input,call=runStructured){
   if(input.phase==='plan'){
    const ctx=context(p,input);
    check(['瓦尔克拉斯征服者','瓦尔克拉斯征服者（专家）','永久','永久（专家）'].includes(input.league),'请选择有效国服区服。');
+   const pobNote=require('./trade-pob.cjs').attach(ctx,card,input);
    const a=await call(first+guidance+JSON.stringify(ctx.facts),searchSchema,revision);
+   ctx.checkEvidence?.();
    const queries=buildQueries(ctx,a),id=crypto.randomUUID();
    if(plans.size>=12)plans.delete(plans.keys().next().value);
    plans.set(id,{ctx,queries,hash,card,revision,at:Date.now(),league:input.league,relax:input.relax===true});
-   return {id,queries,why:clean(a.why,300),league:input.league}
+   return {id,queries,why:clean(a.why,300),league:input.league,...(pobNote?{pobNote}:{})}
   }
   const state=plans.get(input.id);
   check(state&&input.phase===(state.selection?'recover':'choose')&&state.card===card&&state.hash===hash&&state.revision===revision,'搜索已过期，请重新查询。');
   plans.delete(input.id);
+  state.ctx.checkEvidence?.();
   if(state.selection)return await recover(state,input.batches);
   const {ctx,queries}=state;
   const fresh=candidates(ctx,queries,input.batches).filter(it=>!state.lost||(!state.lost.has(it.listing)&&it.fingerprint));
-  const kept=(state.kept||[]).filter(it=>!fresh.some(x=>x.slot===it.slot&&x.listing===it.listing));
+  let kept=(state.kept||[]).filter(it=>!fresh.some(x=>x.slot===it.slot&&x.listing===it.listing));
+  if(state.kitRetry){
+   // A returned quote supersedes the old one even if it now fails a check.
+   const replaced=new Set(input.batches.flatMap(b=>b.items.map(it=>it?.id)));
+   kept=kept.filter(it=>!replaced.has(it.listing));
+   // kit-lab bounds the cross product at 27^3. Reserve room for all new
+   // rows, then retain the cheapest previous rows per currency in turns.
+   kept=[...new Set(kept.map(x=>x.slot))].flatMap(slot=>{
+    const rows=kept.filter(x=>x.slot===slot),limit=27-fresh.filter(x=>x.slot===slot).length;
+    if(rows.length<=limit)return rows;
+    const groups=currencies.map(k=>rows.filter(x=>x.currency===k).sort((a,b)=>a.price-b.price));
+    return Array.from({length:8},(_,i)=>groups.map(g=>g[i])).flat().filter(Boolean).slice(0,limit)
+   })
+  }
   const pool=[...kept,...fresh];
   pool.forEach((it,i)=>{it.id=i});
   const absent=ctx.allowed.filter(g=>queries.some(q=>q.slot===g.slot)&&!pool.some(i=>i.slot===g.slot));
@@ -325,9 +439,7 @@ async function live(card,input,call=runStructured){
     const stronger=market.panel.refine(batch,q.query);
     if(stronger){retry.push({...q,...stronger});continue}
     if(batch.items.length||batch.total!==0||q.min<=1)continue;
-    if(q.backup){retry.push(q.backup);continue}
-    const min=Math.max(1,Math.floor(q.min*0.7)),g=absent.find(g=>g.slot===q.slot);
-    retry.push({...q,min,query:market.tradeQuery({slot:q.slot,values:{[q.key]:min},currency:q.currency,price:q.price,lvl:ctx.facts.等级,kind:g.kind})});
+    retry.push(broader(ctx,q))
    }
    if(absent.every(g=>retry.some(q=>q.slot===g.slot))){
     const id=crypto.randomUUID();
@@ -337,13 +449,23 @@ async function live(card,input,call=runStructured){
   }
   if(absent.length)return {items:[],count:pool.length,absent:absent.map(g=>g.slot),decision:'所查样本中有部位未通过预算、报价或武器面板核验，未生成购买建议。',risks:'请展开官方搜索记录，区分零匹配、已失效的挂单和面板不足的样本。'};
   const freshState=()=>{
+   ctx.checkEvidence?.();
    check(!card.failed&&card.archive.hash===hash,'角色已变化或同步失败，请重新同步。');
    check(Date.now()-state.at<planTTL,'查询已过期，请重新联查。')
   };
   const filtersUsed=state.original||queries;
-  const exam=await evaluate(ctx,filtersUsed,pool,freshState);
+  const examples=state.relax?new Map():null;
+  const exam=await evaluate(ctx,filtersUsed,pool,freshState,examples);
   const {samples,summary}=exam.report;
   const reasons=Object.entries(summary.rejected).map(([k,v])=>k+' '+v+' 套').join('、');
+  if(!summary.passed&&examples&&input.batches.every(b=>Number.isSafeInteger(b.total)&&b.total>=b.items.length&&(b.items.length||b.total===0))){
+   const retry=retryKit(ctx,queries,summary,examples);
+   if(retry){
+    const id=crypto.randomUUID();
+    plans.set(id,{...state,queries:retry.queries,kept:pool,original:queries,kitRetry:true,relax:false});
+    return {retry:{id,...retry,league:state.league}}
+   }
+  }
   check(summary.passed,'整套试算 '+summary.total+' 套均未通过，未调用选案模型。'+reasons+'。'+summary.first);
   const sent=new Set(samples.flatMap(row=>row.ids));
   const offers=pool.filter(x=>sent.has(x.id)).map(({listing,queryId,fingerprint,material,...i})=>i);

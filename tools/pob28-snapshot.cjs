@@ -101,7 +101,7 @@ function prepare(source,out,root=installed,upgrade=false){
  checkRuntime(root,out);
  companion(root,out);
  write(out,host,read(root,host));
- const code=upgrade?require('../pob28-driver.cjs').driver28(original):original;
+ const code=upgrade?require('../pob28-driver.cjs').driver28(original,read(out,'src/Modules/CalcPerform.lua')):original;
  write(out,driver,code);
  return {...snapshot,driverSha256:sha(code),verified:true}
 }
@@ -112,7 +112,7 @@ function status(dir=target,root=path.join(path.dirname(dir),'pob26')){
   directory(dir);directory(path.join(dir,'src'));directory(path.join(dir,'runtime'));
   const m=JSON.parse(read(dir,marker,1024).toString());
   if(m.verified!==true||Object.entries(snapshot).some(([k,v])=>m[k]!==v))return false;
-  const expected=require('../pob28-driver.cjs').driver28(oldDriver(root));
+  const expected=require('../pob28-driver.cjs').driver28(oldDriver(root),read(dir,'src/Modules/CalcPerform.lua'));
   return m.driverSha256===sha(expected)&&sha(read(dir,driver))===m.driverSha256&&
    sha(read(dir,'src/Atlas.lua'))===pinned['src/Atlas.lua']&&read(dir,host).equals(read(root,host))
  }catch{return false}

@@ -12,9 +12,11 @@ test('0.28 驱动拒绝残缺或未经核验的 MCP 与旧适配器',()=>{
   assert.throws(()=>driver28(value),/v0\.26\.0/);
 });
 
-if(fs.existsSync(local))test('从旧版已安装驱动生成独立 0.28 入口，保留主组和技能回读',()=>{
- const old=fs.readFileSync(local,'utf8'),next=driver28(old);
- assert.equal(driver28(old.replace(/\r?\n/g,'\r\n')),next);
+const calc=path.join(require('../home.cjs'),'engines/pob28/src/Modules/CalcPerform.lua');
+if(fs.existsSync(local)&&fs.existsSync(calc))test('从旧版已安装驱动生成独立 0.28 入口，保留主组和技能回读',()=>{
+ const old=fs.readFileSync(local,'utf8'),source=fs.readFileSync(calc),next=driver28(old,source);
+ assert.throws(()=>driver28(old,Buffer.concat([source,Buffer.from('!')])),/需求源码/);
+ assert.equal(driver28(old.replace(/\r?\n/g,'\r\n'),source),next);
  assert.throws(()=>driver28(next),/v0\.26\.0/);
  assert.throws(()=>driver28(old.replace('return result','return {}')),/v0\.26\.0/);
  assert.doesNotMatch(next,/data\.questRewards|req\.probe/);
@@ -49,7 +51,7 @@ function knight(enabled,strong){
 if(process.env.ATLAS_TEST_POB28)test('0.28 合成角色保留原生任务，分步核对装备、天赋、符文、升级、辅助和配置',{timeout:100000},()=>{
  snapshot.stage(process.env.ATLAS_TEST_POB28,dir=>{
   const pob=require('../pob.cjs');
-  fs.writeFileSync(path.join(dir,'src/mcp_entry.lua'),driver28(snapshot.ready()));
+  fs.writeFileSync(path.join(dir,'src/mcp_entry.lua'),driver28(snapshot.ready(),fs.readFileSync(path.join(dir,'src/Modules/CalcPerform.lua'))));
   const active='<Gem nameSpec="Controlled Destruction" gemId="Metadata/Items/Gems/SupportGemControlledDestruction" variantId="ControlledDestructionSupport" level="1" quality="0" enabled="true"/>';
   const helm='Rarity: RARE\nTest\nKamasan Tiara\nItem Level: 81\nSockets: S\nRune: Glacial Rune\nImplicits: 1\n{enchant}{rune}+14% to Cold Resistance\n+22 to maximum Life';
   const items='<Items activeItemSet="1" weaponSet="1"><Item id="1">\n'+helm+'\n</Item><ItemSet id="1" weaponSet="1"><Slot name="Helmet" itemId="1"/></ItemSet></Items>';

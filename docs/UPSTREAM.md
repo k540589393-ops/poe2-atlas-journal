@@ -171,3 +171,12 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 - 旧转换器使用任务输入和自定义词缀，新版读取任务天赋。适配层复用本项目的 `campaign.js` 和 `passive-core.js` 恢复已核实的任务、属性分配和分支，再由真实引擎加载并导出核对。没有引入另一套伤害公式。
 - [CalcDefence](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcDefence.lua#L323-L369) 提供逐技能保留与剩余精魂。[ConfigOptions](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/ConfigOptions.lua#L199-L205) 表明放旗同时设置近期使用荣耀技能。只取独立试算的抗性，不把条件引入默认伤害。[CalcSetup](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcSetup.lua#L1231-L1239) 中引擎实际分配的授予节点与导出涂油文本分开核验。
 - 执行 `node --test`、`node tools/check-classes.cjs --pob28` 和 `node tools/check-mechanisms.cjs --pob28`。隔离驱动回归可另将 `ATLAS_TEST_POB28` 指向固定源码目录。以上使用合成档案。另以取得授权的本机角色核对原节点、涂油、旗帜连接和不同技能开关，结果不等于游戏实测。
+
+## 侍从攻击归属和属性核算 · alpha.18
+
+- 固定 [PoB2 0.28.0 的 CalcPerform](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcPerform.lua#L2142-L2248)，沿用前述 MIT 许可与本机安装流程。除源码清单外单独校验该文件 SHA-256 为 `75faf33943c3b76ceba93dcdb05b184d32a8750dd7d6f61b6afcd1521e025630`。安装时将上游需求计算块复制进本机驱动，保留源文件和许可。使用独立输出表分别重算辅助宝石合计、去除物品自身要求的全部宝石门槛与本体总门槛。重放全部需求无法还原原始值时放弃分算。
+- [召唤侍从](https://poe2db.tw/us/Summon_Squire)列出侍从属性与镶嵌技能的关系。该说明不足以证明国服本体可忽略镶嵌技能的需求。仅对已核对的旋风击、风雷钟展示条件结果。游戏实际判定待测。
+- [CalcActiveSkill](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/blob/e149e23ace8f0af29a50b385d0703c28b3b74701/src/Modules/CalcActiveSkill.lua#L986-L1060)和现成 MCP 能读技能与武器。用 `node tools/probe-native-squire.cjs` 验证引擎实际采用的角色和装备。合成侍从攻击随本体武器变化，无法代表侍从。保留本体其他独立攻击的输出。
+- 市集补查复用原国服查询器、报价复核、同币种预算检查与整套枚举。合成测试只覆盖返回内容和顺序，不证明真实库存。
+
+国服属性词缀按本机静态说明表中 `global_skill_gems_no_attribute_requirements` 和 `global_gem_attribute_requirements_+%` 的措辞匹配。锁定提供全局豁免或改变宝石需求的旧件，同类候选也不自动推荐。合成触发组用 14 级暴击时施放和彗星，16 级彗星与高需求胸甲的引擎对照见 `test/pob-actors.test.cjs`。17 级彗星在全局豁免生效时宝石需求可从 126 降到零，不能将此低值外推到卸下豁免头盔后。未将国服游戏文件打包或发布。

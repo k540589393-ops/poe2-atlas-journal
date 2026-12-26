@@ -99,7 +99,9 @@ function activeRequirements(){
  const gear=P.gear.filter(g=>group==='auto'||!groupOf(g)||groupOf(g)===group);
  return [...gear.map(g=>({slot:g.slot,name:g.name||g.base,req:requirements(g.req)})),
   ...P.skills.filter(s=>!P.gear.some(g=>grantsSkill(g,s))).map(s=>({slot:null,name:s.name,req:requirements(s.req)})),
-  ...P.skills.flatMap(s=>s.name==='不灭传承'?(s.linked||[]).filter(g=>g.support===false).map(g=>({slot:null,name:g.name,req:requirements(g.req)})):[])];
+  // Triggered actives also survive a gear swap. Squire attacks have a
+  // separate actor check. Combined support costs come from the engine.
+  ...P.skills.flatMap(s=>s.name!=='召唤侍从'&&Array.isArray(s.linked)?s.linked.filter(g=>g?.support===false).map(g=>({slot:null,name:g.name,req:requirements(g.req)})):[])];
 }
 function buildNeeds(){
  const job=vocation(),gm=gemGoal(),floor={int:0,dex:0,str:0};
@@ -236,13 +238,15 @@ const ATTRIBUTES_INFO = [
 const resistanceGroups=RESISTANCES_INFO.map(x=>[...x.elements.map(k=>({fire:'fire',cold:'ice',lightning:'light'})[k]),...(x.chaos?['chaos']:[])]);
 const attrGroups=ATTRIBUTES_INFO.map(x=>x.attributes);
 const statText=line=>line.normalize('NFKC').replace(/−/g,'-').replace(/\s/g,'').replace(/\((?:implicit|rune|desecrated|fractured|crafted|explicit|enchant|mutated|augmented)\)$/i,'');
-// These effects change the resistance rules themselves. A flat delta cannot
-// establish a safe result for either adding or removing such an item.
+// Global exemptions and changes to resistance rules cannot be rebuilt by
+// applying flat deltas. An item's own "穿戴对人物属性无需求" remains local.
 function unsafeReplacement(g){
  for(const line of g?.mods||[]){
   if(typeof line!=='string')continue;
   const t=statText(line);
-  if(/^(?:(?:你的)?(?:所有属性|全属性|力量|敏捷|智慧|属性)(?:提高|降低)\d+%|[+-]?\d+%(?:所有属性|全属性|力量|敏捷|智慧)|(?:装备|物品|技能宝石)的?属性需求(?:降低|提高)\d+%)$/.test(t))
+  if(/^(?:(?:你的)?(?:所有属性|全属性|力量|敏捷|智慧|属性)(?:提高|降低)\d+%|[+-]?\d+%(?:所有属性|全属性|力量|敏捷|智慧))$/.test(t)||
+     /(?:装备和技能宝石|装备|物品|技能宝石|辅助宝石|宝石)(?:的|对)?(?:人物)?属性(?:无需求|需求(?:降低|提高|增加|减少|为0|归零|减半))/.test(t)||
+     /^(?:skillgems|supportgems|gems|items)havenoattributerequirements$/i.test(t))
    return '改变属性倍率或需求，需手动核对';
   if(!line.includes('抗性'))continue;
   if(/^(?:你)?(?:没有|不具有|不拥有)(?:所有|全部)?(?:元素|火焰|冰霜|闪电|混沌)?抗性$/.test(t)||
