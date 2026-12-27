@@ -2,6 +2,13 @@
 
 每项新能力优先寻找成熟实现。记录所用版本、许可证、适配原因和测试结果。优先通过现成接口接入。已有工具能算出的数值，由工具提供给 AI。
 
+## 航海炸坟助手 v1.4.1
+
+- 独立的 Windows x64 程序。使用系统自带的 .NET Framework 4.8、WPF 和 Windows.Media.Ocr，不分发运行时或语言包。中文识别依赖本机 OCR 支持。
+- 船位和流言参考 [PoE2DB 岛屿流言](https://poe2db.tw/cn/Island_Rumours)。[符文组合](https://poe2db.tw/cn/Runeshape_Combinations)提供名称、等级和顺序，v1.4.1 的 `Runes.txt` 保留 324 条组合，价格由玩家填写。开发时可手动运行 `Update-Runes.ps1` 后重新编译。
+- [Mobalytics 探险攻略](https://mobalytics.gg/poe-2/profile/lolcohol/guides/grand-expeditions-and-logbooks)的图例用于校准局部颜色对比度。[探险连线示例](https://epoe.io/guides/expedition-chain)和[路线绘制工具](https://poe2lens.com/path_drawer.html)用于对比交互方式。为适配国服居中地图、遮挡时的保守起点和本机画面位移，自行实现图标判别、连线和估算区域。未打包攻略原图、游戏素材包或上述网站的代码。引用不代表上游提供许可或背书。
+- 在 Windows 上从源码构建，运行 [助手测试](../voyage-helper/README.md#从源码构建)。用合成图像、模拟日志和固定几何样例检查识别、跟随、炸药余量和落点范围。这些测试不能说明所有分辨率和岛屿的实机识别率。连续跟随默认关闭，使用前请阅读 [GGG 第三方工具说明](https://www.pathofexile.com/developer/docs)。
+
 ## 已采用
 
 | 用途 | 来源 | 复用方式与边界 |

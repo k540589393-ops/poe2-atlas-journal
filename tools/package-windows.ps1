@@ -25,7 +25,7 @@ if(!$NodeArchive){
 if((Get-FileHash -LiteralPath $NodeArchive).Hash -ne $zipHash){throw 'Unexpected Node.js archive digest.'}
 $package=Join-Path $out 'poe2-atlas-journal-windows.zip'
 if(Test-Path -LiteralPath $package){throw 'Source archive already exists.'}
-git -C $source archive --format=zip -o $package HEAD -- . ':(exclude)test' ':(exclude).gitattributes' ':(exclude).gitignore' ':(exclude)AGENTS.md'
+git -C $source archive --format=zip -o $package HEAD -- . ':(exclude)test' ':(exclude).gitattributes' ':(exclude).gitignore' ':(exclude)AGENTS.md' ':(exclude)voyage-helper' ':(exclude)tools/verify-client'
 if($LASTEXITCODE){throw 'git archive failed.'}
 $entries=tar.exe -tf $package
 if($LASTEXITCODE -or ($entries -match '(^|/)(profiles|engines|runtime|\.env|\.git|test|work)(/|$)|\.(log|zip|exe|dll|key|pem)$')){throw 'Invalid release content.'}

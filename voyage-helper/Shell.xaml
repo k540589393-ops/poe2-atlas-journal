@@ -1,0 +1,86 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="航海炸坟助手" Width="608" Height="900" MinWidth="522" MinHeight="590" WindowStyle="None"
+ ResizeMode="CanResizeWithGrip" Background="#F4F3ED" FontSize="14" FontFamily="Microsoft YaHei UI"
+ TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" Foreground="#182F35" SnapsToDevicePixels="True">
+ <Window.Resources>
+  <Style TargetType="{x:Type Button}">
+   <Setter Property="Background" Value="#E4ECE8"/>
+   <Setter Property="Foreground" Value="#194D49"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="11,7"/>
+   <Setter Property="FontWeight" Value="Medium"/>
+   <Setter Property="Template">
+    <Setter.Value><ControlTemplate TargetType="{x:Type Button}">
+     <Border Name="frame" CornerRadius="6" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#82C3B3"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="frame" Property="Opacity" Value="0.68"/></Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="frame" Property="BorderBrush" Value="#419A92"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="frame" Property="Opacity" Value="0.55"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="{x:Type TextBox}">
+   <Setter Property="Background" Value="#FFFEFA"/><Setter Property="Foreground" Value="#162F35"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Padding" Value="10,7"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#C9D6D1"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+    <Border Name="edge" CornerRadius="5" Background="{TemplateBinding Background}" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+     <ScrollViewer x:Name="PART_ContentHost"/>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="edge" Property="BorderBrush" Value="#167E70"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Padding" Value="9,7"/>
+   <Setter Property="Foreground" Value="#173D43"/>
+  </Style>
+  <Style TargetType="ScrollBar">
+   <Style.Triggers>
+    <Trigger Property="Orientation" Value="Vertical"><Setter Property="Width" Value="10"/></Trigger>
+    <Trigger Property="Orientation" Value="Horizontal"><Setter Property="Height" Value="10"/></Trigger>
+   </Style.Triggers>
+  </Style>
+ </Window.Resources>
+ <Border Background="#F4F3ED" BorderBrush="#1A4149" BorderThickness="1">
+  <DockPanel>
+   <Grid Name="Mast" DockPanel.Dock="Top" Height="75" Background="#112F39" ClipToBounds="True">
+    <Canvas IsHitTestVisible="False">
+     <Path Opacity="0.65" Stroke="#2C5459" StrokeThickness="1" Data="M98 80 Q180 22 240 56 T399 12 L440 -19 M112 80 Q180 30 240 63 T405 18 L450 -20 M126 80 Q180 38 240 70 T411 24 L458 -22 M140 80 Q180 46 240 77 T417 30 L470 -30"/>
+     <Ellipse Canvas.Left="19" Canvas.Top="14" Width="46" Height="46" Stroke="#61847F"/>
+     <Path Fill="#F1C989" Data="M42 8 L47 35 L42 38 L37 35 Z M12 37 L35 35 L35 39 Z M71 37 L49 35 L49 39 Z"/>
+     <Path Fill="#76CEC0" Data="M42 66 L37 40 L42 37 L47 40 Z M25 44 L35 44 L42 48 L49 44 L59 44 L50 50 L34 50 Z"/>
+     <Ellipse Canvas.Left="39" Canvas.Top="34" Width="6" Height="6" Fill="#F4F2DF"/>
+    </Canvas>
+    <StackPanel Margin="80,13,0,0" IsHitTestVisible="False">
+     <TextBlock Text="航海炸坟助手" Foreground="#FEFCF2" FontWeight="SemiBold" FontSize="20"/>
+     <TextBlock Text="流放之路 2     /     国服 1.0     ·     先祖秘藏" Foreground="#A2C8C1" FontSize="12" Margin="0,3,0,0"/>
+    </StackPanel>
+    <StackPanel Name="Actions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/>
+   </Grid>
+   <Border DockPanel.Dock="Top" Background="#E4F0EA" BorderBrush="#C3DCD4" BorderThickness="0,0,0,1">
+    <StackPanel Name="Live" Margin="18,8,18,9"/>
+   </Border>
+   <Border DockPanel.Dock="Top" Background="#FFFEFA" BorderBrush="#D9DFD8" BorderThickness="0,0,0,1">
+    <UniformGrid Name="Tabs" Columns="6" Height="52" Margin="12,0"/>
+   </Border>
+   <Border DockPanel.Dock="Bottom" Background="#E9EDE6" BorderThickness="0,1,0,0" BorderBrush="#D5DDD7">
+    <Grid Margin="18,7,17,7">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <TextBlock Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48645F"/>
+     <Button Name="Info" Grid.Column="1" FontSize="12" Content="使用与来源" Background="Transparent" Padding="8,4"/>
+    </Grid>
+   </Border>
+   <ScrollViewer Name="Viewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+    <StackPanel Name="Body" Margin="19,15,19,20"/>
+   </ScrollViewer>
+  </DockPanel>
+ </Border>
+</Window>

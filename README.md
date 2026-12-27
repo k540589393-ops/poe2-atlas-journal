@@ -1,5 +1,7 @@
 # 矿泉水的《流放之路异界手记》
 
+**航海炸坟助手 v1.4.1**　[下载独立桌面版（Windows x64）](https://github.com/k540589393-ops/poe2-atlas-journal/releases/download/voyage-v1.4.1/voyage-helper-windows-x64.zip) · [看落点示意图和使用说明](voyage-helper/README.md) · [版本与校验值](https://github.com/k540589393-ops/poe2-atlas-journal/releases/tag/voyage-v1.4.1)。和手记分开运行、分开更新，解压后打开 `Voyage.exe`。建议保留默认的单次读图模式。
+
 **v1.6.0-alpha.24 体验版** · 《流放之路 2》国服玩家的本机网页工具。导入 WeGame 构筑后，可以查天赋路线、试算换装、一键搜索国服市集。AI 顾问能帮你优化现有 BD、围绕目标技能配装，或比较保留现有装备时有哪些转型方向。
 
 **先试天赋和技能，再决定要不要换装**　在「技能搭配」展开「先看天赋和技能 · 不换装备」。旋风击骑士可以预览最多六点的路线，过路点也计入消耗。填入剩余普通点数后可选主路线或备选，再分别比较旋风击、落钟和震波的等级收益。填好侍从节杖后，联合试穿会用选定路线重算整套。缺少命中等关键信息时保留试算，暂不分档。[路线选择和联合试穿](docs/SQUIRE-OUTPUT.md#天赋技能与装备对照)

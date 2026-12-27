@@ -1,0 +1,9 @@
+*.exe
+*.pdb
+*.dll
+*.log
+*.bak
+*.csv
+航海存档.xml*
+bin/
+obj/
