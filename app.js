@@ -279,6 +279,44 @@ function notifySync(msg){
  el.textContent=msg;el.hidden=false;
  toastTimer=setTimeout(()=>el.hidden=true,6500)
 }
+// Keep user-entered what-if inputs across an automatic refresh, never
+// transfer an import, a paid route, a quote or an engine result.
+function skillDraft(){
+ if(location.hash!=='#skills')return null;
+ const growth=$('#growthPanel'),pob=$('#pobTrial');
+ if(!growth?.open&&!pob?.open)return null;
+ const fields=['growthPoints','growthStrike','growthWave'];
+ const el=$('#sqForm')?.elements;
+ return {growth:!!growth?.open,pob:!!pob?.open,values:fields.map(k=>[k,el?.[k]?.value]),
+  engine:$('#pobTrial form')?.elements.engineVersion.value}
+}
+function restoreSkillDraft(d,changes){
+ if(!d||location.hash!=='#skills')return;
+ const growth=$('#growthPanel'),pob=$('#pobTrial');
+ const reason=changes.slice(0,3).join('，')||'角色或资料已更新';
+ if(d.growth&&growth){
+  growth.open=true;
+  const form=$('#sqForm');
+  for(const [k,v] of d.values)if(v!=null&&form.elements[k])form.elements[k].value=v;
+  form.resetGrowthDraft?.();
+  const view=$('#growthView');
+  if(view){
+   view.verifiedRoute=null;
+   view.textContent=reason+'。已保留输入假设，请核对点数和有效等级，再比较天赋与技能。'
+  }
+ }
+ if(d.pob&&pob){
+  const form=$('#pobTrial form');
+  if(['0.26.0','0.28.0'].includes(d.engine)){
+   form.elements.engineVersion.value=d.engine;
+   form.engineChosen=true;
+   toggleRewards(form)
+  }
+  pob.open=true;
+  form.querySelector('output').textContent=reason+'。旧构筑和试算结果已失效，请重新生成并带入路线。'
+ }
+ notifySync(reason+'。原试算已失效。')
+}
 async function sync(force=false){
  if(demo){info();return}
  if(!online){status='离线快照';badge();return}
@@ -295,10 +333,11 @@ async function sync(force=false){
  state=d;
  const dbChanged=d.dbRevision&&d.dbRevision!==db.revision&&await loadDB().catch(()=>false);
  if(hash!==d.hash||dbChanged){
-  const before=marketItem()?.name;
+  const before=marketItem()?.name,openTrial=skillDraft();
   hash=d.hash;Object.assign(P,d.profile);
   if(before!==marketItem()?.name)pasted='';
   draft=null;render(true);document.title=(P.hero||J.hero)+' · 异界手记';
+  restoreSkillDraft(openTrial,changes);
   if(modal.open&&modal.querySelector('.explain'))basis()
  }
  hasSync=true;status='已同步 '+stamp(d.checked);

@@ -27,6 +27,28 @@ end
 -- CalcDefence.doActorLifeManaSpiritReservation records each final amount
 -- on the active skill. SpiritReserved is capped, SpiritUnreserved is not.
 -- Per-skill rounding of percentage costs can differ from the aggregate.
+-- CalcDefence writes the final resistance and the gap to the actual
+-- cap, even if the character is below that cap. Never assume 75.
+local function armour28(output)
+ local caps, sockets = {}, {}
+ for _,elem in ipairs({"Fire","Cold","Lightning","Chaos"}) do
+  local stat=elem.."Resist"
+  local value,missing=num(output[stat]),num(output["Missing"..stat])
+  if value and missing and missing>=0 then caps[stat]=value+missing end
+ end
+ for _,slot in ipairs({"Helmet","Body Armour","Gloves","Boots","Weapon 2"}) do
+  local item=equipped_item(slot)
+  if item and not item.corrupted and not item.mirrored and not item.sanctified and
+    (item.rarity=="NORMAL" or item.rarity=="MAGIC" or item.rarity=="RARE") and
+    item.runes and (item.itemSocketCount or 0)>0 and item.itemSocketCount<=3 and
+    item:GetSocketedAugmentTypes()=="armour" then
+   local entries={}
+   for i=1,item.itemSocketCount do entries[i]=item.runes[i] or "None" end
+   sockets[slot]=entries
+  end
+ end
+ return caps,sockets
+end
 local function spiritCosts28(output)
  local player=build.calcsTab.mainEnv.player
  if not player.activeSkillList or not num(output.Spirit) or not num(output.SpiritUnreserved) then return nil end

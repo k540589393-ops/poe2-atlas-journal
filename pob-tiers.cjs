@@ -7,7 +7,7 @@ const check=(ok,message)=>{if(!ok)throw Object.assign(Error(message),{publicMess
 function baseline(scene){
  const {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,unit}=scene;
  return {skillId,group,weaponSet,tree,enemy,sheet,freeSpirit,requirements,levelRequirements,pools,dps,
-  maximumHit:scene.maximumHit,enemyDefense:scene.enemyDefense,playerHitStats:scene.playerHitStats,playerHitDamage:scene.playerHitDamage,
+  maximumHit:scene.maximumHit,resistCaps:scene.resistCaps,armourSockets:scene.armourSockets,enemyDefense:scene.enemyDefense,playerHitStats:scene.playerHitStats,playerHitDamage:scene.playerHitDamage,
   manaCost:scene.manaCost,manaRate:scene.manaRate,payable:scene.payable,unsupported:scene.unsupported,
   showAverage:scene.showAverage,averageDamage:scene.averageDamage,statSet:scene.statSet,
   unit:unit&&[unit.id,unit.action,unit.count,unit.hitDps,unit.spiritCost]}
@@ -24,7 +24,7 @@ function defenses(scene){
  for(const k of ['FireResist','ColdResist','LightningResist','ChaosResist']){
   if(Number.isFinite(scene.pools[k]))totalResist[k]=scene.pools[k]
  }
- return {sheet:scene.sheet,...(Object.keys(totalResist).length?{totalResist}:{}),
+ return {sheet:scene.sheet,...(scene.resistCaps?{resistCaps:scene.resistCaps}:{}),...(Object.keys(totalResist).length?{totalResist}:{}),
   life:scene.pools.Life,es:scene.pools.EnergyShield,freeSpirit:scene.freeSpirit,
   manaCost:scene.manaCost,manaRate:scene.manaRate,payable:scene.payable}
 }
@@ -42,6 +42,7 @@ function summary(r,control,ticket,index){
   gaps:steps.deficits(state),intermediate:r.steps.slice(0,-1).filter(s=>s.gaps.length).map(s=>({kind:s.kind,gaps:s.gaps})),
   ...defenses(state),requirements:state.requirements,levelRequirements:state.levelRequirements};
  if(r.audit28?.banner)row.banner=r.audit28.banner.after;
+ if(r.runeTrial)row.runeTrial=require('./pob-rune-trial.cjs').brief(r.runeTrial);
  if(r.audit28?.scenario)row.spiritScenario=r.audit28.scenario[1];
  if(!steps.manaGap(state)&&steps.manaGap(r.after.boss))row.gaps.push('标准首领场景魔力池不足以使用一次主技能');
  for(const key of ['map','boss']){

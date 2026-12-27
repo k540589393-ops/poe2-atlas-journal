@@ -157,6 +157,18 @@
 
 不能与同一请求的 `equipment` 重复部位。`equipment[].runeMods` 仍表示候选物品自带的词缀，不应重复添加到净变化。MCP 独立导出码试算不读取手记中的锁定清单，客户端需要遵守玩家设置。查看 `steps` 的 `runes` 及其前一步的属性差异，再检查最后的缺口。
 
+### 自动补抗
+
+`pob_compare` 使用 0.28.0 新适配器时，可在完整导出码请求中合并以下片段。必填 `locked`，无锁定部位时填空数组。`maxChanges` 可选 1 至 6，默认 6。
+
+```json
+{"engineVersion":"0.28.0","autoRunes":{"locked":["BodyArmour"],"maxChanges":2}}
+```
+
+不能同时传 `runes` 或非零的 `life`、`fire`、`cold`、`light`、`chaos` 差值。用引擎在同一导出码中读到的防具孔，跳过本次试穿部位和锁定件。独立 MCP 请求由调用方列全要保留的防具，不能依赖网页档案的锁定状态。
+
+原结果保留。`runeTrial.plans` 是逐档预估，只有最后一档会提交复验。先检查 `reason`、`warning`、`proof.ok` 和 `proof.gaps`。没有成功的 `proof` 时不要把预估值写成已验证提升。即便成功，也不代表补齐所有抗性或买得到材料。战旗条件、复验单位和实测要求见[补抗说明](POB.md#自动补抗并复验)。
+
 ## 比较辅助宝石
 
 用 `pob_supports` 读取当前配置，灵体要提供 `minion.id` 与 `minion.action`。在 `pob_compare` 使用同一构筑、组、武器和动作。`index` 从 1 开始，包括主动宝石，取自 `current`。以下字段示例假设第二颗为精准破坏。
@@ -391,7 +403,9 @@ PoB 0.28 的 `audit28.enemies.before` 和 `after` 分别保留 map 和 boss 的�
 {"available":2,"whirling":1,"bell":0}
 ```
 
-- `available` 为剩余普通点数 0 到 150。留空仅预览，搜索深度最多 3 点。额外有效等级各 0 到 5，合计等级不能超过 40，不能与杖的加级重复计入。
-- `squire_review.growth` 包含逐档 `routes`、选中点数 `selected`、`skills.next`、`skills.selected` 与无法试算的原因。普通点数未知时不要假设玩家有点。`build_context` 通过「天赋技能对照」提供同类事实。
+- `available` 为剩余普通点数 0 到 150。留空仅预览，搜索深度最多 6 点，包含过路点。额外有效等级各 0 到 5，合计等级不能超过 40，不能与杖的加级重复计入。
+- `squire_review.growth` 返回逐档 `routes`、备选 `alternatives`、选中点数 `selected`、节点顺序 `selectedPath`、`skills.next`、`skills.selected` 与无法试算的原因。`build_context` 通过「天赋技能对照」提供同类事实。
+- 指定路线时用当前结果中一条路线的 `nodes.map(n => n.id)` 填入 `squire.growth.path`，附上玩家确认的 `available`。传 1 至 6 个有序节点编号，不传路线排名。顺序不符、点数不足或当前角色已无该路线时会拒绝。选中备选后同档主备会交换，以返回的 `selectedPath` 为准。省略 `path` 恢复自动选路。
 - `compare_kits` 的 `joint: true` 支持只填现用杖和本体候选。`training` 为同一份调整，`reference` 在原装上独立试天赋、技能及两者。`samples[].view` 仅换装，`growthTrial` 同时试算所选调整。四类数值均相对原装，切勿叠乘。`evidence.low` 仅取参与评估的各项下界。`window` 仅在有命中记录时提供。
 - `tiers` 依据装备自身证据逐币比较，`labels` 可重复落在同一套。核对 `missing`、`needsCheck` 和同编号样本的 `notes`。空列表表示本次无法选档。由网页带入的 PoB 宝石证据由服务端复核，不接受外部直接传入的验证结论。详见[计算边界](SQUIRE-OUTPUT.md#天赋技能与装备对照)。
+- `compare_kits.items[].price` 为 0.001 到 99999，最多三位小数。超出精度会拒绝，不能将超支舍入到预算内。`wallet` 分别用 `exalted`、`chaos`、`divine` 表示整数额度，未启用的币种不可支付。联合试穿还会核对侍从杖限额、本体与杖的总支出。MCP 手填报价不证明在售。

@@ -3,6 +3,7 @@ const {allocated}=require('./build-kit.js');
 const graph=require('./passive-core.js');
 const tree=require('./passive-tree.js');
 const {modsFromLines}=require('./squire-output.cjs');
+const radius=require('./squire-radius.cjs');
 const {isTalentName}=require('./wegame-talents.cjs');
 const list=a=>Array.isArray(a)?a:[];
 const norm=s=>typeof s==='string'?s.trim().toLowerCase().replace(/\s+/g,''):'';
@@ -97,8 +98,8 @@ function passiveFacts(p={},set='auto'){
  const sources=new Map(ids.filter(id=>!graph.quest.known(id)).map(id=>[id,'tree']));
  r.nodeCount=sources.size;
  for(const item of gear.filter(g=>g.slot==='Amulet')){
-  for(const line of list(item.mods)){
-   const text=typeof line==='string'&&/^(?:配置|Allocates)\s+(.+)$/i.exec(line.trim())?.[1];
+  for(const line of list(item.mods).flatMap(raw=>typeof raw==='string'?raw.split(/[\r\n]+/):[])){
+   const text=/^(?:\{enchant\}\s*)?(?:配置|Allocates)\s+(.+)$/i.exec(line.trim())?.[1]?.replace(/\s*[(（]enchant[)）]$/i,'').trim();
    if(!text)continue;
    const id=anointId(text,role);
    if(!id){r.limits.push('项链涂油未能对应唯一节点，未计入。');continue}
@@ -108,6 +109,9 @@ function passiveFacts(p={},set='auto'){
   }
  }
  let treeAura=0,gearAura=0,allies=true;
+ r.radius=stale?null:radius.coverage(p,sources);
+ if(r.radius&&[...r.radius.notables,...r.radius.small,{id:r.radius.socket}].some(({id})=>
+  t.names?.[id]&&!sameName(graph.lookup(id,role),t.names[id])))r.radius=null;
  const ignored=new Set();
  for(const [id,source] of sources){
   const n=graph.lookup(id,role);
@@ -126,16 +130,16 @@ function passiveFacts(p={},set='auto'){
   for(const stat of n.stats){
    const modifier=/^(所有属性提高|装备和技能宝石的属性需求降低)\s*(\d+)%$/.exec(stat);
    if(modifier){
-    const key=modifier[1]==='所有属性提高'?'allAttributes':'reducedRequirements',value=Number(modifier[2]);
+    const key=modifier[1]==='所有属性提高'?'allAttributes':'reducedRequirements',value=radius.scaled(r.radius,id,Number(modifier[2]));
     r[key]+=value;r.contributions.push({id,name:n.name,stat,key,value,source});continue
    }
    const effect=field(stat);
    if(effect){
-    const [key,value]=effect;
+    const [key,raw]=effect,value=radius.scaled(r.radius,id,raw);
     if(key==='aura')treeAura+=value;
     else if(['presence','extraCold','extraChaos'].includes(key))r[key]+=value;
     else r.mods[key]+=value;
-    r.contributions.push({id,name:n.name,stat,key,value,source})
+    r.contributions.push({id,name:n.name,stat:value===raw?stat:stat+'（范围修正后 '+value+'%）',key,value,source})
    }else if(/(?:伙伴|友军|召唤生物|Minion|Companion|Allies)/i.test(stat)&&/伤害|攻击|暴击|保留|猛攻|命中|技能速度|Damage|Speed|Crit/i.test(stat)){
     ignored.add(stat)
    }
@@ -147,6 +151,7 @@ function passiveFacts(p={},set='auto'){
   if(effect?.[0]==='aura')gearAura+=effect[1];
   if(effect?.[0]==='presence')r.gearPresence+=effect[1]
  }
+ radius.apply(r);
  r.companionStrength=r.sturdyAlly&&Number.isInteger(p.str)&&p.str>=0?p.str:null;
  r.banner=bannerFacts(p,r,gearAura,treeAura,allies);
  r.mods.ignored=[...ignored];

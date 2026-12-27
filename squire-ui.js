@@ -2,6 +2,10 @@
 const squireUI=(()=>{
  const enabled=()=>online&&P.skills?.some(s=>s.name==='召唤侍从'&&s.supports.includes('旋风击'));
  const stateKey=()=>[hash,saved.strategy?.weaponSet||'auto'].join('/');
+ const route=()=>{
+  const view=document.getElementById('growthView'),pick=view?.verifiedRoute;
+  return pick&&pick.stamp===stateKey()?structuredClone(pick):null
+ };
  const input=()=>enabled()&&saved.squire?.stamp===stateKey()?saved.squire.data:undefined;
  const kitStamp=()=>JSON.stringify([stateKey(),saved.strategy,saved.price,pointCounts()]);
  const kit=()=>input()&&saved.squire.kitStamp===kitStamp()?saved.squire.kit:undefined;
@@ -85,7 +89,7 @@ const squireUI=(()=>{
    '<p>辅助红 / 绿 / 蓝 '+[b.counts.str,b.counts.dex,b.counts.int].join(' / ')+'，未分类 '+b.counts.unknown+'。嵌入的主动技能不计入颜色。</p></details>'+
    '<details><summary>天赋 '+t.nodeCount+' · 涂油 '+(lines(t.anoints)||'未核实')+' · 珠宝 '+(b.jewels.known?b.jewels.items.length:'未核实')+'</summary>'+
    '<p>顽强的战友传递力量 '+(t.companionStrength??'未核实')+'，未换算伤害。天赋在场范围提高 '+t.presence+'%，装备提高 '+t.gearPresence+'%。</p>'+
-   '<p>天赋提供伙伴与召唤伤害提高 '+t.mods.minionDamage+'%，攻速提高 '+t.mods.minionSpeed+'%，在场友军伤害提高 '+t.mods.allyDamage+'%。</p>'+
+   '<p>天赋及已计入的范围珠宝提供伙伴与召唤伤害提高 '+t.mods.minionDamage+'%，攻速提高 '+t.mods.minionSpeed+'%，暴击率提高 '+t.mods.minionCrit+'%，在场友军伤害提高 '+t.mods.allyDamage+'%。</p>'+
    '<p>额外冰霜 '+t.extraCold+'%，额外混沌 '+t.extraChaos+'%，独立于伤害提高。</p>'+
    '<p>节点选择 '+(lines(t.overrides.map(x=>x.name))||'未见')+'。未映射 '+t.unknown.length+' 项。</p>'+
    foot+[...b.jewels.notes,...t.limits].map(n=>'<p>'+esc(n)+'</p>').join('')+
@@ -100,7 +104,7 @@ const squireUI=(()=>{
    <div id="sqNow"></div>
    <form id="sqForm">
    <details class="bellLab" id="growthPanel"><summary>先看天赋和技能 · 不换装备</summary>
-    <p>可直接查看下一到三点的天赋和技能等级收益。填入剩余点数后，合换时也会试算可用路线。缺少点数时只预览。</p>
+    <p>沿现有天赋找最多六个普通点，包含过路点和可核实的核心天赋。填写剩余点数后可指定路线，在联合试穿或下方 PoB2 试算里复核。</p>
     <div class="sqGrid">
      <label>剩余普通天赋点<input type="number" name="growthPoints" min="0" max="150" placeholder="未知留空" value="${esc(a.growth?.available??'')}"></label>
      <label>旋风击额外有效等级<input type="number" name="growthStrike" min="0" max="5" placeholder="0" value="${esc(a.growth?.whirling??'')}"></label>
@@ -108,6 +112,7 @@ const squireUI=(()=>{
     </div>
     <p>额外等级只填装备候选之外的变化。不要重复填杖上的技能等级。想计入敌人防御和回放，请在下方填现用节杖、手套及战斗条件。</p>
     <button class="gold" type="button" id="growthRun">比较天赋与技能</button>
+    <button type="button" class="more" id="growthAuto">恢复自动选路</button>
     <div id="growthView" aria-live="polite"></div>
    </details>
    <details><summary>校准异界抗性与侍从节杖${a.neutral?' · 已记录无旗面板':''}</summary>
@@ -151,6 +156,8 @@ const squireUI=(()=>{
   const form=$('#sqForm');if(!form)return;
   const status=$('#sqStatus'),stamp=stateKey(),info=$('#sqResult'),el=form.elements;
   let turn=0,mapFromShare=input()?.mapFromShare===true;
+  let growthPath=input()?.growth?.path,resetGrowthPath=false;
+  const growthView=$('#growthView');
   for(let i=0;i<3;i++)el['map'+i].addEventListener('input',()=>{mapFromShare=false});
   const val=k=>el[k].value===''?undefined:Number(el[k].value);
   function config(){
@@ -158,7 +165,7 @@ const squireUI=(()=>{
    a.mapFromShare=mapFromShare;
    a.freeSpirit=val('freeSpirit');a.freeWithoutFlags=val('freeWithoutFlags');
    a.combat=squireCombatUI.config(el,val);
-   a.growth={available:val('growthPoints'),whirling:val('growthStrike'),bell:val('growthWave')};
+   a.growth={available:val('growthPoints'),whirling:val('growthStrike'),bell:val('growthWave'),path:growthPath};
    a.staff=staffUI.config(el,val);
    if(el.sceptre.value.trim())a.sceptre=el.sceptre.value.trim();
    a.environment=Object.fromEntries(['penalty','maxPenalty','hit','recent','whirling'].map(k=>[k,val(k)]));
@@ -213,6 +220,8 @@ const squireUI=(()=>{
    }catch(e){if(turn===current)bellView.textContent=e.message}
   };
   async function run(submit,preview=false,development=false){
+   resetGrowthPath=false;
+   growthView.verifiedRoute=null;
    const current=++turn;
    const owner=$('#sqOwner');
    owner.textContent=preview?'正在试穿…':'';
@@ -229,7 +238,10 @@ const squireUI=(()=>{
     if(current!==turn||!form.isConnected||stamp!==stateKey())return;
     if(d.error)throw Error(d.error);
     if(!response.ok)throw Error('侍从计算接口不可用，请检查手记版本。');
-    $('#growthView').innerHTML=jointUI.growth(d.growth);
+    if(!form.growthDraft||submit||preview||development){
+     growthView.innerHTML=jointUI.growth(d.growth);
+     if(d.growth?.selectedPath)growthView.verifiedRoute={stamp,available:d.growth.settings.available,ids:d.growth.selectedPath};
+    }
     owner.innerHTML=ownerView(d.sceptre);
     if(submit){
      if(squire.staff&&d.staff){
@@ -260,9 +272,26 @@ const squireUI=(()=>{
   }
   $('#sqPreview').onclick=()=>run(false,true);
   $('#growthRun').onclick=()=>run(false,false,true);
+  const choose=ids=>{
+   growthPath=ids;growthView.verifiedRoute=null;
+   joint.reset();info.replaceChildren();growthView.textContent='按当前角色核对指定路线…';
+   run(false,false,true)
+  };
+  $('#growthAuto').onclick=()=>choose(undefined);
+  growthView.onclick=e=>{
+   const ids=e.target.closest('[data-growth-path]')?.dataset.growthPath;
+   if(ids)choose(ids.split(',').map(Number))
+  };
+  form.resetGrowthDraft=()=>{growthPath=undefined;growthView.verifiedRoute=null;form.growthDraft=true};
+  form.oninput=e=>{
+   growthView.verifiedRoute=null;
+   if(e?.target===el.growthPoints&&growthPath){growthPath=undefined;resetGrowthPath=true}
+   turn++;staff.reset();joint.reset();info.replaceChildren();$('#sqOwner').replaceChildren();
+   growthView.textContent=resetGrowthPath?'剩余点数已变，已清除手选路线。请重新比较，系统会按新点数自动选路。':'输入已变更，请重新试算。';
+   bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'
+  };
   form.onsubmit=e=>{e.preventDefault();run(true)};
-  form.oninput=()=>{turn++;staff.reset();joint.reset();info.replaceChildren();$('#sqOwner').replaceChildren();$('#growthView').textContent='输入已变更，请重新试算。';bellView.textContent='输入已变更，请重新试算。';status.textContent='输入已变更，请重新试算。'};
   run(false)
  }
- return {input,kit,panel,init,detail}
+ return {input,kit,panel,init,detail,route}
 })();

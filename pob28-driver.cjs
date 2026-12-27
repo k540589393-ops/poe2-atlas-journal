@@ -200,6 +200,7 @@ function driver28(oldDriverText,perform){
    '   elseif result.showAverage then result.averageDamage=num(output.AverageDamage)\n'+
    '   else result.dps=num(stats.offense.CombinedDPS) end\n'+
    '  end\n'+
+   '  result.resistCaps,result.armourSockets=armour28(output)\n'+
    '  result.enemyDefense=enemyDefense28(enemy,skill,output,result)\n'+
    '  result.playerHitStats=playerHitStats28(enemy,skill,flags28,output,result)\n'+
    '  result.playerHitDamage=playerHitDamage28(skill,flags28,output,result)')

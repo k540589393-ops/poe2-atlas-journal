@@ -131,7 +131,7 @@ function evidence(result,profile,group){
   ...(row.averageDamage!=null?{单次平均伤害:row.averageDamage,伤害口径:'已计命中率，不代表每秒伤害。不可用攻速外推。',...(row.statSet?{风雷钟部位:row.statSet===2?'落钟冲击':'震波'}:{})}:{}),
   单次魔耗:row.manaCost,每秒魔耗:row.manaRate,魔耗可支付池:row.payable,生命:row.pools.Life,护盾:row.pools.EnergyShield,魔力:row.pools.Mana,
   ...(row.unit?{灵体动作假设:{名称:row.unit.name,动作:row.unit.actionName,单只命中DPS:row.unit.hitDps,整组动作估算:row.unit.scenario?.total??null,未估算原因:row.unit.reason,模拟整组保留:row.unit.spiritCost,模拟剩余精魂:row.unit.free}}:{}),
-  属性与生效抗性:row.sheet,总抗性:defenses(row).totalResist,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
+  属性与生效抗性:row.sheet,总抗性:defenses(row).totalResist,抗性上限:row.resistCaps,有效生命:row.pools.TotalEHP,单次最大承伤:row.maximumHit});
  const scenarios=k=>({改前:snapshot(result.before[k]),改后:snapshot(result.after[k]),变化百分比:result.delta[k]});
  return {来源:result.engine,转换器:converter,等级:result.level,技能组:result.audit28?.inputGroup??base.group,武器组:base.weaponSet,
   ...(result.audit28?{模拟环境:require('./pob28.cjs').summary(result),引擎减去国服属性与生效抗性:result.panelDifferences,改动前缺口:result.beforeGaps,改动后缺口:result.gaps}:{}),
@@ -140,6 +140,7 @@ function evidence(result,profile,group){
   ...(result.supports?.length?{辅助替换:result.supports.map(x=>({组内序号:x.index,原辅助:require('./pob-supports.cjs').label(x.from),新辅助:require('./pob-supports.cjs').label(x.to)}))}:{}),
   ...(base.unit?{灵体保留核对:result.reservation}:{}),
   ...(result.tiers?{各档对照:result.tiers}:{}),
+  ...(result.runeTrial?{防具符文另行复验:require('./pob-rune-trial.cjs').brief(result.runeTrial)}:{}),
   ...(result.equipped?{换装前缺口:result.beforeGaps,换装后缺口:result.steps?.[0]?.gaps??result.gaps,换装后引擎属性要求:result.steps?.[0]?.requirements??result.after.map.requirements}:{}),
   引擎减去国服面板:{生命:base.pools.Life-profile.life,护盾:base.pools.EnergyShield-profile.es,魔力:base.pools.Mana-profile.mana},
   ...(result.steps?.length?{逐步试算:result.steps,引擎减去国服属性与生效抗性:result.panelDifferences,模拟剩余精魂:result.after.map.freeSpirit,改动前缺口:result.beforeGaps,改动后缺口:result.gaps,天赋点结算:result.passives}:{}),

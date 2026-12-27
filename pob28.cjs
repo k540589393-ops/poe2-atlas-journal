@@ -192,6 +192,34 @@ function bannerRequest(request,base){
    (request.xml.match(/<ConfigSet\s/g)||[]).length!==1||(request.xml.match(/<\/ConfigSet>/g)||[]).length!==1)return null;
  return {...request,xml:request.xml.replace('</ConfigSet>','<Input name="bannerPlanted" boolean="true"/>\n</ConfigSet>')}
 }
+// A matching rounded vector is an explanation to test, never evidence
+// that the share was sampled with banners enabled. Use the original only.
+function bannerDifference(base,profile){
+ const a=base.audit28,pair=a?.banner?.before,set=base.before?.map?.weaponSet;
+ const shared=profile?.res?.slice(0,3);
+ if(!a?.verifiedGrants||!pair||![1,2].includes(set)||!Array.isArray(shared)||shared.length!==3||
+   !shared.every(Number.isInteger)||!pair.on.caps||isDeepStrictEqual(shared,pair.on.effective))return;
+ const report={shared,engine:pair.on.effective,engineCaps:pair.on.caps,verifiedInGame:false,
+  simulatedGaps:pair.on.caps.map((n,i)=>Math.max(0,n-pair.on.effective[i])),
+  shareGapsAtSameCaps:pair.on.caps.map((n,i)=>Math.max(0,n-shared[i]))};
+ const tree=require('./squire-passives.cjs').passiveFacts(profile,String(set));
+ const b=tree.banner,count=b.linked.length;
+ const explanation=['分享值与开旗模拟不同。按引擎上限，分享值还差 '+report.shareGapsAtSameCaps.join(' / ')+
+  '，模拟还差 '+report.simulatedGaps.join(' / ')+' 个百分点。'];
+ if(!tree.stale&&!tree.unknown.length&&count&&b.perBanner>0&&
+    pair.totalGain.every(n=>n===b.floorPerBannerTotal)&&Math.round(b.perBanner)!==Math.floor(b.perBanner)){
+  const nearest=Math.round(b.perBanner)*count;
+  const effective=pair.off.total.map((n,i)=>Math.min(pair.on.caps[i],n+nearest));
+  if(isDeepStrictEqual(shared,effective)){
+   report.hypothesis={perBanner:b.perBanner,count,floor:b.floorPerBannerTotal,nearest,effective};
+   explanation.push('每旗理论 '+b.perBanner+'%，逐旗截断合计 +'+b.floorPerBannerTotal+'%，若逐旗四舍五入则合计 +'+nearest+
+    '%，恰好吻合分享值。实机取整和分享时的开关仍待确认。')
+  }
+ }
+ explanation.push('先对照同一武器组、无减抗地图的开关战旗总抗和上限，暂不据此购买或覆盖符文。');
+ report.note=explanation.join('');
+ return report
+}
 function compareBanner(base,trial){
  const a=base.audit28,b=trial.audit28,keys=['FireResist','ColdResist','LightningResist'];
  check(a?.scenario&&b?.verifiedGrants&&a.inputGroup===b.inputGroup&&a.engineGroup===b.engineGroup&&
@@ -200,7 +228,8 @@ function compareBanner(base,trial){
  function resist(x){
   const total=keys.map(k=>x.pools[k]),effective=keys.map(k=>x.sheet[k]);
   check(total.every(Number.isFinite)&&effective.every(Number.isFinite),'旗帜抗性未能完整回读。');
-  return {total,effective}
+  const caps=keys.map(k=>x.resistCaps?.[k]);
+  return {total,effective,...(caps.every(Number.isFinite)?{caps}:{})}
  }
  const pairs=['before','after'].map(stage=>{
   for(const scene of ['map','boss']){
@@ -398,6 +427,6 @@ function summary(result){
   ...(a.enemies?{敌人防御:a.enemies,敌人防御口径:enemyScope}:{}),
   ...(a.hits?{本体命中与暴击:a.hits,本体命中口径:hitScope}:{}),
   ...(a.damage?{本体命中伤害:a.damage,本体伤害口径:damageScope}:{}),
-  开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,国服已实测:false}
+  开关假设下的改前改后精魂:a.scenario,战旗条件对照仅抗性:a.banner,分享与开旗差异:a.bannerDifference,国服已实测:false}
 }
-module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,validateTree,validateOff,grants};
+module.exports={summary,root,current,previous,engine,available,version,directory,adapt,validate,matchGroup,bannerProof,audit,annotate,switches,readSwitches,bannerRequest,compareBanner,bannerDifference,validateTree,validateOff,grants};

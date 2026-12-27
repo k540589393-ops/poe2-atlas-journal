@@ -132,9 +132,9 @@ function jewelFacts(p,set='auto'){
     (x.notables.length?'（'+x.notables.join('、')+'）':'')+'。'+(values.length?values.join('，')+'。':'')+'不重复加到已有面板。');
   if(x.unknown)notes.push('有 '+x.unknown+' 个节点未识别或接近范围边界，仅列出可证实的覆盖，实际请在游戏中核对。')
  }
- if(items.some(x=>x.area&&!x.notables))notes.push('范围词缀需要核对实际覆盖的已点天赋。插槽编号不能证明覆盖数量，属性和抗性上限不直接叠加到面板。');
+ if(items.some(x=>x.area&&!x.notables))notes.push('范围词缀以天赋分析列出的覆盖为准，未列出的效果仍需核对。插槽编号不能证明覆盖数量，属性和抗性上限不直接叠加到面板。');
  if(items.some(x=>x.tags.includes('亲和')))notes.push('已读到亲和名称，未据名称推算增益或覆盖率。');
  if(items.some(x=>!x.mods.length))notes.push('部分珠宝未读到可确认的中文词缀。');
  return {known:true,items,notes,...totals}
 }
-module.exports={projectJewels,jewelFacts};
+module.exports={projectJewels,jewelFacts,jewelSlots:Object.freeze(jewelSlots)};

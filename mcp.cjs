@@ -58,21 +58,21 @@ const staff=obj({current:text(8192,1),observed,precision,enemyEvasion:num(1e7),p
  targetLevel:num(85,1),enemy:obj({armour:num(1e7),...each(['fire','cold','lightning','chaos'],num(90,-200))}),
  budget:obj(each(['exalted','chaos','divine'],num(99999)),[]),
  candidates:list(obj({text:text(8192,1),observed,precision,currency:choice('exalted','chaos','divine'),price:num(99999,0.000001,'number')},['text']),3)},[]);
-const squire=obj({growth:obj({available:num(150),whirling:num(5),bell:num(5)},[]),sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
+const squire=obj({growth:obj({available:num(150),whirling:num(5),bell:num(5),path:list(num(65535,1),6,1)},[]),sceptre:text(8192,1),neutral:list(num(2000,-200),3,3),map:list(num(2000,-200),3,3),caps:list(num(90,75),3,3),disableFlags:{type:'boolean'},mapFromShare:{type:'boolean'},quality:num(100),combat,staff,freeSpirit:num(1e7),freeWithoutFlags:num(1e7),
     environment:obj({penalty:num(100),maxPenalty:num(30),hit:num(10000000),recent:num(2),whirling:num(40),weights:list(num(100),4,4)},[]),
     weapon:obj({dps:num(1e6,.01,'number'),aps:num(100,.01,'number'),crit:num(100,0,'number')}),maligaro:{type:'boolean'},gloveCrit:num(30,20)},[]);
 const tools=[
  {name:'pob_supports',description:'读取指定 PoB2 技能组现有辅助与可替换的普通辅助。灵体须先确定 minion.id 和 action。可按中英文名称或家族检索，offset 分页。用 index、原英文名和候选英文名交给 pob_compare 复核。',
   inputSchema:obj({code:pobCode,engineVersion,disabledAuras,group:num(100,1),weaponSet:num(2,1),minion,query:text(95),offset:num(1000)},['code'])},
- {name:'pob_compare',description:'用 PoB2 引擎试算普通怪与标准首领。默认 0.26.0，使用新版导出码时指定 engineVersion 为 0.28.0，辅助和灵体需用同一版本。0.28.0 可用 disabledAuras 指定模拟关闭的独立精魂技能，不要推断玩家实际开关。使用玩家提供的压缩导出码，可在 passives 中传玩家确认的普通点数 available 和逐点节点 nodes，属性点指定 attribute。runes 可按防具孔位从 1 开始指定原符文与目标。supports 仅替换现有辅助，先用 pob_supports 核对组内序号及英文名。可升级主技能、调整生命抗性或用已知底材和词缀同时试穿最多三件装备。仅作假设，检查 gaps，不能当作国服实测或召唤总伤。',
-  inputSchema:obj({code:pobCode,engineVersion,disabledAuras,supports:list(obj({index:num(6,1),from:text(95,1),to:text(95,1)}),5,1),runes:list(runeEdit,6,1),passives:passivePlan,equipment:list(trialItem,3,1),minion,group:num(100,1),weaponSet:num(2,1),upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
+ {name:'pob_compare',description:'用 PoB2 引擎试算普通怪与标准首领。默认 0.26.0，使用新版导出码时指定 engineVersion 为 0.28.0，辅助和灵体需用同一版本。0.28.0 可用 disabledAuras 指定模拟关闭的独立精魂技能，不要推断玩家实际开关。使用玩家提供的压缩导出码，可在 passives 中传玩家确认的普通点数 available 和逐点节点 nodes，属性点指定 attribute。0.28.0 可用 autoRunes 自动试补抗并复验，须填已确认的防具锁定部位 locked，禁止与手动符文及生命抗性差值同用。runes 可按防具孔位从 1 开始指定原符文与目标。supports 仅替换现有辅助，先用 pob_supports 核对组内序号及英文名。可升级主技能、调整生命抗性或用已知底材和词缀同时试穿最多三件装备。仅作假设，检查 gaps，不能当作国服实测或召唤总伤。',
+  inputSchema:obj({code:pobCode,engineVersion,disabledAuras,supports:list(obj({index:num(6,1),from:text(95,1),to:text(95,1)}),5,1),runes:list(runeEdit,6,1),autoRunes:obj({locked:list(choice(...Object.keys(runeData.slots)),5),maxChanges:num(6,1)},['locked']),passives:passivePlan,equipment:list(trialItem,3,1),minion,group:num(100,1),weaponSet:num(2,1),upgrade:{type:'boolean'},life:num(2000,-2000),...each(['fire','cold','light','chaos'],num(150,-150))},['code'])},
  {name:'pob_minions',description:'按英文名、变体或动作查 PoB2 灵体目录。把确认过的 id 和动作 id 作为 pob_compare 的 minion.id 和 minion.action。不可从同名推断变体。',inputSchema:obj({engineVersion,query:text(100,1),offset:num(2000)},['query'])},
  {name:'build_context',description:'准备任意职业的面板、属性缺口、装备替换净收益和技能证据，供当前 AI 分析。demo 为示例，local 需要启动授权。points 为假设投入或退回的属性点数。不会请求模型。',
   inputSchema:obj({profile:{anyOf:[choice('demo','local'),profile]},targets,answers,strategy,squire,road:text(100),lesson:text(100),
    guide:obj({title:text(100),text:text(8000,1)},['text']),
    dps:obj({...scenario,skillIndex:num(49)},['mode','current']),
    points:obj(each(['str','dex','int'],num(30,-30)),[])},['profile'])},
- {name:'squire_review',description:'对比旋风击侍从本体整套词缀、技能和相邻天赋。growth.available 为普通剩余点数。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。bellElements 为钟上异常，按火冰电顺序组合或无。bellStacks 为单次震波品质层数，convert 只填侍从全局物理转火冰电混的百分比。敲钟行末可单独注明异常，如 1500 敲 1 中 火电。bellTrial 只比较相同命中记录，不能推算实战总伤。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。现用和候选各可填 precision.chance 固定命中率，或 accuracy 和可选 bannerAccuracy 有效命中值。未填只看全中上界。expectation 的 pace, required 分别是旋风击模拟指数变化和严格超过现装所需命中率。enemyEvasion 填自定敌人闪避。targetLevel 指普通怪和标准首领等级，enemy 可另填敌方护甲和火冰电混生效抗性。vs 只对非暴击武器基数比较各段减伤，flips 为随敌人变化而正负反转的段，不能叠乘指数。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
+ {name:'squire_review',description:'对比旋风击侍从本体整套词缀、技能和相邻天赋。growth.available 为普通剩余点数，growth.path 可指定已返回且点数足够的完整节点顺序。neutral 是无旗、map 是有旗、caps 为目标上限，均按火冰电顺序。squire.sceptre 可填本体权杖国服完整复制文本，另用 trial 提供其余部位词缀，合计至多四件。sceptre.blocked 是拦截原因，unknown 是待核条件，left 为原开关不变时的剩余精魂估算。武器为侍从当前节杖，maligaro 确认侍从马雷格罗手套。environment 可设额外减抗 penalty、降上限 maxPenalty、单元素伤害 hit、8 秒内技能种类 recent、试算旋风击等级 whirling，weights 依次填双覆盖、仅在场、仅战旗、均无的时间百分比，共 100。combat 可传敲钟间隔 periodMs、目标是否 isolated、元素军械前攻击元素占比 elementalPct、圣焰羁绊覆盖 linkPct，百分比 0 至 100。bellElements 为钟上异常，按火冰电顺序组合或无。bellStacks 为单次震波品质层数，convert 只填侍从全局物理转火冰电混的百分比。敲钟行末可单独注明异常，如 1500 敲 1 中 火电。bellTrial 只比较相同命中记录，不能推算实战总伤。replay 是 combat 子项，durationMs 为窗口毫秒，log 每行按时间填写，如 0 击、1000 钟 1 中、1500 敲 1 空。每 4 次有效击可放一口新钟。squire.staff.current 为现用节杖的国服物品文本，与 weapon 互斥。panel 为卸杖后侍从属性，candidates 填最多三把物品文本和可选报价，budget 填各币种上限。现用和候选各可填 precision.chance 固定命中率，或 accuracy 和可选 bannerAccuracy 有效命中值。未填只看全中上界。expectation 的 pace, required 分别是旋风击模拟指数变化和严格超过现装所需命中率。enemyEvasion 填自定敌人闪避。targetLevel 指普通怪和标准首领等级，enemy 可另填敌方护甲和火冰电混生效抗性。vs 只对非暴击武器基数比较各段减伤，flips 为随敌人变化而正负反转的段，不能叠乘指数。结果不是实时在售证明。damage 可选，三项均为同一敌人最终均伤。已知数据由工具核对，勿虚构。',
   inputSchema:obj({profile:{anyOf:[choice('local'),profile]},strategy,targets,wallet:obj(each(['exalted','chaos','divine'],num(99999)),[]),
    squire,
    trial:list(obj({slot:choice('Weapon','Weapon2','Belt','Ring','Ring2','Gloves','Boots'),mods:list(text(300,1),40,1),req:text(300)},['slot','mods']),4),includeStaff:{type:'boolean'}},['profile'])},
@@ -251,8 +251,9 @@ function execute(tool,args,id,checkEvidence){
    }).catch(e=>({error:e.publicMessage||'灵体目录未加载。'}))
   }
   if(tool.name==='pob_compare'){
-   const {equipment,...data}=validate(args,tool.inputSchema,tool.name);
-   return require('./pob.cjs').compare(data,undefined,null,null,equipment?{items:equipment}:null)
+   const {equipment,autoRunes,...data}=validate(args,tool.inputSchema,tool.name);
+   const compare=autoRunes?require('./pob-rune-trial.cjs').create(autoRunes):require('./pob.cjs').compare;
+   return compare(data,undefined,null,null,equipment?{items:equipment}:null)
     .catch(e=>({error:e.publicMessage||'PoB2 计算未完成。'}))
   }
   if(tool.name==='compare_kits'){

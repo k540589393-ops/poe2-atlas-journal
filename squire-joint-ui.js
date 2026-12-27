@@ -22,8 +22,16 @@ const jointUI=(()=>{
  const reference=r=>r?.unavailable?'<p>'+escape(r.unavailable)+'</p>':r?lineTable([['只加天赋',r.passives],['只改技能',r.skills],['天赋与技能',r.both]]):'';
  function growth(g){
   if(!g)return '';
-  const path=g.routes.map(x=>'<article class="staffCard"><b>'+x.points+' 点'+(x.points===g.selected?' · 本次采用':'')+'　减伤前 '+range([x.min,x.max])+'</b>'+
-   '<ol>'+x.nodes.map(n=>'<li>从 #'+n.from+' 连到 '+escape(n.name)+' #'+n.id+'　'+n.stats.map(escape).join('，')+'</li>').join('')+'</ol></article>').join('');
+  const card=x=>{
+   const ids=x.nodes.map(n=>n.id).join(','),picked=g.selectedPath?.join(',')===ids;
+   const enough=x.points<=g.settings?.available;
+   const chosen=g.settings?.path?.join(',')===ids;
+   return '<article class="staffCard"><b>'+x.points+' 点'+(picked?' · 本次采用':'')+'　减伤前 '+range([x.min,x.max])+'</b>'+
+    (x.perPoint?'<p>平均每点 '+range(x.perPoint)+'　过路 '+x.travel.length+' 点　核心 '+x.notables.length+' 点</p>':'')+
+    '<ol>'+x.nodes.map(n=>'<li>从 #'+n.from+' 连到 '+escape(n.name)+' #'+n.id+(n.step==='travel'?' · 过路':'')+'　'+n.stats.map(escape).join('，')+'</li>').join('')+'</ol>'+
+    (enough?'<button type="button" data-growth-path="'+ids+'" class="more" '+(chosen?'disabled':'')+'>'+(chosen?'已指定路线':'指定这条路线')+'</button>':'')+'</article>'
+  };
+  const path=g.routes.map(card).join('')+(g.alternatives?.length?'<details><summary>比较其他路线 · '+g.alternatives.length+' 条</summary>'+g.alternatives.map(card).join('')+'</details>':'');
   const names={attackPct:'旋风击',impactPct:'落钟',shockwavePct:'单次震波'};
   const applied=g.skills.selected?.length||g.skills.unavailable?.length;
   const gems=(applied?g.skills.selected:g.skills.next).flatMap(gem=>gem.segments.map(v=>'<div><small>'+names[v.key]+' '+gem.level+' → '+gem.next+' 级</small><strong>'+sign(v.gain)+'</strong><small>'+(gem.observed?'实填等级':'分享等级')+' · 倍率 '+v.from+'% → '+v.to+'%</small></div>'));

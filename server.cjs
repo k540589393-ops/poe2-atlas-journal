@@ -166,7 +166,8 @@ const server=http.createServer(async(req,res)=>{
   try{
    let body='';req.setEncoding('utf8');
    for await(const chunk of req){body+=chunk;if(body.length>700000)return reject(413)}
-   const {source,gearKey,gearKeys,...args}=JSON.parse(body);
+   const {source,gearKey,gearKeys,autoRunes,...args}=JSON.parse(body);
+   if(autoRunes!==undefined&&(u!=='/api/pob/compare'||!source))return json({error:'自动补抗需要当前 WeGame 角色的转换记录。'});
    const card=source?profiles.get(source.id):null;
    const current=()=>card&&!card.failed&&card.archive.hash===source.hash&&card.importedCode===digest([args.code,source.hash]);
    if((source||args.checkRewards)&&!current())return json({error:'当前角色与转换记录不符，请重新生成构筑。'});
@@ -185,8 +186,17 @@ const server=http.createServer(async(req,res)=>{
    if(gearKeys!==undefined&&(!source||gearKey!==undefined))return json({error:'多套对比需要同一份 WeGame 构筑和本轮联查结果。'});
    if(source&&args.runes!==undefined)require('./pob-runes.cjs').plan(args.runes,card.pobRunes||{sockets:[],options:[]});
    const gear=gearKey?require('./pob-gear.cjs').recall(card,gearKey):null;
-   const result=gearKeys!==undefined?await require('./pob-tiers.cjs').compare(card,gearKeys,args,current):
-    await require('./pob.cjs').compare(args,undefined,card?.archive.profile,card?.pobGroups,gear);
+   let calculate=require('./pob.cjs').compare;
+   if(autoRunes!==undefined){
+    const list=gearKeys??(gearKey?[gearKey]:[]);
+    if(!Array.isArray(list)||list.length>3)return json({error:'请核对市集组合。'});
+    const menu=card.pobRunes,offers=list.map(k=>require('./pob-gear.cjs').recall(card,k));
+    const same=()=>current()&&card.pobRunes===menu&&list.every((k,i)=>require('./pob-gear.cjs').recall(card,k)===offers[i]);
+    calculate=require('./pob-rune-trial.cjs').create(autoRunes,{menu,current:same,
+     replacing:offers.flatMap(b=>b.items.map(x=>x.slot))})
+   }
+   const result=gearKeys!==undefined?await require('./pob-tiers.cjs').compare(card,gearKeys,args,current,calculate):
+    await calculate(args,undefined,card?.archive.profile,card?.pobGroups,gear);
    if(source){
     if(gear)require('./pob-gear.cjs').recall(card,gearKey);
     if(!current())return json({error:'角色已变化，结果已丢弃。'});

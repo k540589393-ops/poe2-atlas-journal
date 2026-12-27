@@ -218,3 +218,18 @@ REA 7.2.0 的静态清单工具未识别国服 Bundles2 索引。因此使用 [p
 - [poe2lab](https://github.com/JavelinSx/poe2lab/tree/9b9440a3b519091a65210a6e1b280a051029b39a)（MIT）用于比较现有构筑优化功能。尚未核实其对国服 WeGame 侍从、常驻多旗和三种通货独立预算的支持，本次未引入代码或运行依赖。
 - 用 [Summon Squire](https://poe2db.tw/us/Summon_Squire)、[Whirling Assault](https://poe2db.tw/us/Whirling_Assault) 和 [Tempest Bell](https://poe2db.tw/us/Tempest_Bell) 交叉检查描述。在线资料可能随版本更新，国服数值沿用此前核对的表和引擎样本。网页资料不作为价格、实际命中次数或可用天赋点数的依据。
 - 对国服骑士快照使用虚构候选验证浏览器和 HTTP 与 MCP 的同源计算。批量回放、三档和市集证据使用合成数据。未接入游戏进程，未测试线上成交。
+
+## alpha.24 · 侍从路线、范围珠宝与补抗复验
+
+- 固定使用 [Path of Building Community PoE2 0.28.0](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/tree/e149e23ace8f0af29a50b385d0703c28b3b74701)（MIT），树版本 `1_0`。沿用 `passive-core.js` 的国服节点和现有职业映射。预览树与固定树有连边差异，选路排除两树不能共同确认的连接。侍从伤害、在场条件和费点规则由本地适配，按共同可用节点顺序交回引擎核验。
+- [范围探针](../tools/probe-jewel-radius.cjs)在临时目录读取引擎的 `nodesInRadius`。只保留 60 个可用孔位的三圈普通、核心节点编号，共 1,741 条孔位与节点对应关系，半径 840、966、1092。各圈增量存入 `jewel-radii.json`，不靠显示坐标估距，也不导出玩家资料。安装固定版后运行 `node tools/probe-jewel-radius.cjs` 比对快照。仅维护数据时加 `--write` 重建，升级引擎须重新核对职业映射、孔位和范围词缀。
+- 0.28.0 适配器新增防具孔位和抗性上限回读。旧安装运行 `node tools/setup-pob28.cjs --refresh`。复用现有符文表，在可更改的孔位中按净增抗性择优，再把补得最多的一档送回同一构筑复验。实测开旗状态、材料库存与成本无法由引擎提供。浏览器已用本机骑士核对三点路线带入侍从组、开旗模拟与分享值的偏差，以及非抗性孔保留。未取得对应的实机开关战旗成对读数。
+- 国服市集沿用 EE2 字段、1.5.2 扩展与本机库存复核。撤单、换物或同号改价依赖最新查询和物品指纹。旧扩展只给检查数量时，可能受影响的旧报价需重新确认。用 `test/trade-repriced-recovery.test.cjs` 和 `test/trade-legacy-quotes.test.cjs` 回放合成挂单，检查换币、逐币上限、总价、左右戒及千分位。未测试线上库存和成交。
+
+以下是本轮在 Windows 项目根目录执行的定向复测。范围快照一致，38 项通过，0 项跳过。固定引擎从九个骑士起点逐条核对主备路线的编号、顺序与消耗，用合成胸甲验证换孔净抗性，并经 MCP 复验空孔补抗。其余断言覆盖本地规则、交互状态和模拟报价，不代表游戏内验证。
+
+```powershell
+$env:ATLAS_TEST_POB28 = (Resolve-Path engines/pob28).Path
+node tools/probe-jewel-radius.cjs
+node --test --test-concurrency=2 test/squire-growth-paths.test.cjs test/squire-radius.test.cjs test/squire-pob-ui.test.cjs test/sync-skill-draft.test.cjs test/pob-rune-search.test.cjs test/pob-rune-trial.test.cjs test/trade-repriced-recovery.test.cjs test/trade-legacy-quotes.test.cjs
+```

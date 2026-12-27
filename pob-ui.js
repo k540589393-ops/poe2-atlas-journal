@@ -317,7 +317,7 @@ function resetPobImport(form){
  clearUnit(form);
  if(form.planClear)form.removeEventListener('input',form.planClear);
  form.readRoute=null;
- form.readRunes=null;form.chooseRoute=null;
+ form.readRunes=null;form.autoRunes=null;form.chooseRoute=null;
  form.gear=null;
  form.snapshot=null;form.querySelector('.pobSource').replaceChildren();form.querySelector('output').replaceChildren();
  for(const el of form.querySelectorAll('.trialAuras input'))el.checked=false;
@@ -338,8 +338,12 @@ function pobRouteControls(form,box){
  const [search,budget]=details.querySelectorAll('input'),target=details.querySelector('select'),preview=details.querySelector('section');
  const nearby=buildKit.candidates(P,tree,settings,settings.target||saved.interview?.主技能||'');
  budget.value=(initial?initial.points:settings.available)??'';
- let nodes=[];
+ let nodes=[],companion=null;
+ const remove=document.createElement('button'),notice=document.createElement('p');
+ notice.setAttribute('role','status');
+ remove.type='button';remove.textContent='清除侍从路线';
  function previewRoute(){
+  companion?.option.remove();companion=null;remove.className='';remove.hidden=true;notice.textContent='';
   nodes=[];preview.replaceChildren();target.setCustomValidity('');
   budget.required=false;budget.min=0;
   if(!target.value)return;
@@ -371,7 +375,11 @@ function pobRouteControls(form,box){
   previewRoute();
   if(!options.length)preview.textContent='未找到匹配项，可输入其他名称或节点编号。'
  }
- search.oninput=results;target.onchange=previewRoute;
+ function clearRoute(){
+  if(companion&&budget.value===String(companion.available))budget.value=companion.before;
+  target.value='';previewRoute()
+ }
+ search.oninput=results;target.onchange=()=>target.value?previewRoute():clearRoute();
  if(initial){details.open=true;search.value=initial.id}
  results();
  if(initial){
@@ -379,7 +387,30 @@ function pobRouteControls(form,box){
   if(target.value)previewRoute();
   else preview.textContent='未能带入目标，请重新选择。'
  }
- form.readRoute=()=>target.value?{available:Number(budget.value),nodes:nodes.map(({id,choice})=>choice?{id,attribute:choice.value}:{id})}:undefined;
+ if(document.getElementById('growthView')){
+  const use=document.createElement('button');
+  use.type='button';use.className='more';use.textContent='带入上方侍从路线';
+  use.onclick=()=>{
+   const pick=squireUI.route();
+   if(!pick){notice.textContent='未带入新路线，当前选择保留。请先在上方天赋与技能区填入剩余点数并比较路线。';return}
+   const before=companion?.before??budget.value;
+   search.value='';results();
+   const option=new Option('已复制侍从路线 · '+pick.ids.length+' 点','squire');
+   target.add(option);target.value=option.value;option.disabled=true;
+   companion={option,before,available:pick.available};nodes=pick.ids.map(id=>({id}));
+   remove.className='more';remove.hidden=false;
+   budget.required=true;budget.min=nodes.length;budget.value=pick.available;
+   preview.textContent='按所选顺序投入 '+nodes.length+' 点。'+pick.ids.map(id=>(passiveCore.lookup(id,P.role)?.name||'节点')+' #'+id).join('、')+'。只带入普通天赋，技能等级与来源需另行核实。';
+   notice.textContent='已复制本次路线。上方改动不会自动同步，请重新带入或清除。';
+   budget.dispatchEvent(new Event('input',{bubbles:true}))
+  };
+  remove.onclick=()=>{
+   clearRoute();notice.textContent='已清除复制的侍从路线，本次试算不新增天赋。';
+   budget.dispatchEvent(new Event('input',{bubbles:true}))
+  };
+  for(const el of [use,remove,notice])details.insertBefore(el,preview)
+ }
+ form.readRoute=()=>target.value||companion?{available:Number(budget.value),nodes:nodes.map(({id,choice})=>choice?{id,attribute:choice.value}:{id})}:undefined;
  form.chooseRoute=plan=>{
   if(plan.target&&!details.open)details.open=true;
   search.value=plan.target||'';results();
@@ -397,6 +428,13 @@ function pobPlanningControls(form,box,menu){
  head.textContent='调整防具符文 · '+holes.length+' 个可核对的孔';
  note.textContent='只试已有孔位。保留锁定件、机制装备、腐化件及各套会换下的装备。请核实能否替换和材料成本。';
  section.append(head,note);
+ const labelAuto=document.createElement('label'),auto=document.createElement('input');
+ auto.type='checkbox';auto.className='autoRunes';
+ labelAuto.append(auto,' 自动补抗并复验 · 0.28.0');
+ const tip=document.createElement('p');
+ tip.textContent='用真实孔位和各元素抗性上限搜索，先填空孔，再考虑替换已有三色抗性符文。按每套装备分别复验，不改游戏。请留空手动符文和面板差值。';
+ section.append(labelAuto,tip);
+ form.autoRunes=()=>auto.checked?{locked:[...blocked].filter(slot=>['Helm','BodyArmour','Gloves','Boots','Offhand'].includes(slot))}:undefined;
  form.runeLabels=new Map([['None','空孔'],...(menu?.options||[]).map(o=>[o.id,o.name])]);
  const controls=holes.map(s=>{
   const label=document.createElement('label'),select=document.createElement('select');
@@ -477,11 +515,12 @@ function pobPlanningControls(form,box,menu){
    if(result.error)throw Error(result.error);
    if(result.keep){message.textContent='保留当前手动设置。'+result.reason+'　'+result.tradeoff;return}
    const edits=result.runes.map(x=>({x,c:controls.find(({s})=>s.slot===x.slot&&s.index===x.index&&s.from===x.from)}));
-   if(edits.some(({c})=>!c)||result.target&&!form.chooseRoute)throw Error('路线或符文孔位无法核对，请手动试算。');
+   if(edits.some(({x,c})=>!c||!Array.from(c.select.options).some(o=>o.value&&o.value===x.to))||result.target&&!form.chooseRoute)throw Error('路线或符文孔位无法核对，请手动试算。');
    form.chooseRoute?.(result);
    controls.forEach(({select})=>select.value='');
    edits.forEach(({x,c})=>c.select.value=x.to);
-   if(edits.length)section.open=true;
+   const replacedAuto=edits.length&&auto.checked;
+   if(edits.length){section.open=true;auto.checked=false}
    form.elements.upgrade.checked=result.upgrade;
    if(supportKey){
     form.supports.resetSearch();
@@ -489,7 +528,7 @@ function pobPlanningControls(form,box,menu){
     for(const {gem,select} of form.supports.controls)select.value=result.supports.find(x=>x.index===gem.index)?.to||'';
     form.querySelector('.trialSupports').open=true
    }
-   message.textContent='AI 试算方案　'+result.reason+'　需核对　'+result.tradeoff;
+   message.textContent='AI 试算方案　'+result.reason+'　需核对　'+result.tradeoff+(replacedAuto?'　已关闭自动补抗，按 AI 选定的符文试算。':'');
    ready=true
   }catch(e){message.textContent=e.name==='TimeoutError'?'接口超时，未应用建议。':e.message}
   finally{controlsBefore.forEach(el=>el.disabled=false)}
@@ -660,6 +699,45 @@ function renderPobTiers(form,tiers,fmt,pct){
  box.append(tip);
  return box
 }
+function renderRuneTrial(r,fmt){
+ const t=r.runeTrial,box=document.createElement('section');
+ box.className='sqProof';
+ const line=(text,tag='p')=>{
+  const n=document.createElement(tag);n.textContent=text;box.append(n)
+ };
+ const trio=v=>v?.length===3?v.map(fmt).join(' / ')+'%':'未核实';
+ const detail=labels=>labels.map(x=>(slots[x.slot]||x.slot)+' 第 '+x.index+' 孔　'+x.from+' → '+x.to+'（'+x.toEffect+'）').join('，');
+ line('防具符文复验 · 火 / 冰 / 电','h3');
+ if(t.source)line('原装分享 '+trio(t.source.shared)+'　引擎'+(t.banner?'开旗':'')+'生效 '+trio(t.source.effective)+'　上限 '+trio(t.source.caps));
+ if(t.warning)line(t.warning,'strong');
+ if(r.tiers)line('以下详解对应「'+r.tiers.rows.find(x=>x.index===r.tiers.selected)?.tier+'」。其他档位的复验结果见下方。');
+ if(t.off)line('未开旗总抗 '+trio(t.off.total)+'　上限 '+trio(t.off.caps));
+ if(t.before)line((t.banner?'开旗情景':'当前方案')+'总抗 '+trio(t.before.total)+'　上限 '+trio(t.before.caps)+'　缺口 '+trio(t.before.gaps));
+ if(t.reason)line(t.reason);
+ if(t.blocked?.length)line(t.blocked.map(x=>(slots[x.slot]||x.slot)+' 第 '+x.index+' 孔 · '+x.reason).join('，'));
+ for(const plan of t.plans){
+  line('试算 '+plan.changes+' 孔　剩余缺口 '+trio(plan.after.gaps),'b');
+  line(detail(plan.labels));
+  if(plan.warning)line(plan.warning)
+ }
+ const p=t.proof;
+ if(p?.ok){
+  line('引擎复验 '+p.used+' 孔　生效 '+trio(p.actual.effective)+'　总抗 '+trio(p.actual.total),'strong');
+  if(p.off)line('改后未开旗生效 '+trio(p.off.effective));
+  const cap=v=>['Fire','Cold','Lightning'].map(k=>fmt(v?.[k])).join(' / ');
+  line('标准首领单次最大承伤 '+cap(r.after.boss.maximumHit)+' → '+cap(p.boss.maximumHit)+'。'+(t.banner?'承伤按未放置旗帜的引擎状态。':''));
+  if(p.boss.dps!=null&&r.after.boss.dps!=null)line('本体首领场景 DPS '+fmt(r.after.boss.dps)+' → '+fmt(p.boss.dps))
+ }else if(p)line('复验未通过，勿按预估值购买。'+p.reason,'strong');
+ if(p?.gaps?.length||t.gaps?.length)line('仍须复核　'+[...new Set([...(t.gaps||[]),...(p?.gaps||[])])].join('，'));
+ if(r.tiers)for(const row of r.tiers.rows){
+  if(row.index===r.tiers.selected)continue;
+  const v=row.runeTrial;
+  line(row.tier+'　'+(v?.verified?detail(v.edits)+'，复验后缺口 '+trio(v.verified.gaps):v?.reason||row.error||'缺少证据'));
+  if(v?.resourceGaps?.length)line(v.resourceGaps.join('，'))
+ }
+ line(t.note+' 以下主报告仍保留未自动换符文的结果。','small');
+ return box
+}
 async function runPobTrial(event){
  event.preventDefault();
  const form=event.target,out=form.querySelector('output'),button=form.querySelector('.gold'),load=form.querySelector('button[type=button]');
@@ -682,6 +760,7 @@ async function runPobTrial(event){
   }
   if(snapshot&&form.readRoute)data.passives=form.readRoute();
   if(snapshot&&form.readRunes)data.runes=form.readRunes();
+  if(snapshot&&form.autoRunes)data.autoRunes=form.autoRunes();
   if(form.supports)data.supports=form.supports.read();
   if(data.gearKey&&form.querySelector('.compareTiers')?.checked){
    delete data.gearKey;
@@ -692,10 +771,11 @@ async function runPobTrial(event){
  const body=read();
  button.disabled=true;load.disabled=true;loader.disabled=true;
  const planner=form.querySelector('#planPob');if(planner)planner.disabled=true;
- const multi=!!JSON.parse(body).gearKeys;
+ const multi=!!JSON.parse(body).gearKeys,auto=!!JSON.parse(body).autoRunes;
  out.textContent=multi?'正在逐套模拟保留现装和市集组合，核对普通怪与首领的收益…':form.elements.gearKey?.checked?'正在转换候选装备并核验整套换装…':'PoB2 正在比较普通怪与标准首领两个场景…';
  try{
-  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout(multi?260000:72000)});
+  if(auto)out.textContent='正在逐套核对防具孔位、战旗和抗性上限。可改善的组合会用同一引擎再次计算…';
+  const res=await fetch('/api/pob/compare',{method:'POST',headers:{'Content-Type':'application/json','X-Journal':'1'},body,signal:AbortSignal.timeout((multi?260000:72000)*(auto?2:1))});
   if(!res.ok)throw Error();
   const r=await res.json();
   if(!form.isConnected||body!==read())return;
@@ -721,6 +801,7 @@ async function runPobTrial(event){
     const show=x=>x.effective.join(' / ')+'　总抗 '+x.total.join(' / ');
     const add=(name,x)=>rows.push(name+'未触发条件　'+show(x.off),name+'旗帜条件生效　'+show(x.on));
     add('改前',a.banner.before);
+    if(a.bannerDifference)rows.push(a.bannerDifference.note);
     if(JSON.stringify(a.banner.before)!==JSON.stringify(a.banner.after))add('改后',a.banner.after);
     rows.push('下方主结果未开启放置条件。请勿将总抗或加成再次叠加到角色面板。')
    }
@@ -820,6 +901,7 @@ async function runPobTrial(event){
   else if(base.unsupported&&!base.unit)rows.push('未指定灵体动作的召唤、触发等特殊输出只比较防御。');
   rows.push(r.limits,r.engine);out.textContent=rows.join('\n')
   if(r.tiers)out.prepend(renderPobTiers(form,r.tiers,fmt,pct));
+  if(r.runeTrial)out.prepend(renderRuneTrial(r,fmt));
   if(snapshot&&r.evidenceKey){
    linkedPob=null;
    const action=document.createElement('button');

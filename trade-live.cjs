@@ -129,13 +129,22 @@ function candidates(ctx,queries,batches){
  return readQuotes(ctx,queries,batches).pool
 }
 const sameQuote=(a,b)=>a.price===b.price&&a.currency===b.currency&&a.fingerprint===b.fingerprint;
+// A quoted decimal must round-trip through the wallet's integer units.
+// A tolerance here can round a real overrun down to an apparently exact fit.
+const validPrice=n=>Number.isFinite(n)&&n>=0.001&&n<=99999&&Math.round(n*1000)/1000===n;
 function readQuotes(ctx,queries,batches){
  check(Array.isArray(batches)&&batches.length===queries.length,'市集返回不完整，已停止。');
- const unconfirmed=new Map(),observed=new Map();
+ const unconfirmed=new Map(),observed=new Map(),legacyGaps=new Map();
+ const family=slot=>slot.replace(/^(Ring|Weapon|Offhand)2$/,'$1');
  for(const [i,batch] of batches.entries()){
   check(batch?.status!==429&&!batch?.rateLimited&&!batch?.retryAfter,'市集限流，已停止查询，请按市集提示稍后重试。');
   check(!batch?.error&&!batch?.failed&&batch?.ok!==false&&(batch?.status==null||batch.status===200),'市集查询失败，未把失败记录视为缺货。');
   check(typeof batch?.queryId==='string'&&/^[\w-]{1,128}$/.test(batch.queryId)&&Array.isArray(batch.items)&&batch.items.length<=8,'市集返回数据格式有误。');
+  if(batch.inspected!==undefined){
+   check(Number.isSafeInteger(batch.inspected)&&batch.inspected>=0&&batch.inspected<=16,
+    '市集未确认报价记录不完整，请重新查询。');
+   if(batch.unconfirmed===undefined&&batch.inspected>batch.items.length)legacyGaps.set(family(queries[i].slot),i)
+  }
   // Preserve the last failed observation across overlapping searches
   // (both rings may return the same listing). A later valid quote can
   // still be considered at its own price with its own fingerprint.
@@ -159,16 +168,16 @@ function readQuotes(ctx,queries,batches){
  }
  const pool=[],seen=new Set();
  for(const [i,batch] of batches.entries()){
-  const q=queries[i];
+  const q=queries[i],start=pool.length;
   for(const it of batch.items){
-   if(!plain(it)||!Number.isFinite(it.price)||it.price<0.001||it.price>q.price||it.currency!==q.currency||typeof it.id!=='string'||!/^[\w-]{6,160}$/.test(it.id))continue;
+   if(!plain(it)||!validPrice(it.price)||it.price>q.price||it.currency!==q.currency||typeof it.id!=='string'||!/^[\w-]{6,160}$/.test(it.id))continue;
    if(unconfirmed.get(it.id)>=i)continue;
    const key=q.slot+'|'+it.id;
    if(seen.has(key))continue;
    const audit=market.panel.inspect(it.weapon,market.panel.rule(q.query,q.panelMin));
    if(audit?.reason)continue;
    const mods=Array.isArray(it.mods)?it.mods.slice(0,24).map(x=>clean(x)).filter(Boolean):[];
-   if((!mods.length&&!(['Weapon','Weapon2'].includes(q.slot)&&clean(it.props)))||!Number.isSafeInteger(Math.round(it.price*1000))||Math.abs(it.price*1000-Math.round(it.price*1000))>0.000001)continue;
+   if(!mods.length&&!(['Weapon','Weapon2'].includes(q.slot)&&clean(it.props)))continue;
    seen.add(key);
    const item={slot:q.slot,name: clean(it.name,70),base:clean(it.base,70),props:clean(it.props,260),req:clean(it.req),mods};
    if(market.unsafeReplacement(item))continue;
@@ -179,8 +188,18 @@ function readQuotes(ctx,queries,batches){
    const values=effective(ctx,item);
    pool.push({...item,id:pool.length,listing:it.id,queryId:batch.queryId,price:it.price,currency:it.currency,values:Object.fromEntries(Object.entries(values).filter(([,n])=>n))})
   }
+  if(batch.inspected!==undefined)check(pool.length-start<=batch.inspected,'市集未确认报价记录不完整，请重新查询。')
  }
- return {pool,unconfirmed,observed}
+ // Older extensions report only how many quotes failed. Any older row
+ // in that category (including the other ring or currency) could be the
+ // missing ID. A matching observation at or after the gap is sufficient.
+ function checkCoverage(rows){
+  if(!legacyGaps.size)return;
+  check(!rows.some(it=>(observed.get(it.listing)?.index??-1)<legacyGaps.get(family(it.slot))),
+   '同类查询存在未确认的报价，请重新加载 1.5.2 或更新版市集扩展并刷新官方页面。')
+ }
+ checkCoverage(pool);
+ return {pool,unconfirmed,observed,checkCoverage}
 }
 function verify(ctx,queries,pool,answer,cache,joint){
  const {facts,limits,stats,target,r,allowed}=ctx,used=new Set(),paid={},items=[];
@@ -261,7 +280,7 @@ async function compareKits(p,input,checkEvidence){
   const {slot,currency,price,ref,...data}=row;
   check(!/^Weapon/.test(slot)&&ctx.allowed.some(g=>g.slot===slot)&&!ctx.c?.locked.includes(slot),'候选 '+id+' 的部位受保护或不能试穿。');
   check((joint||ctx.limits[currency]&&price<=ctx.limits[currency]&&(currency!=='exalted'||price<=ctx.facts.单件崇高上限))&&
-   price>0&&Math.abs(price*1000-Math.round(price*1000))<1e-6,'候选 '+id+' 单价越界、超过预算或币种未启用。价格最多三位小数。');
+   validPrice(price),'候选 '+id+' 单价越界、超过预算或币种未启用。价格最多三位小数。');
   const item={slot,name:'候选 '+id,base:'',props:'',req:'',...data};
   check(!market.unsafeReplacement(item)&&!item.mods.some(m=>/映射另一枚戒指/.test(m)),'候选 '+id+' 含无法安全试穿的机制。');
   return {...item,id,listing:ref==null?'single'+id:'shared'+ref,price,currency,values:effective(ctx,item)}
@@ -411,7 +430,7 @@ async function recover(state, batches) {
  const {selection, pool, filters, ctx, league, hash, card, revision}=state;
  check(Array.isArray(batches)&&batches.length>0&&batches.length<=3,'缺少库存复核记录。');
  let consumed=0;
- const valid=new Set(),lost=new Set();
+ const valid=new Set(),lost=new Map();
  const options=[selection,...selection.alternatives];
  const stock=await market.confirmStock(selection,async(queries,index)=>{
   const rows=batches[consumed++];
@@ -422,8 +441,9 @@ async function recover(state, batches) {
     (row.available?row.reason===null:['item','price','gone'].includes(row.reason)),'库存、原价或属性变化未确认。');
    // Two ring searches can include the same listing, with different terms
    // or a different query ID. Only the exact candidate was rechecked.
-   if(row.available)valid.add(options[index].items.find(it=>it.listing===q.listing).id);
-   else lost.add(q.listing);
+   const original=options[index].items.find(it=>it.listing===q.listing);
+   if(row.available)valid.add(original.id);
+   else lost.set(q.listing,row.reason==='price'?original:null);
   }
   return rows
  },true);
@@ -463,7 +483,17 @@ async function live(card,input,call=runStructured){
   if(state.selection)return await recover(state,input.batches);
   const {ctx,queries}=state;
   const quotes=readQuotes(ctx,queries,input.batches);
-  const fresh=quotes.pool.filter(it=>!state.lost||(!state.lost.has(it.listing)&&it.fingerprint));
+  const fresh=quotes.pool.filter(it=>{
+   if(!state.lost)return true;
+   if(!it.fingerprint)return false;
+   if(!state.lost.has(it.listing))return true;
+   // The extension reports price changes before checking the item. Only
+   // a fresh quote for this same item and slot may replace its old terms.
+   // Withdrawn or changed items stay blocked. readQuotes enforced each
+   // original currency cap; verify will re-price the entire basket.
+   const old=state.lost.get(it.listing);
+   return old?.slot===it.slot&&old.fingerprint===it.fingerprint&&!sameQuote(old,it)
+  });
   let kept=(state.kept||[]).filter(it=>{
    if(quotes.unconfirmed.has(it.listing))return false;
    if(!quotes.observed.has(it.listing))return true;
@@ -472,13 +502,8 @@ async function live(card,input,call=runStructured){
    const updates=fresh.filter(x=>x.listing===it.listing);
    return updates.length>0&&updates.every(x=>x.slot!==it.slot&&sameQuote(x,it))
   });
+  quotes.checkCoverage(kept);
   if(state.kitRetry){
-   for(const [i,b] of input.batches.entries()){
-    if(b.unconfirmed!==undefined||!(b.inspected>b.items.length))continue;
-    const q=queries[i];
-    check(!kept.some(it=>it.slot===q.slot&&it.currency===q.currency),
-     '补查时存在未确认的报价，请重新加载 1.5.2 或更新版市集扩展并刷新官方页面。')
-   }
    // kit-lab bounds the cross product at 27^3. Reserve room for all new
    // rows, then retain the cheapest previous rows per currency in turns.
    kept=[...new Set(kept.map(x=>x.slot))].flatMap(slot=>{

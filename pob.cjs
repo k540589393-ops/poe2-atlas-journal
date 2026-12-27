@@ -255,6 +255,10 @@ async function compareCore(data,dir,profile,groups,gear,use28){
  const result=await simulate(request);
  const other=use28&&modern.bannerRequest(request,result.audit28);
  if(other)modern.compareBanner(result,await simulate(other));
+ if(other&&profile){
+  const diff=modern.bannerDifference(result,profile);
+  if(diff)result.audit28.bannerDifference=diff
+ }
  // A baseline-only WeGame comparison also needs all resource warnings.
  const row=result.after.map;
  if(row.squireGroup)result.limits+=' 侍从组的子技能可能按本体武器结算。已关掉该组的玩家伤害输出，不能用来给侍从换杖排名。';
